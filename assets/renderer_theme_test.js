@@ -61,6 +61,11 @@ assert.ok(css.includes('data-aglaunch-theme="pixel"'));
 assert.ok(css.includes('data-agl-icon="quickGemini"'));
 assert.ok(css.includes('data-agl-icon="sendVoice"'));
 
+const singleCss = buildIconCssRules('cyber');
+assert.ok(singleCss.includes('data-aglaunch-theme="cyber"'));
+assert.ok(!singleCss.includes('data-aglaunch-theme="aurora"'));
+assert.ok(!singleCss.includes('data-aglaunch-theme="pixel"'));
+
 // 4. Icon classifier (ZH & EN + Lucide classes)
 assert.strictEqual(classifyIconDescriptor({ containerText: '新建对话', inSidebar: true }), 'newChat');
 assert.strictEqual(classifyIconDescriptor({ containerText: 'New conversation', inSidebar: true }), 'newChat');

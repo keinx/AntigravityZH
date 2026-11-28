@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const {
   getStrings,
   normalizeLabelText,
@@ -9,9 +11,17 @@ const {
   isThemeRowLabel,
   matchAppearanceOptionPolarity,
   matchAppearanceIconButtonPolarity,
-  isKnownSettingsTabLabel
+  isKnownSettingsTabLabel,
+  shouldDeactivateOnSidebarClick,
+  computeNativeLayoutMetrics,
+  sanitizeNativeStyleTokens,
+  computeSliderRatio,
+  computePaneCornerRadii,
+  parseSimpleRgb,
+  isNeutralSegmentedControlStyle
 } = require('./renderer_settings.js');
 const {
+  LAUNCHER_VERSION,
   DEFAULT_I18N_CONFIG,
   DEFAULT_SKIN_CONFIG,
   DEFAULT_THEME_CONFIG,
@@ -22,7 +32,8 @@ const {
   detectStaticImageMime,
   detectSplashMedia,
   parseByteRange,
-  buildSplashPageHtml
+  buildSplashPageHtml,
+  translateMenuLabelText
 } = require('./aglaunch_hook.js');
 
 // 1. Settings tab label matching (EN & ZH)
@@ -51,11 +62,268 @@ assert.strictEqual(matchAppearanceIconButtonPolarity({ svgClass: 'lucide lucide-
 assert.strictEqual(matchAppearanceIconButtonPolarity({ ariaLabel: 'Dark' }), 'dark');
 assert.strictEqual(isKnownSettingsTabLabel('Random Button'), false);
 
+// 1b. Full-sidebar click deactivation rules (Projects / Conversations / Feedback outside navContainer)
+assert.strictEqual(shouldDeactivateOnSidebarClick({
+  isLauncherTabActive: true,
+  suppressNavDeactivate: false,
+  clickedLauncherNav: false,
+  clickedInteractiveItem: true
+}), true);
+assert.strictEqual(shouldDeactivateOnSidebarClick({
+  isLauncherTabActive: true,
+  suppressNavDeactivate: false,
+  clickedLauncherNav: false,
+  clickedNavContainerChild: true
+}), true);
+assert.strictEqual(shouldDeactivateOnSidebarClick({
+  isLauncherTabActive: true,
+  suppressNavDeactivate: false,
+  clickedLauncherNav: false,
+  clickedPointerItem: true
+}), true);
+assert.strictEqual(shouldDeactivateOnSidebarClick({
+  isLauncherTabActive: true,
+  suppressNavDeactivate: false,
+  clickedLauncherNav: true,
+  clickedInteractiveItem: true
+}), false);
+assert.strictEqual(shouldDeactivateOnSidebarClick({
+  isLauncherTabActive: true,
+  suppressNavDeactivate: true,
+  clickedLauncherNav: false,
+  clickedInteractiveItem: true
+}), false);
+assert.strictEqual(shouldDeactivateOnSidebarClick({
+  isLauncherTabActive: true,
+  suppressNavDeactivate: false,
+  clickedLauncherNav: false,
+  clickedInteractiveItem: false,
+  clickedNavContainerChild: false,
+  clickedPointerItem: false
+}), false);
+assert.strictEqual(shouldDeactivateOnSidebarClick({
+  isLauncherTabActive: false,
+  suppressNavDeactivate: false,
+  clickedLauncherNav: false,
+  clickedInteractiveItem: true
+}), false);
+
+const settingsSrc = fs.readFileSync(path.join(__dirname, 'renderer_settings.js'), 'utf8');
+assert.ok(settingsSrc.includes('data-aglaunch-sidebar-root'), 'must tag full settings sidebar root');
+assert.ok(settingsSrc.includes('findSidebarAndContentHost'), 'must locate full sidebar root alongside contentHost');
+
 // 2. Bilingual UI strings
 const zh = getStrings(true);
 const en = getStrings(false);
-assert.strictEqual(zh.navLabel, '启动器设置');
+assert.strictEqual(zh.navLabel, '启动器');
+assert.strictEqual(zh.pageTitle, '启动器');
 assert.strictEqual(en.navLabel, 'Launcher');
+assert.strictEqual(en.pageTitle, 'Launcher');
+
+// 2b. Native Settings layout & style token sampling helpers (measured against host inner content box)
+const centeredMetrics = computeNativeLayoutMetrics(
+  { left: 272, right: 968, top: 104, width: 696, height: 600 },
+  { left: 320, right: 920, top: 160, width: 600, height: 180 },
+  { left: 320, right: 460, top: 128, width: 140, height: 26 }
+);
+assert.deepStrictEqual(centeredMetrics, {
+  maxWidth: '600px',
+  marginLeft: 'auto',
+  marginRight: 'auto',
+  paddingLeft: '0px',
+  paddingRight: '0px',
+  paddingTop: '24px'
+});
+
+// Wide screen left-aligned layout (large right remainder must still preserve exact width & left offset)
+const leftAlignedWideMetrics = computeNativeLayoutMetrics(
+  { left: 260, right: 1260, top: 80, width: 1000, height: 600 },
+  { left: 292, right: 868, top: 150, width: 576, height: 200 },
+  { left: 292, right: 420, top: 112, width: 128, height: 26 }
+);
+assert.deepStrictEqual(leftAlignedWideMetrics, {
+  maxWidth: '576px',
+  marginLeft: '32px',
+  marginRight: 'auto',
+  paddingLeft: '0px',
+  paddingRight: '0px',
+  paddingTop: '32px'
+});
+
+assert.strictEqual(
+  computeNativeLayoutMetrics({ left: 0, right: 200, top: 0, width: 200, height: 400 }, { left: 10, right: 190, top: 20, width: 180, height: 100 }),
+  null
+);
+
+const twV4Shadow = 'rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(47, 117, 195, 0.25) 0px 0px 0px 1px, rgba(0, 0, 0, 0) 0px 0px 0px 0px';
+const sanitized = sanitizeNativeStyleTokens({
+  fontFamily: '"Google Sans", system-ui, sans-serif',
+  titleSize: '18px',
+  titleWeight: '500',
+  secSize: '12px',
+  secWeight: '600',
+  secColor: 'rgb(100, 116, 139)',
+  secGap: '8px',
+  labelSize: '13px',
+  labelWeight: '400',
+  descSize: '12px',
+  groupBg: 'rgb(255, 255, 255)',
+  border: 'rgba(15, 23, 42, 0.08)',
+  pillOpacity: '0.78',
+  segBtnSize: '12px',
+  segBtnH: '26px',
+  segPadY: '2px',
+  segPadX: '2px',
+  segGap: '2px',
+  segActiveWeight: '500',
+  segInactiveWeight: '400',
+  segInactiveOpacity: '0.68',
+  segActiveBorder: 'rgba(47, 117, 195, 0.3)',
+  segActiveShadow: twV4Shadow,
+  swW: '44px',
+  swH: '24px',
+  swThumb: '16px',
+  swPad: '4px',
+  swTravel: '20px',
+  swThumbShadow: twV4Shadow,
+  sliderW: '120px',
+  sliderTrackH: '6px',
+  sliderThumb: '12px',
+  sliderGap: '12px',
+  sliderValSize: '13px',
+  sliderValFont: '"Google Sans", sans-serif',
+  sliderValFvn: 'normal',
+  sliderFill: 'rgb(47, 117, 195)',
+  sliderTrackBg: 'rgb(216, 216, 216)',
+  sliderValColor: 'rgb(10, 10, 12)',
+  fg: 'transparent',
+  pillSize: '99px'
+});
+assert.strictEqual(sanitized.fontFamily, '"Google Sans", system-ui, sans-serif');
+assert.strictEqual(sanitized.titleSize, '18px');
+assert.strictEqual(sanitized.secSize, '12px');
+assert.strictEqual(sanitized.secColor, 'rgb(100, 116, 139)');
+assert.strictEqual(sanitized.pillOpacity, '0.78');
+assert.strictEqual(sanitized.segBtnH, '26px');
+assert.strictEqual(sanitized.segActiveBorder, 'rgba(47, 117, 195, 0.3)');
+assert.strictEqual(sanitized.segActiveShadow, twV4Shadow);
+assert.strictEqual(sanitized.segInactiveOpacity, '0.68');
+assert.strictEqual(sanitized.swW, '44px');
+assert.strictEqual(sanitized.swTravel, '20px');
+assert.strictEqual(sanitized.swThumbShadow, twV4Shadow);
+assert.strictEqual(sanitized.sliderW, '120px');
+assert.strictEqual(sanitized.sliderTrackH, '6px');
+assert.strictEqual(sanitized.sliderThumb, '12px');
+assert.strictEqual(sanitized.sliderValFont, '"Google Sans", sans-serif');
+assert.strictEqual(sanitized.sliderValFvn, 'normal');
+assert.strictEqual(sanitized.sliderFill, 'rgb(47, 117, 195)');
+assert.strictEqual(sanitized.sliderValColor, 'rgb(10, 10, 12)');
+assert.strictEqual(sanitized.groupBg, 'rgb(255, 255, 255)');
+assert.strictEqual(sanitized.fg, undefined);
+assert.strictEqual(sanitized.pillSize, undefined);
+
+// 2b2. Custom native slider ratio helper & CSS regression checks
+assert.strictEqual(computeSliderRatio(0, 0, 1), 0);
+assert.strictEqual(computeSliderRatio(0.22, 0, 1), 0.22);
+assert.strictEqual(computeSliderRatio(1, 0, 1), 1);
+assert.strictEqual(computeSliderRatio(10, 0, 24), 0.4167);
+assert.strictEqual(computeSliderRatio(-5, 0, 24), 0);
+assert.strictEqual(computeSliderRatio(99, 0, 24), 1);
+assert.strictEqual(computeSliderRatio(5, 5, 5), 0);
+assert.deepStrictEqual(
+  computePaneCornerRadii({ borderTopRightRadius: '14px', borderBottomRightRadius: '14px' }),
+  { topRight: '14px', bottomRight: '14px' }
+);
+assert.deepStrictEqual(
+  computePaneCornerRadii({ borderTopRightRadius: '0px', borderBottomRightRadius: '' }),
+  { topRight: '18px', bottomRight: '18px' }
+);
+assert.deepStrictEqual(
+  computePaneCornerRadii({ borderTopRightRadius: '48px', borderBottomRightRadius: '10px' }),
+  { topRight: '28px', bottomRight: '10px' }
+);
+assert.ok(settingsSrc.includes('margin: var(--agl-pane-tr-radius, 18px) 3px var(--agl-pane-br-radius, 18px) 0;'), 'must physically inset scroll viewport away from modal top/bottom rounded corners');
+assert.ok(settingsSrc.includes('clip-path: inset(0 round 0 var(--agl-pane-tr-radius, 18px) var(--agl-pane-br-radius, 18px) 0) !important;'), 'contentHost must clip pane strictly inside modal right rounded corners');
+assert.ok(settingsSrc.includes('Math.floor(h - trPx - brPx)'), 'syncPaneMaxHeight must subtract top/bottom corner inset from maxHeight');
+assert.ok(settingsSrc.includes('::-webkit-slider-runnable-track'), 'must render custom borderless flat slider track matching native Settings');
+assert.ok(settingsSrc.includes('::-webkit-slider-thumb'), 'must render custom flat circular slider thumb matching native Settings');
+assert.ok(!settingsSrc.includes('accent-color: var(--agl-accent)'), 'must not rely on browser-default range accent-color (renders gray bordered track)');
+assert.ok(!settingsSrc.includes('font-variant-numeric: tabular-nums;'), 'must not force tabular-nums on slider value (alters 1 and % glyphs)');
+const pillHoverCss = settingsSrc.slice(settingsSrc.indexOf('.agl-pill-btn:hover:not(:disabled)'), settingsSrc.indexOf('.agl-pill-btn:disabled'));
+assert.ok(!pillHoverCss.includes('background'), 'pill button hover must keep background unchanged and darken text only');
+assert.ok(settingsSrc.includes('--agl-seg-bg: #f2f2f2;'), 'light mode segmented control track must default to native #f2f2f2');
+assert.ok(settingsSrc.includes('--agl-seg-active-bg: #ffffff;'), 'light mode segmented control active pill must default to pure white #ffffff');
+assert.ok(!settingsSrc.includes('#eaf1f8'), 'must never default segmented control active pill to polluted light-blue #eaf1f8');
+assert.ok(settingsSrc.includes('isNeutralSegmentedControlStyle('), 'native segmented control sampler must reject chromatic/blue option chips');
+assert.ok(settingsSrc.includes('border-color: var(--agl-seg-active-border, transparent);'), 'segmented active pill must support native border color');
+
+// 2b3. Chromatic segmented control anti-pollution filters (rgb/hex/srgb/oklab/oklch)
+assert.deepStrictEqual(parseSimpleRgb('#f2f2f2'), { r: 242, g: 242, b: 242, a: 1 });
+assert.deepStrictEqual(parseSimpleRgb('rgb(234, 241, 248)'), { r: 234, g: 241, b: 248, a: 1 });
+assert.deepStrictEqual(parseSimpleRgb('rgba(255, 255, 255, 0.14)'), { r: 255, g: 255, b: 255, a: 0.14 });
+const oklchWhite = parseSimpleRgb('oklch(1 0 0)');
+assert.ok(oklchWhite && oklchWhite.r === 255 && oklchWhite.g === 255 && oklchWhite.b === 255, 'must parse neutral oklch white');
+const oklchBlue = parseSimpleRgb('oklch(0.95 0.025 250)');
+assert.ok(oklchBlue && (oklchBlue.b - oklchBlue.r) > 10, 'must decode chromatic oklch light-blue tint');
+
+// Accept native light-mode Image 2 neutral segmented control (#f2f2f2 track + #ffffff white pill)
+assert.strictEqual(isNeutralSegmentedControlStyle({
+  trackBg: 'rgb(242, 242, 242)',
+  activeBg: 'rgb(255, 255, 255)',
+  activeBorder: 'rgba(0, 0, 0, 0.06)',
+  activeFg: 'rgb(10, 10, 12)',
+  polarity: 'light'
+}), true);
+// Accept native dark-mode neutral segmented control
+assert.strictEqual(isNeutralSegmentedControlStyle({
+  trackBg: 'rgba(255, 255, 255, 0.06)',
+  activeBg: 'rgba(255, 255, 255, 0.14)',
+  activeBorder: 'rgba(255, 255, 255, 0.08)',
+  activeFg: 'rgb(255, 255, 255)',
+  polarity: 'dark'
+}), true);
+// Reject polluted light-blue option chip group (Image 1: #ffffff track, #eaf1f8 bg, #b0cae8 border)
+assert.strictEqual(isNeutralSegmentedControlStyle({
+  trackBg: 'rgb(255, 255, 255)',
+  activeBg: '#eaf1f8',
+  activeBorder: '#b0cae8',
+  activeFg: 'rgb(10, 10, 12)',
+  polarity: 'light'
+}), false);
+// Reject blue-only active fill even without blue border
+assert.strictEqual(isNeutralSegmentedControlStyle({
+  trackBg: 'rgb(242, 242, 242)',
+  activeBg: 'rgb(234, 241, 248)',
+  activeBorder: 'transparent',
+  activeFg: 'rgb(10, 10, 12)',
+  polarity: 'light'
+}), false);
+// Reject Tailwind v4 oklch light-blue active fill
+assert.strictEqual(isNeutralSegmentedControlStyle({
+  trackBg: 'oklch(0.96 0 0)',
+  activeBg: 'oklch(0.95 0.025 250)',
+  activeBorder: 'transparent',
+  polarity: 'light'
+}), false);
+// Reject inverted light-mode white track with darker gray active pill
+assert.strictEqual(isNeutralSegmentedControlStyle({
+  trackBg: 'rgb(255, 255, 255)',
+  activeBg: 'rgb(236, 236, 236)',
+  activeBorder: 'transparent',
+  polarity: 'light'
+}), false);
+// Reject blue active text tab
+assert.strictEqual(isNeutralSegmentedControlStyle({
+  trackBg: 'rgb(242, 242, 242)',
+  activeBg: 'rgb(255, 255, 255)',
+  activeBorder: 'transparent',
+  activeFg: '#2f75c3',
+  polarity: 'light'
+}), false);
+
+// 2c. Launcher version must match dict_zh_cn.json version
+const dictJson = JSON.parse(fs.readFileSync(path.join(__dirname, 'dict_zh_cn.json'), 'utf8'));
+assert.strictEqual(LAUNCHER_VERSION, dictJson.version, 'LAUNCHER_VERSION must stay in sync with dict_zh_cn.json');
 assert.strictEqual(zh.themeSection, '预设主题');
 assert.strictEqual(en.themeSection, 'Preset Themes');
 assert.strictEqual(zh.splashSection, '启动动画');
@@ -183,5 +451,18 @@ assert.ok(imgHtml.includes('<img id="agl-media"'));
 assert.ok(imgHtml.includes('object-fit: cover;'));
 assert.ok(imgHtml.includes('const canSkip = true;'));
 assert.ok(imgHtml.includes('Preview · Click or press Esc to close'));
+
+// 8. Native Electron menu label & relative timestamp translation
+const sampleMenuMap = { 'Copy Message': '复制消息', 'Undo to Here': '撤销至此处', 'just now': '刚刚', View: '视图' };
+assert.strictEqual(translateMenuLabelText('Copy Message', sampleMenuMap, false), '复制消息');
+assert.strictEqual(translateMenuLabelText('Undo to Here', sampleMenuMap, false), '撤销至此处');
+assert.strictEqual(translateMenuLabelText('just now', sampleMenuMap, false), '刚刚');
+assert.strictEqual(translateMenuLabelText('5m ago', sampleMenuMap, false), '5 分钟前');
+assert.strictEqual(translateMenuLabelText('2 minutes ago', sampleMenuMap, false), '2 分钟前');
+assert.strictEqual(translateMenuLabelText('3 hours ago', sampleMenuMap, false), '3 小时前');
+assert.strictEqual(translateMenuLabelText('1 day ago', sampleMenuMap, false), '1 天前');
+assert.strictEqual(translateMenuLabelText('2 months ago', sampleMenuMap, false), '2 个月前');
+assert.strictEqual(translateMenuLabelText('Version 2.35.2', sampleMenuMap, false), '版本 2.35.2');
+assert.strictEqual(translateMenuLabelText('View', sampleMenuMap, true), null);
 
 console.log('ALL JS LAUNCHER SETTINGS & HOOK TESTS PASSED');

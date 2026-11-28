@@ -1,5 +1,5 @@
 {
-  "version": "2.35.2.3",
+  "version": "2.36.0.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -47,7 +47,64 @@
     "Close Tab": "关闭标签页",
     "Close Other Tabs": "关闭其他标签页",
     "Close Tabs to the Left": "关闭左侧标签页",
-    "Close Tabs to the Right": "关闭右侧标签页"
+    "Close Tabs to the Right": "关闭右侧标签页",
+    "Rename": "重命名",
+    "Pin": "置顶",
+    "Unpin": "取消置顶",
+    "Mark Unread": "标为未读",
+    "Mark Read": "标为已读",
+    "Conversation Name": "对话名称",
+    "Conversation ID": "对话 ID",
+    "Project Name": "项目名称",
+    "Split": "拆分视图",
+    "Split Right": "向右拆分",
+    "Split Down": "向下拆分",
+    "Replace with New": "替换为新对话",
+    "Remove from Split": "移出拆分视图",
+    "Stop": "停止",
+    "Archive": "归档",
+    "Delete": "删除",
+    "Restore": "恢复",
+    "Delete Permanently": "永久删除",
+    "Copy Project Name": "复制项目名称",
+    "Project Settings": "项目设置",
+    "Show in File Explorer": "在文件资源管理器中显示",
+    "Reveal in File Explorer": "在文件资源管理器中显示",
+    "Show in Finder": "在访达中显示",
+    "Reveal in Finder": "在访达中显示",
+    "Delete Project": "删除项目",
+    "Copy Image": "复制图片",
+    "Save Image": "保存图片",
+    "Save Image As...": "图片另存为...",
+    "Copy Message": "复制消息",
+    "Undo to Here": "撤销至此处",
+    "Edit Message": "编辑消息",
+    "Copy Code": "复制代码",
+    "Copy Link": "复制链接",
+    "Copy Link Address": "复制链接地址",
+    "Open Link": "打开链接",
+    "Inspect Element": "检查元素",
+    "just now": "刚刚",
+    "Just now": "刚刚",
+    "yesterday": "昨天",
+    "Yesterday": "昨天",
+    "Keep Open": "保持打开",
+    "Pin Tab": "固定标签页",
+    "Unpin Tab": "取消固定标签页",
+    "Back": "后退",
+    "Forward": "前进",
+    "Open in External Browser": "在外部浏览器中打开",
+    "Open Link in New Tab": "在新标签页中打开链接",
+    "Open Link in External Browser": "在外部浏览器中打开链接",
+    "Comment": "批注",
+    "Quote": "引用",
+    "Copy File Path": "复制文件路径",
+    "Copy File Name": "复制文件名",
+    "Copy Relative Path": "复制相对路径",
+    "Copy Path": "复制路径",
+    "Add to Chat": "添加到对话",
+    "Copy Content": "复制内容",
+    "Download File": "下载文件"
   },
   "exact": {
     "View": "视图",
@@ -638,6 +695,8 @@
     "Not set": "未设置",
     "Notification Preferences": "通知偏好设置",
     "Allow Gemini to notify you when the agent needs your attention or completes a task.": "允许 Gemini 在智能体需要你处理或完成任务时发送通知。",
+    "Choose whether to be notified when the agent needs your attention or completes a task.": "选择在智能体需要你处理或完成任务时是否发送通知。",
+    "Choose whether to be notified when the agent needs your attention or completes a task": "选择在智能体需要你处理或完成任务时是否发送通知",
     "Open Preferences": "打开偏好设置",
     "Dismiss": "忽略",
     "Sorry, this account is ineligible to use Antigravity": "抱歉，当前账号暂不支持使用 Antigravity",
@@ -648,8 +707,20 @@
     "Queue until after the current turn.": "排队等待当前轮次结束后发送。",
     "Interrupt the agent and send immediately.": "中断智能体并立即发送。",
     "Enter Queues after the turn": "Enter：当前轮次后排队发送",
+    "Enter Sends immediately": "Enter：立即发送",
+    "Enter On empty prompt, sends next in queue": "Enter：输入框为空时发送队列下一条",
     "Queues after the turn": "当前轮次后排队发送",
     "Alt+Enter Sends immediately": "Alt+Enter：立即发送",
+    "Alt+Enter Queues after the turn": "Alt+Enter：当前轮次后排队发送",
+    "Ctrl+Enter Sends immediately": "Ctrl+Enter：立即发送",
+    "Ctrl+Enter Queues after the turn": "Ctrl+Enter：当前轮次后排队发送",
+    "Ctrl+Enter On empty prompt, sends next in queue": "Ctrl+Enter：输入框为空时发送队列下一条",
+    "Cmd+Enter Sends immediately": "Cmd+Enter：立即发送",
+    "Cmd+Enter Queues after the turn": "Cmd+Enter：当前轮次后排队发送",
+    "⌘+Enter Sends immediately": "⌘+Enter：立即发送",
+    "⌘+Enter Queues after the turn": "⌘+Enter：当前轮次后排队发送",
+    "⌥+Enter Sends immediately": "⌥+Enter：立即发送",
+    "⌥+Enter Queues after the turn": "⌥+Enter：当前轮次后排队发送",
     "Sends immediately": "立即发送",
     "Alt+Enter On empty prompt, sends next in queue": "Alt+Enter：输入框为空时发送队列下一条",
     "On empty prompt, sends next in queue": "输入框为空时发送队列下一条",
@@ -753,6 +824,7 @@
     "Split Right": "向右拆分",
     "Split Down": "向下拆分",
     "Replace with New": "替换为新对话",
+    "Remove from Split": "移出拆分视图",
     "Conversation Name": "对话名称",
     "Conversation ID": "对话 ID",
     "Customize Sections": "自定义分区",
@@ -1014,6 +1086,9 @@
     "Remote Control": "远程控制",
     "Enable Remote Control": "启用远程控制",
     "Work with local agents from another device.": "从其他设备远程协作使用本机智能体。",
+    "Loading Remote Control QR code...": "正在加载远程控制二维码...",
+    "Open in Remote Control": "在远程控制中打开",
+    "Continue your work from another device with Remote Control. Scan the QR code or open the link below.": "使用远程控制从其他设备继续你的工作。扫描二维码或打开下方链接。",
     "Notification settings": "通知设置",
     "To modify notification settings, open your operating system's system preferences.": "如需修改通知设置，请打开操作系统的系统偏好设置。",
     "Open System Preferences": "打开系统偏好设置",
@@ -1067,6 +1142,12 @@
     "Plan": "订阅方案",
     "You can upgrade to a Google AI Ultra plan to receive higher rate limits.": "你可以升级到 Google AI Ultra 方案以获得更高的速率限制。",
     "Model Credits": "模型额度",
+    "Baseline model quota reached": "基础模型配额已达上限",
+    "Model quota reached": "模型配额已达上限",
+    "See Plans": "查看方案",
+    "Enable Overages": "启用超额抵扣",
+    "To continue using this model now, enable AI Credit overages.": "如需立即继续使用此模型，请启用 AI 超额抵扣。",
+    "To continue using this model now, enable AI credit overages.": "如需立即继续使用此模型，请启用 AI 超额抵扣。",
     "Enable AI credit overages": "启用 AI 超额抵扣",
     "When toggled on, Antigravity will use your AI credits to fulfill model requests once you're out of model quota. Antigravity will always use your model quota first before using AI credits.": "开启后，当模型配额耗尽时，Antigravity 将使用你的 AI 额度继续处理请求。系统始终优先消耗模型配额，再使用 AI 额度。",
     "Orchestrator Settings": "编排器设置",
@@ -1286,7 +1367,54 @@
     "Work in a New Worktree": "在新的 Worktree 中工作",
     "Keeps your checkout untouched": "保持当前工作区代码不受影响",
     "View could not be opened": "无法打开视图",
-    "Artifact not found": "未找到产物"
+    "Artifact not found": "未找到产物",
+    "Gemini 4 Carbon now available!": "Gemini 4 Carbon 现已上线！",
+    "Gemini 4 Carbon now available": "Gemini 4 Carbon 现已上线",
+    "Both Carbon and Argon are now included as part of the entire Gemini entitlement, so you can use them for much longer.": "Carbon 与 Argon 现已纳入完整的 Gemini 权益中，因此你可以更长时间地使用它们。",
+    "Both Carbon and Argon are now included as part of the entire Gemini entitlement, so you can use them for much longer": "Carbon 与 Argon 现已纳入完整的 Gemini 权益中，因此你可以更长时间地使用它们",
+    "Introducing Gemini 4 Neon": "全新推出 Gemini 4 Neon",
+    "Our best balance of intelligence, cost, and latency. Get building today with Neon.": "在智能、成本与延迟之间实现最佳平衡。立即使用 Neon 开启构建。",
+    "Our best balance of intelligence, cost, and latency. Get building today with Neon": "在智能、成本与延迟之间实现最佳平衡。立即使用 Neon 开启构建",
+    "Fix with Agent": "使用智能体修复",
+    "Interrupt Agent": "中断智能体",
+    "Clone from This Computer": "从本机电脑克隆",
+    "Open in Remote": "在远程打开",
+    "· Open in Remote": "· 在远程打开",
+    "Environment": "环境",
+    "Repo": "仓库",
+    "This chat is archived.": "此对话已归档。",
+    "This chat is archived": "此对话已归档",
+    "New Side Question": "新建侧边提问",
+    "Expand Diffs": "展开差异",
+    "Collapse Diffs": "折叠差异",
+    "Copy Content": "复制内容",
+    "Download File": "下载文件",
+    "View Diff": "查看差异",
+    "Hide Diff": "隐藏差异",
+    "Ask anything": "输入任何问题或指令",
+    "Commit": "提交",
+    "Stage and commit all changes": "暂存并提交所有更改",
+    "Amend": "修订上次提交",
+    "Push": "推送",
+    "No commits to push": "没有可推送的提交",
+    "Uncommitted": "未提交",
+    "Staged index changes and working tree changes": "暂存区与工作区的更改",
+    "Branch": "分支",
+    "Files modified by the agent in this conversation": "智能体在当前对话中修改的文件",
+    "Staged Changes": "暂存的更改",
+    "Unstaged Changes": "未暂存的更改",
+    "No file changes": "没有文件更改",
+    "Changes": "更改",
+    "Copy as Markdown": "复制为 Markdown",
+    "Maximize Width": "最大化宽度",
+    "Minimize Width": "还原宽度",
+    "Table options": "表格选项",
+    "Table Options": "表格选项",
+    "Restore Width": "恢复宽度",
+    "Default Width": "默认宽度",
+    "Reset Width": "重置宽度",
+    "Copy code": "复制代码",
+    "Conversation History": "对话历史"
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",
@@ -2274,6 +2402,74 @@
       "replace": "你已使用部分 5 小时配额，将在 $1 小时后完全重置。"
     },
     {
+      "regex": "^Your plan's baseline quota will refresh on (.+?)\\.\\s*To continue using this model now, enable AI [Cc]redit overages\\.$",
+      "replace": "你的方案基础配额将于 $1 重置。如需立即继续使用此模型，请启用 AI 超额抵扣。"
+    },
+    {
+      "regex": "^Your plan's baseline quota will refresh on (.+?)\\.$",
+      "replace": "你的方案基础配额将于 $1 重置。"
+    },
+    {
+      "regex": "^Your plan's quota will refresh on (.+?)\\.\\s*To continue using this model now, enable AI [Cc]redit overages\\.$",
+      "replace": "你的方案配额将于 $1 重置。如需立即继续使用此模型，请启用 AI 超额抵扣。"
+    },
+    {
+      "regex": "^Your plan's quota will refresh on (.+?)\\.$",
+      "replace": "你的方案配额将于 $1 重置。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, it refreshes in (\\d+) days?, (\\d+) hours?\\.\\s*If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+      "replace": "你已达到每周配额上限，将在 $1 天 $2 小时后重置。如使用受支持的付费方案，你可在此期间使用 AI 额度，或升级至更高等级套餐。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, it refreshes in (\\d+) hours?, (\\d+) minutes?\\.\\s*If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+      "replace": "你已达到每周配额上限，将在 $1 小时 $2 分钟后重置。如使用受支持的付费方案，你可在此期间使用 AI 额度，或升级至更高等级套餐。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, it refreshes in (\\d+) days?\\.\\s*If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+      "replace": "你已达到每周配额上限，将在 $1 天后重置。如使用受支持的付费方案，你可在此期间使用 AI 额度，或升级至更高等级套餐。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, it refreshes in (\\d+) hours?\\.\\s*If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+      "replace": "你已达到每周配额上限，将在 $1 小时后重置。如使用受支持的付费方案，你可在此期间使用 AI 额度，或升级至更高等级套餐。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, it refreshes in (\\d+) minutes?\\.\\s*If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+      "replace": "你已达到每周配额上限，将在 $1 分钟后重置。如使用受支持的付费方案，你可在此期间使用 AI 额度，或升级至更高等级套餐。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\.\\s*Your weekly limit will fully refresh in (\\d+) days?, (\\d+) hours?\\.$",
+      "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 天 $2 小时后完全重置。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\.\\s*Your weekly limit will fully refresh in (\\d+) hours?, (\\d+) minutes?\\.$",
+      "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 小时 $2 分钟后完全重置。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\.\\s*Your weekly limit will fully refresh in (\\d+) days?\\.$",
+      "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 天后完全重置。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\.\\s*Your weekly limit will fully refresh in (\\d+) hours?\\.$",
+      "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 小时后完全重置。"
+    },
+    {
+      "regex": "^You have hit your weekly limit, the 5-hour limit does not currently apply\\.\\s*Your weekly limit will fully refresh in (\\d+) minutes?\\.$",
+      "replace": "你已达到每周配额上限，当前不适用 5 小时配额限制。你的每周配额将在 $1 分钟后完全重置。"
+    },
+    {
+      "regex": "^You have hit your 5-hour limit, it refreshes in (\\d+) hours?, (\\d+) minutes?\\.\\s*If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+      "replace": "你已达到 5 小时配额上限，将在 $1 小时 $2 分钟后重置。如使用受支持的付费方案，你可在此期间使用 AI 额度，或升级至更高等级套餐。"
+    },
+    {
+      "regex": "^You have hit your 5-hour limit, it refreshes in (\\d+) hours?\\.\\s*If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+      "replace": "你已达到 5 小时配额上限，将在 $1 小时后重置。如使用受支持的付费方案，你可在此期间使用 AI 额度，或升级至更高等级套餐。"
+    },
+    {
+      "regex": "^You have hit your 5-hour limit, it refreshes in (\\d+) minutes?\\.\\s*If on a supported paid plan, you can use AI credits in the interim or upgrade to a higher tier\\.$",
+      "replace": "你已达到 5 小时配额上限，将在 $1 分钟后重置。如使用受支持的付费方案，你可在此期间使用 AI 额度，或升级至更高等级套餐。"
+    },
+    {
       "regex": "^Available AI credits:\\s*(.+)$",
       "replace": "可用 AI 额度：$1"
     },
@@ -2544,6 +2740,53 @@
     {
       "regex": "^Compacting\\s*·\\s*(.+)$",
       "replace": "压缩中 · $1"
+    },
+    {
+      "regex": "^Gemini\\s+(.+?)\\s+now available!$",
+      "replace": "Gemini $1 现已上线！"
+    },
+    {
+      "regex": "^Gemini\\s+(.+?)\\s+now available$",
+      "replace": "Gemini $1 现已上线"
+    },
+    {
+      "regex": "^Introducing\\s+Gemini\\s+(.+)$",
+      "replace": "全新推出 Gemini $1"
+    },
+    {
+      "regex": "^(.+?)\\s*·\\s*Open in Remote$",
+      "replace": "$1 · 在远程打开",
+      "allowMixedCJK": true
+    },
+    {
+      "regex": "^(\\d+)\\s+pinned\\s+conversations?\\.?$",
+      "replace": "$1 个置顶对话"
+    },
+    {
+      "regex": "^(\\d+)\\s+[Aa]ttached$",
+      "replace": "已附加 $1 项"
+    },
+    {
+      "regex": "^\\((\\d+)\\s+image\\s+attachments?\\)$",
+      "replace": "（$1 张图片附件）"
+    },
+    {
+      "regex": "^(.+?)\\s*\\((\\d+)\\s+image\\s+attachments?\\)$",
+      "replace": "$1（$2 张图片附件）",
+      "allowMixedCJK": true
+    },
+    {
+      "regex": "^\\((\\d+)\\s+file\\s+attachments?\\)$",
+      "replace": "（$1 个文件附件）"
+    },
+    {
+      "regex": "^(.+?)\\s*\\((\\d+)\\s+file\\s+attachments?\\)$",
+      "replace": "$1（$2 个文件附件）",
+      "allowMixedCJK": true
+    },
+    {
+      "regex": "^All changes since\\s+(.+)$",
+      "replace": "自 $1 以来的所有更改"
     }
   ],
   "skipSelectors": [

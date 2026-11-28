@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（例如 1.0.0，留空默认 1.0.0）"
+        description: "版本号（例如 2.36.0.0，留空自动读取词典版本）"
         required: false
-        default: "1.0.0"
+        default: ""
       publish_release:
         description: "打包完成后自动发布到 GitHub Release"
         type: boolean
@@ -36,9 +36,10 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run Go vet & unit tests (Windows)
+      - name: Pack runtime assets & run Go vet/tests (Windows)
         shell: bash
         run: |
+          go generate ./assets
           go vet ./...
           go test -v ./...
 
@@ -47,7 +48,7 @@ jobs:
         run: |
           mkdir -p dist
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
-            go build -ldflags="-s -w -H windowsgui" \
+            go build -trimpath -ldflags="-s -w -H windowsgui" \
             -o dist/AntigravityZH-windows-amd64.exe ./cmd/antigravity-zh
 
       - name: Upload Windows artifact
@@ -83,15 +84,39 @@ jobs:
           node -c assets/renderer_skin.js
           node -c assets/renderer_theme.js
           node -c assets/renderer_settings.js
-          node -c assets/renderer_tweaks.js
           node assets/renderer_i18n_test.js
           node assets/renderer_skin_test.js
           node assets/renderer_theme_test.js
           node assets/renderer_settings_test.js
-          node assets/renderer_tweaks_test.js
 
-      - name: Run Go vet (all target platforms) & unit tests (macOS)
+      - name: Pack runtime assets & run Go vet/tests (macOS)
         run: |
+          go generate ./assets
+          node -e '
+            const fs = require("fs"), os = require("os"), path = require("path"), zlib = require("zlib"), { execFileSync } = require("child_process");
+            const buf = zlib.inflateRawSync(fs.readFileSync("assets/runtime_bundle.flate"));
+            if (buf.subarray(0, 4).toString("utf8") !== "AGB1") throw new Error("bad bundle header");
+            const count = buf.readUInt16BE(4);
+            let pos = 6;
+            const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "agzh-bundle-"));
+            try {
+              for (let i = 0; i < count; i++) {
+                const nLen = buf.readUInt16BE(pos); pos += 2;
+                const name = buf.subarray(pos, pos + nLen).toString("utf8"); pos += nLen;
+                const dLen = buf.readUInt32BE(pos); pos += 4;
+                const data = buf.subarray(pos, pos + dLen); pos += dLen;
+                if (name.endsWith(".js")) {
+                  const p = path.join(tmpDir, name);
+                  fs.writeFileSync(p, data);
+                  execFileSync(process.execPath, ["-c", p], { stdio: "inherit" });
+                } else if (name.endsWith(".json")) {
+                  JSON.parse(data.toString("utf8"));
+                }
+              }
+            } finally {
+              fs.rmSync(tmpDir, { recursive: true, force: true });
+            }
+          '
           GOOS=windows GOARCH=amd64 go vet ./...
           GOOS=darwin GOARCH=amd64 go vet ./...
           GOOS=darwin GOARCH=arm64 go vet ./...

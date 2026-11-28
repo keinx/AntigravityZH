@@ -14,7 +14,7 @@ func TestSyncRuntimeFilesAndExternalOverride(t *testing.T) {
 	rtDir := filepath.Join(dir, "runtime")
 	extDict := filepath.Join(dir, "dict_zh_cn.json")
 
-	override := `{"exact":{"Settings":"自定义设置","Custom Key":"自定义项"},"menus":{"File":"自定义文件"}}`
+	override := "\xEF\xBB\xBF" + `{"exact":{"Settings":"自定义设置","Custom Key":"自定义项"},"menus":{"File":"自定义文件"}}`
 	if err := os.WriteFile(extDict, []byte(override), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestSyncRuntimeFilesAndExternalOverride(t *testing.T) {
 		t.Fatalf("expected menu override for File, got %q", merged.Menus["File"])
 	}
 
-	for _, p := range []string{paths.HookPath, paths.I18nRendererPath, paths.SkinRendererPath, paths.ThemeRendererPath, paths.SettingsRendererPath, paths.TweaksRendererPath} {
+	for _, p := range []string{paths.HookPath, paths.I18nRendererPath, paths.SkinRendererPath, paths.ThemeRendererPath, paths.SettingsRendererPath} {
 		if _, err := os.Stat(p); err != nil {
 			t.Fatalf("expected runtime asset synced at %s: %v", p, err)
 		}
@@ -70,12 +70,16 @@ func TestSyncRuntimeFilesExportedDictDedup(t *testing.T) {
 	rtDir := filepath.Join(dir, "runtime")
 	extDict := filepath.Join(dir, "dict_zh_cn.json")
 
-	if err := os.WriteFile(extDict, assets.DefaultDictJSON, 0o644); err != nil {
+	defaultDict, err := assets.DefaultDictBytes()
+	if err != nil {
+		t.Fatalf("DefaultDictBytes failed: %v", err)
+	}
+	if err := os.WriteFile(extDict, defaultDict, 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	var base Dictionary
-	if err := json.Unmarshal(assets.DefaultDictJSON, &base); err != nil {
+	if err := json.Unmarshal(defaultDict, &base); err != nil {
 		t.Fatal(err)
 	}
 

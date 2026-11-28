@@ -112,7 +112,7 @@ func readLeafData(rsrc []byte, rsrcVA uint32, langDirOff uint32) ([]byte, error)
 		return nil, errors.New("invalid data RVA")
 	}
 	rawOff := dataRVA - rsrcVA
-	if int(rawOff+dataSize) > len(rsrc) {
+	if uint64(rawOff)+uint64(dataSize) > uint64(len(rsrc)) {
 		return nil, errors.New("data payload out of bounds")
 	}
 	return rsrc[rawOff : rawOff+dataSize], nil
@@ -253,7 +253,7 @@ func buildSysoFromICO(icoPath, sysoPath string) error {
 		e := ico[6+i*16 : 6+(i+1)*16]
 		size := binary.LittleEndian.Uint32(e[8:12])
 		off := binary.LittleEndian.Uint32(e[12:16])
-		if int(off+size) > len(ico) {
+		if uint64(off)+uint64(size) > uint64(len(ico)) {
 			return errors.New("icon payload out of bounds")
 		}
 		var pi parsedIcon
@@ -460,7 +460,7 @@ func extractLargestPNGFromICO(icoPath, outPNG string) error {
 		}
 		size := binary.LittleEndian.Uint32(e[8:12])
 		off := binary.LittleEndian.Uint32(e[12:16])
-		if int(off+size) > len(ico) {
+		if uint64(off)+uint64(size) > uint64(len(ico)) {
 			return errors.New("icon payload out of bounds")
 		}
 		payload := ico[off : off+size]
@@ -508,7 +508,7 @@ func buildICNSFromICO(icoPath, outICNS string) error {
 		e := ico[6+i*16 : 6+(i+1)*16]
 		size := binary.LittleEndian.Uint32(e[8:12])
 		off := binary.LittleEndian.Uint32(e[12:16])
-		if int(off+size) > len(ico) {
+		if uint64(off)+uint64(size) > uint64(len(ico)) {
 			return errors.New("icon payload out of bounds")
 		}
 		payload := ico[off : off+size]

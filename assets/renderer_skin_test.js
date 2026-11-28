@@ -6,6 +6,7 @@ const {
   SUPPORTED_SKIN_EXTENSIONS,
   normalizeSkinConfig,
   parseRgbColor,
+  parseBase64DataUrl,
   isDarkRgb,
   isNeutralSurfaceColor,
   isColorClose,
@@ -47,7 +48,20 @@ assert.strictEqual(clamped.overlayOpacity, 0.5);
 
 assert.deepStrictEqual(parseRgbColor('rgb(18, 20, 26)'), { r: 18, g: 20, b: 26, a: 1 });
 assert.deepStrictEqual(parseRgbColor('color(srgb 0.1 0.1 0.1 / 1)'), { r: 26, g: 26, b: 26, a: 1 });
+assert.deepStrictEqual(parseRgbColor('#12141a'), { r: 18, g: 20, b: 26, a: 1 });
+const oklchNeutral = parseRgbColor('oklch(0.95 0 0)');
+assert.ok(oklchNeutral && oklchNeutral.r > 230 && Math.abs(oklchNeutral.r - oklchNeutral.b) <= 2);
+const oklabDark = parseRgbColor('oklab(0.2 0 0 / 0.9)');
+assert.ok(oklabDark && oklabDark.r < 40 && Math.abs(oklabDark.a - 0.9) < 0.01);
 assert.strictEqual(parseRgbColor('transparent'), null);
+assert.strictEqual(parseRgbColor('rgba(0, 0, 0, 0)'), null);
+
+assert.deepStrictEqual(parseBase64DataUrl('data:image/png;base64,iVBORw0KGgo='), {
+  mime: 'image/png',
+  base64: 'iVBORw0KGgo='
+});
+assert.strictEqual(parseBase64DataUrl('blob:http://127.0.0.1/abc'), null);
+assert.strictEqual(parseBase64DataUrl(''), null);
 
 assert.strictEqual(isDarkRgb({ r: 20, g: 22, b: 28, a: 1 }), true);
 assert.strictEqual(isDarkRgb({ r: 245, g: 247, b: 250, a: 1 }), false);

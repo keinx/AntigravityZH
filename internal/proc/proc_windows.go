@@ -3,11 +3,34 @@
 package proc
 
 import (
+	"os"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 )
+
+var (
+	enumCloseMu     sync.Mutex
+	enumCloseOnce   sync.Once
+	enumCloseCB     uintptr
+	enumCloseTarget map[uint32]struct{}
+)
+
+func getEnumCloseCallback() uintptr {
+	enumCloseOnce.Do(func() {
+		enumCloseCB = syscall.NewCallback(func(hwnd uintptr, lparam uintptr) uintptr {
+			var wpid uint32
+			procGetWindowThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
+			if _, ok := enumCloseTarget[wpid]; ok {
+				procPostMessageW.Call(hwnd, wmClose, 0, 0)
+			}
+			return 1
+		})
+	})
+	return enumCloseCB
+}
 
 var (
 	kernel32                 = syscall.NewLazyDLL("kernel32.dll")
@@ -57,11 +80,14 @@ func FindPIDsByName(exeName string) ([]uint32, error) {
 	}
 
 	target := strings.ToLower(exeName)
+	selfPID := uint32(os.Getpid())
 	var pids []uint32
 	for {
-		name := strings.ToLower(syscall.UTF16ToString(entry.ExeFile[:]))
-		if name == target {
-			pids = append(pids, entry.ProcessID)
+		if entry.ProcessID != selfPID {
+			name := strings.ToLower(syscall.UTF16ToString(entry.ExeFile[:]))
+			if name == target {
+				pids = append(pids, entry.ProcessID)
+			}
 		}
 		ret, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&entry)))
 		if ret == 0 {
@@ -84,16 +110,12 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 		pidSet[pid] = struct{}{}
 	}
 
-	// Send WM_CLOSE to all top-level windows owned by target PIDs.
-	cb := syscall.NewCallback(func(hwnd uintptr, lparam uintptr) uintptr {
-		var wpid uint32
-		procGetWindowThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
-		if _, ok := pidSet[wpid]; ok {
-			procPostMessageW.Call(hwnd, wmClose, 0, 0)
-		}
-		return 1
-	})
-	procEnumWindows.Call(cb, 0)
+	// Send WM_CLOSE to all top-level windows owned by target PIDs using a single reusable callback.
+	enumCloseMu.Lock()
+	enumCloseTarget = pidSet
+	procEnumWindows.Call(getEnumCloseCallback(), 0)
+	enumCloseTarget = nil
+	enumCloseMu.Unlock()
 
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
@@ -114,6 +136,15 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 		_ = syscall.TerminateProcess(h, 0)
 		_, _ = syscall.WaitForSingleObject(h, 2000)
 		_ = syscall.CloseHandle(h)
+	}
+	if len(remaining) > 0 {
+		reapDeadline := time.Now().Add(1 * time.Second)
+		for time.Now().Before(reapDeadline) {
+			if left, _ := FindPIDsByName(exeName); len(left) == 0 {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 	return nil
 }

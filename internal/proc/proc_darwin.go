@@ -59,5 +59,14 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 	for _, pid := range remaining {
 		_ = syscall.Kill(int(pid), syscall.SIGKILL)
 	}
+	if len(remaining) > 0 {
+		reapDeadline := time.Now().Add(1 * time.Second)
+		for time.Now().Before(reapDeadline) {
+			if left, _ := FindPIDsByName(exeName); len(left) == 0 {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
 	return nil
 }

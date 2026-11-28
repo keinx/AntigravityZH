@@ -2,12 +2,14 @@ package locator
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"antigravity-zh/internal/minijson"
 )
 
 var ErrNotFound = errors.New("Antigravity not found")
@@ -31,11 +33,12 @@ func LoadConfig(configPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
+	raw, err := minijson.ParseObject(data)
+	if err != nil {
 		return "", err
 	}
-	if v, ok := raw["antigravity_exe"].(string); ok {
+	if v, ok := raw.GetString("antigravity_exe"); ok {
 		return strings.TrimSpace(v), nil
 	}
 	return "", nil
@@ -50,26 +53,31 @@ func SaveConfig(configPath, exePath string) error {
 		}
 	}
 
-	raw := make(map[string]any)
+	raw := &minijson.Object{}
 	if existing, err := os.ReadFile(configPath); err == nil {
-		_ = json.Unmarshal(existing, &raw)
+		existing = bytes.TrimPrefix(existing, []byte{0xEF, 0xBB, 0xBF})
+		if parsed, pErr := minijson.ParseObject(existing); pErr == nil {
+			raw = parsed
+		}
 	}
-	if _, ok := raw["version"]; !ok {
-		raw["version"] = 1
-	}
-	raw["antigravity_exe"] = exePath
+	raw.SetDefault("version", 1)
+	raw.Set("antigravity_exe", exePath)
 
-	data, err := json.MarshalIndent(raw, "", "  ")
+	data, err := minijson.MarshalIndent(raw, "  ")
 	if err != nil {
 		return err
 	}
 
-	tmp := configPath + ".tmp"
+	return writeFileAtomic(configPath, data)
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
-	if err := os.Rename(tmp, configPath); err != nil {
+	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -149,25 +157,23 @@ func CheckInspectFuse(exePath string) (FuseStatus, error) {
 	return FuseNotFound, nil
 }
 
-type fuseCacheEntry struct {
-	ExePath string     `json:"exe_path"`
-	Size    int64      `json:"size"`
-	ModTime int64      `json:"mod_time"`
-	Status  FuseStatus `json:"status"`
-}
-
 // CheckInspectFuseCached checks the Electron inspect fuse while caching the result
 // keyed by (exePath, fileSize, modTime) to avoid re-scanning the ~180MB binary on every launch.
 func CheckInspectFuseCached(exePath, cachePath string) (FuseStatus, error) {
 	info, statErr := os.Stat(exePath)
 	if statErr == nil && cachePath != "" {
 		if raw, err := os.ReadFile(cachePath); err == nil {
-			var cached fuseCacheEntry
-			if json.Unmarshal(raw, &cached) == nil &&
-				strings.EqualFold(cached.ExePath, exePath) &&
-				cached.Size == info.Size() &&
-				cached.ModTime == info.ModTime().UnixNano() {
-				return cached.Status, nil
+			if cached, pErr := minijson.ParseObject(raw); pErr == nil {
+				cPath, okPath := cached.GetString("exe_path")
+				cSize, okSize := cached.GetInt64("size")
+				cMod, okMod := cached.GetInt64("mod_time")
+				cStatus, okStatus := cached.GetInt64("status")
+				if okPath && okSize && okMod && okStatus &&
+					strings.EqualFold(cPath, exePath) &&
+					cSize == info.Size() &&
+					cMod == info.ModTime().UnixNano() {
+					return FuseStatus(cStatus), nil
+				}
 			}
 		}
 	}
@@ -175,13 +181,16 @@ func CheckInspectFuseCached(exePath, cachePath string) (FuseStatus, error) {
 	status, err := CheckInspectFuse(exePath)
 	if err == nil && statErr == nil && cachePath != "" {
 		_ = os.MkdirAll(filepath.Dir(cachePath), 0o755)
-		if data, mErr := json.Marshal(fuseCacheEntry{
-			ExePath: exePath,
-			Size:    info.Size(),
-			ModTime: info.ModTime().UnixNano(),
-			Status:  status,
-		}); mErr == nil {
-			_ = os.WriteFile(cachePath, data, 0o644)
+		entry := &minijson.Object{
+			Fields: []minijson.Field{
+				{Key: "exe_path", Value: exePath},
+				{Key: "size", Value: info.Size()},
+				{Key: "mod_time", Value: info.ModTime().UnixNano()},
+				{Key: "status", Value: int(status)},
+			},
+		}
+		if data, mErr := minijson.Marshal(entry); mErr == nil {
+			_ = writeFileAtomic(cachePath, data)
 		}
 	}
 	return status, err

@@ -84,7 +84,7 @@
     }
 
     function extractLiteralSuffix(regexStr, flags) {
-      if (flags || !regexStr.endsWith('$') || regexStr.endsWith('\\$') || hasUnescapedPipe(regexStr)) return null;
+      if ((flags && /[^is]/.test(flags)) || !regexStr.endsWith('$') || regexStr.endsWith('\\$') || hasUnescapedPipe(regexStr)) return null;
       const body = regexStr.slice(0, -1);
       const tokens = [];
       for (let i = 0; i < body.length; i++) {
@@ -115,7 +115,7 @@
     }
 
     function extractLiteralContains(regexStr, flags) {
-      if (flags || hasUnescapedPipe(regexStr)) return null;
+      if ((flags && /[^is]/.test(flags)) || hasUnescapedPipe(regexStr)) return null;
       let depth = 0;
       let inClass = false;
       let inBrace = false;
@@ -215,19 +215,22 @@
               fullMatch: true
             };
           } else {
-            const suffix = extractLiteralSuffix(p.regex, p.flags || '');
-            let contains = extractLiteralContains(p.regex, p.flags || '');
-            if (contains && suffix && suffix.includes(contains)) {
+            const fl = p.flags || '';
+            const icase = fl.includes('i');
+            const suffix = extractLiteralSuffix(p.regex, fl);
+            let contains = extractLiteralContains(p.regex, fl);
+            if (contains && suffix && (icase ? suffix.toLowerCase().includes(contains.toLowerCase()) : suffix.includes(contains))) {
               contains = null;
             }
             compiled = {
               idx: i,
-              re: new RegExp(p.regex, p.flags || ''),
+              re: new RegExp(p.regex, fl),
               rep: p.replace,
               allowMixedCJK: Boolean(p.allowMixedCJK),
               fullMatch: p.regex.startsWith('^') && p.regex.endsWith('$'),
-              suffix: suffix !== null ? suffix : undefined,
-              contains: contains !== null ? contains : undefined
+              icase,
+              suffix: suffix !== null ? (icase ? suffix.toLowerCase() : suffix) : undefined,
+              contains: contains !== null ? (icase ? contains.toLowerCase() : contains) : undefined
             };
           }
           patterns.push(compiled);
@@ -300,6 +303,7 @@
       if (hit === undefined && patterns.length > 0) {
         const candidates = getCandidatePatterns(norm, hasCJK);
         let current = norm;
+        let currentLower = null;
         let changed = false;
         for (let i = 0; i < candidates.length; i++) {
           const p = candidates[i];
@@ -310,12 +314,16 @@
               break;
             }
           } else {
-            if (p.suffix !== undefined && !current.endsWith(p.suffix)) continue;
-            if (p.contains !== undefined && !current.includes(p.contains)) continue;
+            if (p.suffix !== undefined || p.contains !== undefined) {
+              const hay = p.icase ? (currentLower === null ? (currentLower = current.toLowerCase()) : currentLower) : current;
+              if (p.suffix !== undefined && !hay.endsWith(p.suffix)) continue;
+              if (p.contains !== undefined && !hay.includes(p.contains)) continue;
+            }
             if (p.re.test(current)) {
               const replaced = current.replace(p.re, p.rep);
               if (replaced !== current) {
                 current = replaced;
+                currentLower = null;
                 changed = true;
                 if (p.fullMatch) {
                   break;
@@ -425,11 +433,13 @@
 
   let lastProcessed = new WeakMap();
   let attrCache = new WeakMap();
-  const originalTextMap = new WeakMap(); // TextNode -> original untranslated string
-  const originalAttrMap = new WeakMap(); // Element -> { [attr]: originalVal }
+  let originalTextMap = new WeakMap(); // TextNode -> original untranslated string
+  let originalAttrMap = new WeakMap(); // Element -> { [attr]: originalVal }
   const hasWeakRef = typeof WeakRef === 'function';
   const trackedTextRefs = new Set(); // Set<WeakRef<Text>>
   const trackedAttrRefs = new Set(); // Set<WeakRef<Element>>
+  let nextTextPruneAt = 1024;
+  let nextAttrPruneAt = 512;
   const untranslatedSet = debug ? new Set() : null;
 
   function recordOriginalText(node, origVal) {
@@ -437,7 +447,10 @@
       originalTextMap.set(node, origVal);
       if (hasWeakRef) {
         trackedTextRefs.add(new WeakRef(node));
-        if (trackedTextRefs.size > 4000) pruneWeakRefs(trackedTextRefs);
+        if (trackedTextRefs.size >= nextTextPruneAt) {
+          pruneWeakRefs(trackedTextRefs);
+          nextTextPruneAt = Math.max(1024, trackedTextRefs.size * 2);
+        }
       }
     }
   }
@@ -449,7 +462,10 @@
       originalAttrMap.set(el, rec);
       if (hasWeakRef) {
         trackedAttrRefs.add(new WeakRef(el));
-        if (trackedAttrRefs.size > 2000) pruneWeakRefs(trackedAttrRefs);
+        if (trackedAttrRefs.size >= nextAttrPruneAt) {
+          pruneWeakRefs(trackedAttrRefs);
+          nextAttrPruneAt = Math.max(512, trackedAttrRefs.size * 2);
+        }
       }
     }
     if (!(attr in rec)) {
@@ -499,26 +515,37 @@
     }
     lastProcessed = new WeakMap();
     attrCache = new WeakMap();
+    originalTextMap = new WeakMap();
+    originalAttrMap = new WeakMap();
+    trackedTextRefs.clear();
+    trackedAttrRefs.clear();
+    nextTextPruneAt = 1024;
+    nextAttrPruneAt = 512;
   }
 
   // --- On-demand auto-translation ONLY for Plugin Detail / Marketplace / MCP Store descriptions ---
   const pendingAutoTexts = new Set();
   const requestedAutoTexts = new Set();
   const autoNodeBindings = new Map();
+  let nextAutoBindPruneAt = 32;
   let autoFlushTimer = null;
 
   function pruneDisconnectedBindings() {
     for (const [key, set] of autoNodeBindings.entries()) {
-      for (const node of set) {
-        if (!node || !node.isConnected) set.delete(node);
+      for (const entry of set) {
+        const node = hasWeakRef ? entry.deref() : entry;
+        if (!node || !node.isConnected) set.delete(entry);
       }
       if (set.size === 0) autoNodeBindings.delete(key);
     }
+    nextAutoBindPruneAt = Math.max(32, autoNodeBindings.size * 2);
   }
 
   let currentPassId = 1;
   let cachedPluginPagePass = 0;
   let cachedPluginPageVal = false;
+  let cachedPluginPageRoute = '';
+  let cachedPluginPageAt = 0;
   const dialogKindCache = new WeakMap();
 
   function getHeadText(root, maxChars) {
@@ -536,9 +563,19 @@
   }
 
   function isOnPluginPageCached() {
-    if (cachedPluginPagePass === currentPassId) return cachedPluginPageVal;
+    const route = location.pathname + location.hash;
+    const now = Date.now();
+    if (cachedPluginPagePass === currentPassId && cachedPluginPageRoute === route) {
+      return cachedPluginPageVal;
+    }
+    if (cachedPluginPageRoute === route && now - cachedPluginPageAt < 400) {
+      cachedPluginPagePass = currentPassId;
+      return cachedPluginPageVal;
+    }
     cachedPluginPagePass = currentPassId;
-    if (/\/(customizations|marketplace|plugins)/i.test(location.pathname + location.hash)) {
+    cachedPluginPageRoute = route;
+    cachedPluginPageAt = now;
+    if (/\/(customizations|marketplace|plugins)/i.test(route)) {
       cachedPluginPageVal = true;
       return true;
     }
@@ -684,7 +721,7 @@
       set = new Set();
       autoNodeBindings.set(norm, set);
     }
-    set.add(node);
+    set.add(hasWeakRef ? new WeakRef(node) : node);
 
     if (requestedAutoTexts.has(norm)) return;
     if (requestedAutoTexts.size >= MAX_AUTO_REQUESTED) {
@@ -693,7 +730,7 @@
     }
     requestedAutoTexts.add(norm);
     pendingAutoTexts.add(norm);
-    if (autoNodeBindings.size > 120) {
+    if (autoNodeBindings.size >= nextAutoBindPruneAt) {
       pruneDisconnectedBindings();
     }
 
@@ -709,7 +746,7 @@
     if (isInsidePluginItemModal(el)) return true;
     if (skipSelector) {
       try {
-        if (el.matches(skipSelector) || el.closest(skipSelector)) return true;
+        if (el.closest(skipSelector)) return true;
       } catch (_) {}
     }
     return false;
@@ -771,18 +808,19 @@
     }
   }
 
-  function processAttributes(el) {
+  function processAttributes(el, skipChecked, onlyAttr) {
     if (!i18nConfig.enabled || !el || el.nodeType !== 1) return;
     if (ATTR_SKIP_TAGS.has(el.tagName) || !el.hasAttributes()) return;
-    if (skipSelector) {
+    if (!skipChecked && skipSelector) {
       try {
-        if (el.matches(skipSelector)) return;
+        if (el.closest(skipSelector)) return;
       } catch (_) {}
     }
     const tx = ensureTranslator();
     let seen = attrCache.get(el);
-    for (let i = 0; i < ATTRS.length; i++) {
-      const attr = ATTRS[i];
+    const list = onlyAttr ? [onlyAttr] : ATTRS;
+    for (let i = 0; i < list.length; i++) {
+      const attr = list[i];
       const val = el.getAttribute(attr);
       if (!val || !ATTR_ASCII_RE.test(val)) continue;
       if (seen && seen[attr] === val) continue;
@@ -851,15 +889,22 @@
           lastProcessed.set(root, root.nodeValue || '');
           return;
         }
-        if (tryTranslateConsecutiveTextRuns(parent, true)) return;
+        tryTranslateConsecutiveTextRuns(parent, true);
       }
       processTextNode(root, true);
       return;
     }
     if (root.nodeType !== 1 && root.nodeType !== 11 && root.nodeType !== 9) return;
     if (root.nodeType === 1) {
-      if (shouldSkipTextContainer(root)) return;
-      processAttributes(root);
+      if (shouldSkipTextContainer(root)) {
+        // Still translate attributes (e.g. placeholder/aria-label/title) on <textarea> and contenteditable inputs
+        // while keeping user-entered text content inside them completely untouched.
+        if (root.tagName === 'TEXTAREA' || root.isContentEditable) {
+          processAttributes(root, false);
+        }
+        return;
+      }
+      processAttributes(root, true);
       tryTranslateConsecutiveTextRuns(root, true);
     }
 
@@ -870,9 +915,12 @@
         acceptNode(n) {
           if (n.nodeType === 1) {
             if (shouldSkipSelfInWalk(n)) {
+              if (n.tagName === 'TEXTAREA' || n.isContentEditable) {
+                processAttributes(n, false);
+              }
               return NodeFilter.FILTER_REJECT;
             }
-            processAttributes(n);
+            processAttributes(n, true);
             tryTranslateConsecutiveTextRuns(n, true);
           }
           return NodeFilter.FILTER_ACCEPT;
@@ -972,7 +1020,7 @@
         const seen = attrCache.get(el);
         if (seen && m.attributeName && seen[m.attributeName] === el.getAttribute(m.attributeName)) continue;
         if (!isHotAttrSkipTarget(el)) {
-          processAttributes(el);
+          processAttributes(el, true, m.attributeName);
         }
       } else if (m.type === 'childList') {
         if (m.addedNodes.length === 0 || isHotSkipTarget(m.target)) continue;
@@ -1074,8 +1122,9 @@
         tx.autoCache.set(norm, v);
         const nodes = autoNodeBindings.get(norm);
         if (nodes) {
-          for (const node of nodes) {
-            if (!node.isConnected) continue;
+          for (const entry of nodes) {
+            const node = hasWeakRef ? entry.deref() : entry;
+            if (!node || !node.isConnected) continue;
             const cur = node.nodeValue || '';
             const trimmed = cur.trim();
             if (normalizeKey(trimmed) === norm) {
@@ -1091,7 +1140,7 @@
         autoNodeBindings.delete(normalizeKey(failedKeys[i]));
       }
     }
-    if (autoNodeBindings.size > 60) {
+    if (autoNodeBindings.size >= nextAutoBindPruneAt) {
       pruneDisconnectedBindings();
     }
   }
@@ -1104,12 +1153,21 @@
     requestedAutoTexts.clear();
     pendingAutoTexts.clear();
     autoNodeBindings.clear();
+    nextAutoBindPruneAt = 32;
+  }
+
+  function translateNode(node) {
+    if (!i18nConfig.enabled || !node || !node.isConnected) return false;
+    currentPassId++;
+    walkAndTranslate(node);
+    return true;
   }
 
   window.__AGL_I18N__ = {
     getConfig: () => Object.assign({}, i18nConfig),
     applyConfig,
     applyTranslations,
+    translateNode,
     clearAutoCache,
     subscribe(fn) {
       if (typeof fn === 'function') listeners.add(fn);

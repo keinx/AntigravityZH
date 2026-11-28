@@ -6,7 +6,7 @@
 (function initAntigravityZH() {
   const MAX_SKIN_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
   const MAX_SPLASH_MEDIA_BYTES = 200 * 1024 * 1024; // 200 MB
-  const LAUNCHER_VERSION = '1.0.0';
+  const LAUNCHER_VERSION = '2.36.0.0';
   const HOMEPAGE_URL = 'https://github.com/keinx/AntigravityZH';
 
   const STATIC_IMAGE_MIME_BY_EXT = {
@@ -458,6 +458,33 @@
     return null;
   }
 
+  function translateMenuLabelText(rawLabel, map, isTopLevel) {
+    if (typeof rawLabel !== 'string' || !rawLabel) return null;
+    const clean = rawLabel.replace(/&/g, '').trim();
+    if (!clean) return null;
+    const versionMatch = /^Version\s+([\d.]+)$/i.exec(clean);
+    if (versionMatch) {
+      return '版本 ' + versionMatch[1];
+    }
+    if (isTopLevel && clean === 'View') return null;
+    if (map) {
+      if (map[rawLabel]) return map[rawLabel];
+      if (map[clean]) return map[clean];
+    }
+    const rel = /^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months)\s+ago$/i.exec(clean);
+    if (rel) {
+      const n = rel[1];
+      const u = rel[2].toLowerCase();
+      if (u === 's' || u.startsWith('sec')) return n + ' 秒前';
+      if (u === 'mo' || u.startsWith('mon')) return n + ' 个月前';
+      if (u === 'm' || u.startsWith('min')) return n + ' 分钟前';
+      if (u === 'h' || u.startsWith('hr') || u.startsWith('hour')) return n + ' 小时前';
+      if (u === 'd' || u.startsWith('day')) return n + ' 天前';
+      if (u === 'w' || u.startsWith('wk') || u.startsWith('week')) return n + ' 周前';
+    }
+    return null;
+  }
+
   // Export pure helpers for Node.js unit testing when loaded outside Electron.
   if ((!process.versions || !process.versions.electron) && typeof module !== 'undefined' && module.exports) {
     module.exports = {
@@ -477,7 +504,8 @@
       detectStaticImageMime,
       detectSplashMedia,
       parseByteRange,
-      buildSplashPageHtml
+      buildSplashPageHtml,
+      translateMenuLabelText
     };
     return;
   }
@@ -500,7 +528,6 @@
   const skinRendererPath = process.env.AGLAUNCH_SKIN_RENDERER || '';
   const themeRendererPath = process.env.AGLAUNCH_THEME_RENDERER || '';
   const settingsRendererPath = process.env.AGLAUNCH_SETTINGS_RENDERER || '';
-  const tweaksRendererPath = process.env.AGLAUNCH_TWEAKS_RENDERER || '';
   const userDataDir = process.env.AGLAUNCH_USER_DATA || '';
 
   delete process.env.AGLAUNCH_DICT;
@@ -508,7 +535,6 @@
   delete process.env.AGLAUNCH_SKIN_RENDERER;
   delete process.env.AGLAUNCH_THEME_RENDERER;
   delete process.env.AGLAUNCH_SETTINGS_RENDERER;
-  delete process.env.AGLAUNCH_TWEAKS_RENDERER;
   delete process.env.AGLAUNCH_USER_DATA;
   delete process.env.AGLAUNCH_DEBUG;
 
@@ -541,16 +567,19 @@
     closeInspectorTimer.unref();
   }
 
+  function stripUtf8Bom(str) {
+    return typeof str === 'string' && str.charCodeAt(0) === 0xFEFF ? str.slice(1) : str;
+  }
+
   // Load core runtime scripts and dictionary once at startup.
   let dict = { menus: {}, exact: {}, attributes: {}, patterns: [], skipSelectors: [] };
   let i18nRendererCode = '';
   let skinRendererCode = '';
   let themeRendererCode = '';
   let settingsRendererCode = '';
-  let tweaksRendererCode = '';
   try {
     if (dictPath && fs.existsSync(dictPath)) {
-      dict = JSON.parse(fs.readFileSync(dictPath, 'utf8'));
+      dict = JSON.parse(stripUtf8Bom(fs.readFileSync(dictPath, 'utf8')));
     }
     if (i18nRendererPath && fs.existsSync(i18nRendererPath)) {
       i18nRendererCode = fs.readFileSync(i18nRendererPath, 'utf8');
@@ -564,15 +593,12 @@
     if (settingsRendererPath && fs.existsSync(settingsRendererPath)) {
       settingsRendererCode = fs.readFileSync(settingsRendererPath, 'utf8');
     }
-    if (tweaksRendererPath && fs.existsSync(tweaksRendererPath)) {
-      tweaksRendererCode = fs.readFileSync(tweaksRendererPath, 'utf8');
-    }
   } catch (err) {
     logDebug('Failed to load core assets: ' + String(err));
     return;
   }
 
-  const dictVersion = (dict && typeof dict.version === 'string' && dict.version.trim()) || '2.35.2.3';
+  const dictVersion = (dict && typeof dict.version === 'string' && dict.version.trim()) || LAUNCHER_VERSION;
   const dictJsonStr = JSON.stringify(dict);
   const menuMap = Object.assign({}, dict.menus || {});
   dict = null; // Free parsed dict object from Electron main-process heap.
@@ -582,9 +608,19 @@
   const MAX_CACHE_ENTRIES = 2000;
   try {
     if (cachePath && fs.existsSync(cachePath)) {
-      const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      const parsed = JSON.parse(stripUtf8Bom(fs.readFileSync(cachePath, 'utf8')));
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        autoCache = parsed;
+        const keys = Object.keys(parsed);
+        if (keys.length > MAX_CACHE_ENTRIES) {
+          const trimmed = {};
+          const start = keys.length - MAX_CACHE_ENTRIES;
+          for (let i = start; i < keys.length; i++) {
+            trimmed[keys[i]] = parsed[keys[i]];
+          }
+          autoCache = trimmed;
+        } else {
+          autoCache = parsed;
+        }
       }
     }
   } catch (err) {
@@ -597,6 +633,7 @@
   let cacheJsonDirty = false;
   let cacheDiskDirty = false;
   let cacheSaving = false;
+  let cacheSaveEpoch = 0;
   let cacheSaveTimer = null;
 
   function setAutoCacheEntry(key, val) {
@@ -627,13 +664,19 @@
         return;
       }
       cacheSaving = true;
+      const epoch = cacheSaveEpoch;
       const serialized = JSON.stringify(autoCache);
       cacheJsonStr = serialized;
       cacheJsonDirty = false;
       cacheDiskDirty = false;
-      const tmp = cachePath + '.tmp';
+      const tmp = `${cachePath}.${process.pid}.tmp`;
       fs.promises.writeFile(tmp, serialized, 'utf8')
-        .then(() => fs.promises.rename(tmp, cachePath))
+        .then(() => {
+          if (epoch !== cacheSaveEpoch) {
+            return fs.promises.unlink(tmp).catch(() => {});
+          }
+          return fs.promises.rename(tmp, cachePath);
+        })
         .catch((e) => {
           logDebug('Cache save failed: ' + String(e));
           fs.promises.unlink(tmp).catch(() => {});
@@ -649,13 +692,14 @@
   }
 
   function flushCacheSync() {
-    if (!cachePath || !cacheDiskDirty) return;
+    if (!cachePath || (!cacheDiskDirty && !cacheSaving)) return;
     if (cacheSaveTimer) {
       clearTimeout(cacheSaveTimer);
       cacheSaveTimer = null;
     }
+    cacheSaveEpoch++;
     cacheDiskDirty = false;
-    const tmp = cachePath + '.sync.tmp';
+    const tmp = `${cachePath}.${process.pid}.sync.tmp`;
     try {
       const serialized = JSON.stringify(autoCache);
       cacheJsonStr = serialized;
@@ -672,15 +716,24 @@
   let rawConfigExtra = {};
   let launcherConfig = normalizeLauncherConfig(null);
   let skinImageDataUrl = '';
+  let skinImageDataUrlJson = '""';
+  let skinImageLoadPromise = null;
+  let skinImageLoadPath = '';
   let skinMeta = { imageName: '', imageError: '' };
   let splashMeta = { mediaName: '', mediaKind: '', mediaSize: 0, mediaError: '', valid: false };
   let resolvedSplashMediaPath = '';
   let splashMediaMime = '';
   let configDiskDirty = false;
   let configSaving = false;
+  let configSaveEpoch = 0;
   let configSaveTimer = null;
   let skinDialogOpen = false;
   let splashDialogOpen = false;
+
+  function setSkinImageDataUrl(val) {
+    skinImageDataUrl = typeof val === 'string' ? val : '';
+    skinImageDataUrlJson = JSON.stringify(skinImageDataUrl);
+  }
 
   function resolveLocalFilePath(rawPath) {
     if (!rawPath || typeof rawPath !== 'string') return '';
@@ -824,73 +877,101 @@
     }
   }
 
-  function loadStaticSkinImage(rawPath) {
-    const resolved = resolveSkinImagePath(rawPath);
-    if (!resolved) {
-      return { dataUrl: '', imageName: '', error: '' };
-    }
+  function loadStaticSkinImageAsync(filePath) {
+    const resolved = resolveSkinImagePath(filePath);
+    if (!resolved) return Promise.resolve({ dataUrl: '', imageName: '', error: '' });
     const imageName = path.basename(resolved);
     const ext = path.extname(resolved).toLowerCase();
     if (!STATIC_IMAGE_MIME_BY_EXT[ext]) {
-      return {
+      return Promise.resolve({
         dataUrl: '',
         imageName,
         error: launcherConfig.i18n.enabled
           ? '仅支持静态图片格式（PNG / JPG / WebP / BMP / AVIF）。'
           : 'Only static image formats are supported (PNG / JPG / WebP / BMP / AVIF).'
-      };
+      });
     }
-    try {
-      const stat = fs.statSync(resolved);
-      if (!stat.isFile()) {
+    return fs.promises.stat(resolved)
+      .then((stat) => {
+        if (!stat.isFile()) {
+          return {
+            dataUrl: '',
+            imageName,
+            error: launcherConfig.i18n.enabled ? '所选路径不是有效文件，请重新选择。' : 'Selected path is not a valid file.'
+          };
+        }
+        if (stat.size <= 0) {
+          return {
+            dataUrl: '',
+            imageName,
+            error: launcherConfig.i18n.enabled ? '图片文件为空，请重新选择。' : 'Image file is empty.'
+          };
+        }
+        if (stat.size > MAX_SKIN_IMAGE_BYTES) {
+          return {
+            dataUrl: '',
+            imageName,
+            error: launcherConfig.i18n.enabled ? '图片体积超过 20 MB 限制，请压缩后再试。' : 'Image exceeds 20 MB limit.'
+          };
+        }
+        return fs.promises.readFile(resolved).then((buf) => {
+          const mime = detectStaticImageMime(buf);
+          if (!mime) {
+            return {
+              dataUrl: '',
+              imageName,
+              error: launcherConfig.i18n.enabled ? '文件内容不是有效的静态图片，请重新选择。' : 'File content is not a valid static image.'
+            };
+          }
+          return {
+            dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+            imageName,
+            error: ''
+          };
+        });
+      })
+      .catch((e) => {
+        logDebug('loadStaticSkinImageAsync failed: ' + String(e));
         return {
           dataUrl: '',
           imageName,
-          error: launcherConfig.i18n.enabled ? '所选路径不是有效文件，请重新选择。' : 'Selected path is not a valid file.'
+          error: launcherConfig.i18n.enabled ? '图片文件不存在或无法读取，请重新选择。' : 'Image file does not exist or cannot be read.'
         };
-      }
-      if (stat.size <= 0) {
-        return {
-          dataUrl: '',
-          imageName,
-          error: launcherConfig.i18n.enabled ? '图片文件为空，请重新选择。' : 'Image file is empty.'
-        };
-      }
-      if (stat.size > MAX_SKIN_IMAGE_BYTES) {
-        return {
-          dataUrl: '',
-          imageName,
-          error: launcherConfig.i18n.enabled ? '图片体积超过 20 MB 限制，请压缩后再试。' : 'Image exceeds 20 MB limit.'
-        };
-      }
-      const buf = fs.readFileSync(resolved);
-      const mime = detectStaticImageMime(buf);
-      if (!mime) {
-        return {
-          dataUrl: '',
-          imageName,
-          error: launcherConfig.i18n.enabled ? '文件内容不是有效的静态图片，请重新选择。' : 'File content is not a valid static image.'
-        };
-      }
-      return {
-        dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
-        imageName,
-        error: ''
-      };
-    } catch (e) {
-      logDebug('loadStaticSkinImage failed: ' + String(e));
-      return {
-        dataUrl: '',
-        imageName,
-        error: launcherConfig.i18n.enabled ? '图片文件不存在或无法读取，请重新选择。' : 'Image file does not exist or cannot be read.'
-      };
+      });
+  }
+
+  function ensureSkinImageLoaded() {
+    const targetPath = launcherConfig.skin.imagePath;
+    if (!targetPath || skinImageDataUrl) return Promise.resolve(Boolean(skinImageDataUrl));
+    if (skinImageLoadPromise && skinImageLoadPath === targetPath) {
+      return skinImageLoadPromise;
     }
+    skinImageLoadPath = targetPath;
+    skinImageLoadPromise = loadStaticSkinImageAsync(targetPath)
+      .then((loaded) => {
+        if (launcherConfig.skin.imagePath !== targetPath) return false;
+        setSkinImageDataUrl(loaded.dataUrl);
+        skinMeta = { imageName: loaded.imageName, imageError: loaded.error };
+        broadcastSkinUpdate({
+          config: launcherConfig.skin,
+          imageDataUrl: skinImageDataUrl,
+          meta: skinMeta
+        });
+        return Boolean(loaded.dataUrl);
+      })
+      .finally(() => {
+        if (skinImageLoadPath === targetPath) {
+          skinImageLoadPromise = null;
+          skinImageLoadPath = '';
+        }
+      });
+    return skinImageLoadPromise;
   }
 
   function loadInitialLauncherConfig() {
     try {
       if (launcherConfigPath && fs.existsSync(launcherConfigPath)) {
-        const parsed = JSON.parse(fs.readFileSync(launcherConfigPath, 'utf8'));
+        const parsed = JSON.parse(stripUtf8Bom(fs.readFileSync(launcherConfigPath, 'utf8')));
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           rawConfigExtra = Object.assign({}, parsed);
           delete rawConfigExtra.version;
@@ -907,9 +988,11 @@
     }
 
     if (launcherConfig.skin.imagePath) {
-      const loaded = loadStaticSkinImage(launcherConfig.skin.imagePath);
-      skinImageDataUrl = loaded.dataUrl;
-      skinMeta = { imageName: loaded.imageName, imageError: loaded.error };
+      skinMeta = { imageName: path.basename(launcherConfig.skin.imagePath), imageError: '' };
+      if (launcherConfig.skin.enabled) {
+        // Read and encode active skin asynchronously on libuv worker pool so cold startup never blocks the main thread.
+        ensureSkinImageLoaded();
+      }
     }
     if (launcherConfig.splash.mediaPath) {
       const inspected = inspectSplashMedia(launcherConfig.splash.mediaPath);
@@ -943,12 +1026,18 @@
         return;
       }
       configSaving = true;
+      const epoch = configSaveEpoch;
       configDiskDirty = false;
       const serialized = buildSerializedConfig();
-      const tmp = launcherConfigPath + '.tmp';
+      const tmp = `${launcherConfigPath}.${process.pid}.tmp`;
       fs.promises.mkdir(path.dirname(launcherConfigPath), { recursive: true })
         .then(() => fs.promises.writeFile(tmp, serialized, 'utf8'))
-        .then(() => fs.promises.rename(tmp, launcherConfigPath))
+        .then(() => {
+          if (epoch !== configSaveEpoch) {
+            return fs.promises.unlink(tmp).catch(() => {});
+          }
+          return fs.promises.rename(tmp, launcherConfigPath);
+        })
         .catch((e) => {
           logDebug('Launcher config save failed: ' + String(e));
           fs.promises.unlink(tmp).catch(() => {});
@@ -964,13 +1053,14 @@
   }
 
   function flushLauncherConfigSync() {
-    if (!launcherConfigPath || !configDiskDirty) return;
+    if (!launcherConfigPath || (!configDiskDirty && !configSaving)) return;
     if (configSaveTimer) {
       clearTimeout(configSaveTimer);
       configSaveTimer = null;
     }
+    configSaveEpoch++;
     configDiskDirty = false;
-    const tmp = launcherConfigPath + '.sync.tmp';
+    const tmp = `${launcherConfigPath}.${process.pid}.sync.tmp`;
     try {
       fs.mkdirSync(path.dirname(launcherConfigPath), { recursive: true });
       fs.writeFileSync(tmp, buildSerializedConfig(), 'utf8');
@@ -1068,7 +1158,7 @@
   // --- Renderer Broadcast Helpers ---
   function getLauncherMeta() {
     return {
-      launcherVersion: LAUNCHER_VERSION,
+      launcherVersion: dictVersion || LAUNCHER_VERSION,
       dictVersion,
       cacheCount: autoCacheSize,
       configPath: launcherConfigPath,
@@ -1116,9 +1206,10 @@
   }
 
   function broadcastSkinUpdate(payload, excludeWc) {
+    // Send imageDataUrl ONLY once (to __AGL_SKIN__); __AGL_SETTINGS__ subscribes to __AGL_SKIN__
+    // and receives snap.imageDataUrl automatically, avoiding 2x multi-MB serialization.
     const js = `window.__AGL_SKIN__ && window.__AGL_SKIN__.applyFromMain(${JSON.stringify(payload)}); window.__AGL_SETTINGS__ && window.__AGL_SETTINGS__.applyState(${JSON.stringify({
       skinConfig: launcherConfig.skin,
-      skinImageDataUrl: typeof payload.imageDataUrl === 'string' ? payload.imageDataUrl : undefined,
       meta: getLauncherMeta()
     })});`;
     broadcastToHubs(js, excludeWc);
@@ -1185,6 +1276,11 @@
     splashServerPromise = null;
     if (srv) {
       try { srv.close(); } catch (_) {}
+      try {
+        if (typeof srv.closeAllConnections === 'function') {
+          srv.closeAllConnections();
+        }
+      } catch (_) {}
     }
   }
 
@@ -1250,6 +1346,7 @@
 
           if (kind === 'media') {
             fs.stat(sess.mediaPath, (err, stat) => {
+              if (req.destroyed || res.destroyed || res.writableEnded) return;
               if (err || !stat || !stat.isFile()) {
                 if (!res.headersSent) res.writeHead(404);
                 res.end();
@@ -1279,8 +1376,10 @@
                     return;
                   }
                   const stream = fs.createReadStream(sess.mediaPath, { start, end });
+                  const stopStream = () => { try { stream.destroy(); } catch (_) {} };
                   stream.on('error', () => { try { res.end(); } catch (_) {} });
-                  res.on('close', () => { try { stream.destroy(); } catch (_) {} });
+                  res.on('close', stopStream);
+                  res.on('error', stopStream);
                   stream.pipe(res);
                   return;
                 }
@@ -1297,8 +1396,10 @@
                 return;
               }
               const stream = fs.createReadStream(sess.mediaPath);
+              const stopStream = () => { try { stream.destroy(); } catch (_) {} };
               stream.on('error', () => { try { res.end(); } catch (_) {} });
-              res.on('close', () => { try { stream.destroy(); } catch (_) {} });
+              res.on('close', stopStream);
+              res.on('error', stopStream);
               stream.pipe(res);
             });
             return;
@@ -1607,7 +1708,15 @@
           visibleActions++;
           if (visibleActions >= 3) return true;
         }
-        var rawText = (document.body.innerText || '').replace(/\\s+/g, ' ').trim();
+        var rawText = '';
+        var tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        var tn;
+        while (rawText.length < 80 && (tn = tw.nextNode())) {
+          var v = tn.nodeValue && tn.nodeValue.trim();
+          if (v && (!tn.parentElement || !tn.parentElement.closest || !tn.parentElement.closest('[data-aglaunch-ui], script, style'))) {
+            rawText += (rawText ? ' ' : '') + v;
+          }
+        }
         if (rawText.length >= 32 && !/^(loading|initializing|connecting|starting|加载中|正在加载|正在启动|请稍候)[.。…!！\\s]*$/i.test(rawText)) {
           return true;
         }
@@ -1684,6 +1793,15 @@
     if (hubContents && !hubContents.isDestroyed()) {
       hubContents.on('did-finish-load', onHubDidFinishLoad);
       hubContents.on('did-fail-load', onHubDidFailLoad);
+      // If hubContents already finished loading before we attached listeners, kick off polling right away
+      // so the splash overlay never stalls until maxSafetyMs.
+      if (!isPreview && typeof hubContents.isLoadingMainFrame === 'function' && !hubContents.isLoadingMainFrame()) {
+        const curUrl = typeof hubContents.getURL === 'function' ? hubContents.getURL() : '';
+        if (curUrl && curUrl !== 'about:blank') {
+          hubLoaded = true;
+          startHubReadinessPolling();
+        }
+      }
     }
 
     if (view.webContents && !view.webContents.isDestroyed()) {
@@ -1814,14 +1932,35 @@
     ).catch(() => {});
   }
 
+  function resolveHubWebContentsFromWindow(win) {
+    if (!win) return null;
+    try {
+      if (win.webContents && !win.webContents.isDestroyed() && hubWebContents.has(win.webContents)) {
+        return win.webContents;
+      }
+      if (antigravityGetHubWebContents) {
+        const hw = antigravityGetHubWebContents(win);
+        if (hw && !hw.isDestroyed() && hubWebContents.has(hw)) return hw;
+      }
+      if (win.contentView && Array.isArray(win.contentView.children)) {
+        for (const child of win.contentView.children) {
+          if (child && child.webContents && !child.webContents.isDestroyed() && hubWebContents.has(child.webContents)) {
+            return child.webContents;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   function openLauncherSettingsInFocusedWindow() {
     let targetWc = null;
     try {
       if (electronBrowserWindow && typeof electronBrowserWindow.getFocusedWindow === 'function') {
-        const win = electronBrowserWindow.getFocusedWindow();
-        if (win && win.webContents && !win.webContents.isDestroyed() && hubWebContents.has(win.webContents)) {
-          targetWc = win.webContents;
-        }
+        targetWc = resolveHubWebContentsFromWindow(electronBrowserWindow.getFocusedWindow());
+      }
+      if (!targetWc && electronBaseWindow && typeof electronBaseWindow.getFocusedWindow === 'function') {
+        targetWc = resolveHubWebContentsFromWindow(electronBaseWindow.getFocusedWindow());
       }
     } catch (_) {}
     if (!targetWc) {
@@ -1888,14 +2027,9 @@
         const clean = cloned.label.replace(/&/g, '').trim();
         versionMatch = /^Version\s+([\d.]+)$/i.exec(clean);
         if (i18nEnabled) {
-          if (versionMatch) {
-            cloned.label = '版本 ' + versionMatch[1];
-          } else if (!(isTopLevel && clean === 'View')) {
-            if (menuMap[cloned.label]) {
-              cloned.label = menuMap[cloned.label];
-            } else if (menuMap[clean]) {
-              cloned.label = menuMap[clean];
-            }
+          const translated = translateMenuLabelText(cloned.label, menuMap, isTopLevel);
+          if (translated) {
+            cloned.label = translated;
           }
         }
       }
@@ -1929,16 +2063,9 @@
     for (const item of menu.items) {
       if (!item) continue;
       if (typeof item.label === 'string') {
-        const clean = item.label.replace(/&/g, '').trim();
-        const versionMatch = /^Version\s+([\d.]+)$/i.exec(clean);
-        if (versionMatch) {
-          try { item.label = '版本 ' + versionMatch[1]; } catch (_) {}
-        } else if (!(isTopLevel && clean === 'View')) {
-          if (menuMap[item.label]) {
-            try { item.label = menuMap[item.label]; } catch (_) {}
-          } else if (menuMap[clean]) {
-            try { item.label = menuMap[clean]; } catch (_) {}
-          }
+        const translated = translateMenuLabelText(item.label, menuMap, isTopLevel);
+        if (translated) {
+          try { item.label = translated; } catch (_) {}
         }
       }
       if (item.submenu) {
@@ -1964,10 +2091,7 @@
     if (skinDialogOpen || !electronDialog || typeof electronDialog.showOpenDialog !== 'function') return;
     skinDialogOpen = true;
     try {
-      let parentWin = undefined;
-      if (electronBrowserWindow && typeof electronBrowserWindow.fromWebContents === 'function' && senderWc && !senderWc.isDestroyed()) {
-        parentWin = electronBrowserWindow.fromWebContents(senderWc) || undefined;
-      }
+      const parentWin = resolveBrowserWindowForWebContents(senderWc) || undefined;
       const opts = {
         title: launcherConfig.i18n.enabled ? '选择自定义皮肤图片（静态图片）' : 'Choose Custom Skin Image (Static Image)',
         properties: ['openFile'],
@@ -1985,7 +2109,7 @@
         return;
       }
       const picked = res.filePaths[0];
-      const loaded = loadStaticSkinImage(picked);
+      const loaded = await loadStaticSkinImageAsync(picked);
       if (loaded.error) {
         skinMeta = Object.assign({}, skinMeta, { imageError: loaded.error });
         broadcastSkinUpdate({ meta: { imageError: loaded.error } });
@@ -1995,7 +2119,7 @@
         imagePath: picked,
         enabled: true
       }));
-      skinImageDataUrl = loaded.dataUrl;
+      setSkinImageDataUrl(loaded.dataUrl);
       skinMeta = { imageName: loaded.imageName, imageError: '' };
       scheduleSaveLauncherConfig();
       broadcastSkinUpdate({
@@ -2014,10 +2138,7 @@
     if (splashDialogOpen || !electronDialog || typeof electronDialog.showOpenDialog !== 'function') return;
     splashDialogOpen = true;
     try {
-      let parentWin = undefined;
-      if (electronBrowserWindow && typeof electronBrowserWindow.fromWebContents === 'function' && senderWc && !senderWc.isDestroyed()) {
-        parentWin = electronBrowserWindow.fromWebContents(senderWc) || undefined;
-      }
+      const parentWin = resolveBrowserWindowForWebContents(senderWc) || undefined;
       const opts = {
         title: launcherConfig.i18n.enabled ? '选择自定义启动动画（视频 / 动图）' : 'Choose Custom Startup Animation (Video / Animated Image)',
         properties: ['openFile'],
@@ -2127,10 +2248,18 @@
 
   function handleExportDict(senderWc) {
     if (!configBaseDir || !dictPath) return;
+    let tmpPath = '';
     try {
       fs.mkdirSync(configBaseDir, { recursive: true });
       const outPath = path.join(configBaseDir, 'dict_zh_cn.json');
-      fs.copyFileSync(dictPath, outPath);
+      tmpPath = `${outPath}.${process.pid}.tmp`;
+      const raw = stripUtf8Bom(fs.readFileSync(dictPath, 'utf8'));
+      let formatted = raw;
+      try {
+        formatted = JSON.stringify(JSON.parse(raw), null, 2) + '\n';
+      } catch (_) {}
+      fs.writeFileSync(tmpPath, formatted, 'utf8');
+      fs.renameSync(tmpPath, outPath);
       if (electronShell && typeof electronShell.showItemInFolder === 'function') {
         electronShell.showItemInFolder(outPath);
       }
@@ -2142,6 +2271,9 @@
         'success'
       );
     } catch (e) {
+      if (tmpPath) {
+        try { fs.unlinkSync(tmpPath); } catch (_) {}
+      }
       logDebug('handleExportDict error: ' + String(e));
       sendToast(
         senderWc,
@@ -2157,6 +2289,10 @@
     cacheJsonStr = '{}';
     cacheJsonDirty = false;
     cacheDiskDirty = false;
+    cacheSaveEpoch++;
+    cacheJsonVersion++;
+    cachedI18nPayload = '';
+    cachedI18nKey = '';
     if (cacheSaveTimer) {
       clearTimeout(cacheSaveTimer);
       cacheSaveTimer = null;
@@ -2226,6 +2362,9 @@
       case 'skin:pick-image':
         handlePickSkinImage(senderWc);
         return;
+      case 'skin:ensure-image':
+        ensureSkinImageLoaded();
+        return;
       case 'skin:update-config': {
         if (!msg.patch || typeof msg.patch !== 'object') return;
         const safePatch = Object.assign({}, msg.patch);
@@ -2233,6 +2372,9 @@
         launcherConfig.skin = normalizeSkinConfig(Object.assign({}, launcherConfig.skin, safePatch));
         scheduleSaveLauncherConfig();
         broadcastSkinUpdate({ config: launcherConfig.skin }, senderWc);
+        if (launcherConfig.skin.enabled && launcherConfig.skin.imagePath && !skinImageDataUrl) {
+          ensureSkinImageLoaded();
+        }
         return;
       }
       case 'skin:clear-image':
@@ -2240,7 +2382,7 @@
           imagePath: '',
           enabled: false
         }));
-        skinImageDataUrl = '';
+        setSkinImageDataUrl('');
         skinMeta = { imageName: '', imageError: '' };
         scheduleSaveLauncherConfig();
         broadcastSkinUpdate({
@@ -2326,18 +2468,30 @@
   }
 
   // --- Renderer Payload Builders ---
+  let cacheJsonVersion = 0;
+  let cachedI18nKey = '';
+  let cachedI18nPayload = '';
+
   function buildI18nPayload(allowFrame) {
     if (!i18nRendererCode) return '';
     if (cacheJsonDirty) {
       cacheJsonStr = JSON.stringify(autoCache);
       cacheJsonDirty = false;
+      cacheJsonVersion++;
     }
-    return `(function(){try{var __AGL_I18N_INIT__={config:${JSON.stringify(launcherConfig.i18n)},dict:${dictJsonStr},cache:${cacheJsonStr},debug:${debug ? 'true' : 'false'},allowFrame:${allowFrame ? 'true' : 'false'}};\n${i18nRendererCode}\n}catch(e){}})();`;
+    const cfgJson = JSON.stringify(launcherConfig.i18n);
+    const key = `${allowFrame ? '1' : '0'}|${cfgJson}|${cacheJsonVersion}`;
+    if (cachedI18nPayload && cachedI18nKey === key) {
+      return cachedI18nPayload;
+    }
+    cachedI18nKey = key;
+    cachedI18nPayload = `(function(){try{var __AGL_I18N_INIT__={config:${cfgJson},dict:${dictJsonStr},cache:${cacheJsonStr},debug:${debug ? 'true' : 'false'},allowFrame:${allowFrame ? 'true' : 'false'}};\n${i18nRendererCode}\n}catch(e){}})();`;
+    return cachedI18nPayload;
   }
 
   function buildSkinPayload() {
     if (!skinRendererCode) return '';
-    return `(function(){try{var __AGL_SKIN_INIT__={config:${JSON.stringify(launcherConfig.skin)},imageDataUrl:${JSON.stringify(skinImageDataUrl)},meta:${JSON.stringify(skinMeta)}};\n${skinRendererCode}\n}catch(e){}})();`;
+    return `(function(){try{var __AGL_SKIN_INIT__={config:${JSON.stringify(launcherConfig.skin)},imageDataUrl:${skinImageDataUrlJson},meta:${JSON.stringify(skinMeta)}};\n${skinRendererCode}\n}catch(e){}})();`;
   }
 
   function buildThemePayload() {
@@ -2347,16 +2501,20 @@
 
   function buildSettingsPayload() {
     if (!settingsRendererCode) return '';
-    return `(function(){try{var __AGL_SETTINGS_INIT__={config:${JSON.stringify(launcherConfig)},skinImageDataUrl:${JSON.stringify(skinImageDataUrl)},meta:${JSON.stringify(getLauncherMeta())}};\n${settingsRendererCode}\n}catch(e){}})();`;
+    // Omit skinImageDataUrl here: renderer_settings reads it directly from window.__AGL_SKIN__
+    // (avoiding a 2nd multi-MB Base64 JSON.stringify + V8 script parse on every window load).
+    return `(function(){try{var __AGL_SETTINGS_INIT__={config:${JSON.stringify(launcherConfig)},meta:${JSON.stringify(getLauncherMeta())}};\n${settingsRendererCode}\n}catch(e){}})();`;
   }
 
-  function buildTweaksPayload() {
-    if (!tweaksRendererCode) return '';
-    return `(function(){try{\n${tweaksRendererCode}\n}catch(e){}})();`;
+  function hasLocalHttpPrefix(rawUrl) {
+    return rawUrl.startsWith('http://127.0.0.1') ||
+      rawUrl.startsWith('https://127.0.0.1') ||
+      rawUrl.startsWith('http://localhost') ||
+      rawUrl.startsWith('https://localhost');
   }
 
   function isAntigravityHubUrl(rawUrl) {
-    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    if (!rawUrl || typeof rawUrl !== 'string' || !hasLocalHttpPrefix(rawUrl)) return false;
     try {
       const u = new URL(rawUrl);
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
@@ -2373,6 +2531,15 @@
     if (!rawUrl || typeof rawUrl !== 'string') return true;
     if (rawUrl === 'about:srcdoc' || rawUrl === 'about:blank') return true;
     if (rawUrl.startsWith('data:text/html') || rawUrl.startsWith('blob:')) return true;
+    if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
+      if (!hasLocalHttpPrefix(rawUrl)) return false;
+      try {
+        const u = new URL(rawUrl);
+        return u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+      } catch (_) {
+        return false;
+      }
+    }
     try {
       const u = new URL(rawUrl);
       if (u.protocol === 'http:' || u.protocol === 'https:') {
@@ -2493,7 +2660,6 @@
         let lastInjectedSkinUrl = '';
         let lastInjectedThemeUrl = '';
         let lastInjectedSettingsUrl = '';
-        let lastInjectedTweaksUrl = '';
 
         wc.on('did-start-navigation', (_ev, _url, isInPlace, isMainFrame) => {
           if (isMainFrame && !isInPlace) {
@@ -2501,7 +2667,6 @@
             lastInjectedSkinUrl = '';
             lastInjectedThemeUrl = '';
             lastInjectedSettingsUrl = '';
-            lastInjectedTweaksUrl = '';
           }
         });
 
@@ -2545,13 +2710,6 @@
               wc.executeJavaScript(buildSettingsPayload(), true).catch((e) => {
                 lastInjectedSettingsUrl = '';
                 logDebug('settings executeJavaScript failed: ' + String(e));
-              });
-            }
-            if (tweaksRendererCode && lastInjectedTweaksUrl !== url) {
-              lastInjectedTweaksUrl = url;
-              wc.executeJavaScript(buildTweaksPayload(), true).catch((e) => {
-                lastInjectedTweaksUrl = '';
-                logDebug('tweaks executeJavaScript failed: ' + String(e));
               });
             }
           }

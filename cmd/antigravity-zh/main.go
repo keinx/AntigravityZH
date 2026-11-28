@@ -11,6 +11,7 @@ import (
 	"antigravity-zh/assets"
 	"antigravity-zh/internal/launcher"
 	"antigravity-zh/internal/locator"
+	"antigravity-zh/internal/minijson"
 	"antigravity-zh/internal/proc"
 	"antigravity-zh/internal/winui"
 )
@@ -49,7 +50,22 @@ func main() {
 			os.Exit(1)
 		}
 		outPath := filepath.Join(userDataDir, "dict_zh_cn.json")
-		if err := os.WriteFile(outPath, assets.DefaultDictJSON, 0o644); err != nil {
+		dictBytes, dictErr := assets.DefaultDictBytes()
+		if dictErr != nil {
+			winui.MessageBoxError(appTitle, fmt.Sprintf("读取内置词库失败：%v", dictErr))
+			os.Exit(1)
+		}
+		if pretty, pErr := minijson.Indent(dictBytes, "  "); pErr == nil {
+			dictBytes = append(pretty, '\n')
+		}
+		tmpPath := fmt.Sprintf("%s.%d.tmp", outPath, os.Getpid())
+		if err := os.WriteFile(tmpPath, dictBytes, 0o644); err != nil {
+			_ = os.Remove(tmpPath)
+			winui.MessageBoxError(appTitle, fmt.Sprintf("导出词库失败：%v", err))
+			os.Exit(1)
+		}
+		if err := os.Rename(tmpPath, outPath); err != nil {
+			_ = os.Remove(tmpPath)
 			winui.MessageBoxError(appTitle, fmt.Sprintf("导出词库失败：%v", err))
 			os.Exit(1)
 		}
@@ -65,6 +81,10 @@ func main() {
 			return
 		}
 		exePath = locator.ResolveExecutablePath(picked)
+		if info, statErr := os.Stat(exePath); statErr != nil || info.IsDir() {
+			winui.MessageBoxError(appTitle, fmt.Sprintf("所选路径无效或不存在可执行文件：\n%s", exePath))
+			os.Exit(1)
+		}
 		_ = locator.SaveConfig(configPath, exePath)
 	}
 
@@ -92,7 +112,14 @@ func main() {
 		if !ok {
 			return
 		}
-		_ = proc.CloseAndWait(procName, 4*time.Second)
+		if closeErr := proc.CloseAndWait(procName, 4*time.Second); closeErr != nil {
+			winui.MessageBoxError(appTitle, fmt.Sprintf("关闭正在运行的 Antigravity 失败：%v\n\n请手动退出 Antigravity 后重试。", closeErr))
+			os.Exit(1)
+		}
+		if stillRunning, err := proc.FindPIDsByName(procName); err == nil && len(stillRunning) > 0 {
+			winui.MessageBoxError(appTitle, "无法关闭正在运行的 Antigravity 实例（可能正在以更高权限运行）。\n\n请手动退出 Antigravity 后再启动 AntigravityZH。")
+			os.Exit(1)
+		}
 	}
 
 	externalDict := filepath.Join(userDataDir, "dict_zh_cn.json")

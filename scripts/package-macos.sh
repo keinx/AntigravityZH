@@ -43,9 +43,12 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
+echo "==> Packing embedded runtime assets..."
+go generate ./assets
+
 echo "==> Building darwin/${ARCH} binary (version ${VERSION})..."
 CGO_ENABLED=0 GOOS=darwin GOARCH="$ARCH" \
-  go build -ldflags="-s -w" -o "$MACOS_DIR/${APP_NAME}" ./cmd/antigravity-zh
+  go build -trimpath -ldflags="-s -w" -o "$MACOS_DIR/${APP_NAME}" ./cmd/antigravity-zh
 chmod +x "$MACOS_DIR/${APP_NAME}"
 
 echo "==> Generating AppIcon.icns from assets/app.ico..."

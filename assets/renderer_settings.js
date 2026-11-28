@@ -22,8 +22,8 @@
 
   const UI_STRINGS = {
     zh: {
-      navLabel: '启动器设置',
-      pageTitle: '启动器设置',
+      navLabel: '启动器',
+      pageTitle: '启动器',
       pageSubtitle: '配置汉化、预设主题、自定义皮肤与启动动画。',
       i18nSection: '界面汉化',
       i18nEnableLabel: '简体中文',
@@ -254,6 +254,373 @@
     return KNOWN_SETTINGS_TABS.has(normalizeLabelText(text));
   }
 
+  function shouldDeactivateOnSidebarClick(meta) {
+    if (!meta || typeof meta !== 'object') return false;
+    if (meta.suppressNavDeactivate) return false;
+    if (!meta.isLauncherTabActive) return false;
+    if (meta.clickedLauncherNav) return false;
+    return Boolean(meta.clickedInteractiveItem || meta.clickedNavContainerChild || meta.clickedPointerItem);
+  }
+
+  function parsePxNumber(val) {
+    if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+    if (typeof val !== 'string') return null;
+    const m = /^(-?\d+(?:\.\d+)?)px$/i.exec(val.trim());
+    return m ? parseFloat(m[1]) : null;
+  }
+
+  function computeNativeLayoutMetrics(hostInnerRect, contentRect, titleRect) {
+    if (!hostInnerRect || !contentRect) return null;
+    if (hostInnerRect.width < 260 || contentRect.width < 220) return null;
+
+    const contentWidth = Math.round(contentRect.width);
+    const offsetLeft = Math.round(contentRect.left - hostInnerRect.left);
+    const offsetRight = Math.round(hostInnerRect.right - contentRect.right);
+    if (offsetLeft < -8 || offsetLeft > 280) return null;
+
+    let padTop = null;
+    if (titleRect && Number.isFinite(titleRect.top) && Number.isFinite(hostInnerRect.top)) {
+      const rawTop = Math.round(titleRect.top - hostInnerRect.top);
+      if (rawTop >= 0 && rawTop <= 88) padTop = rawTop;
+    }
+
+    const isCentered = Math.abs(offsetLeft - offsetRight) <= 16;
+    if (isCentered) {
+      return {
+        maxWidth: contentWidth + 'px',
+        marginLeft: 'auto',
+        marginRight: 'auto',
+        paddingLeft: '0px',
+        paddingRight: '0px',
+        paddingTop: (padTop !== null ? padTop : 24) + 'px'
+      };
+    }
+
+    return {
+      maxWidth: contentWidth + 'px',
+      marginLeft: Math.max(0, offsetLeft) + 'px',
+      marginRight: 'auto',
+      paddingLeft: '0px',
+      paddingRight: '0px',
+      paddingTop: (padTop !== null ? padTop : 24) + 'px'
+    };
+  }
+
+  function sanitizeNativeStyleTokens(raw) {
+    if (!raw || typeof raw !== 'object') return {};
+    const out = {};
+    const pickPx = (key, min, max) => {
+      const n = parsePxNumber(raw[key]);
+      if (n !== null && n >= min && n <= max) out[key] = (Math.round(n * 10) / 10) + 'px';
+    };
+    const pickWeight = (key) => {
+      const w = parseInt(String(raw[key] || ''), 10);
+      if (Number.isFinite(w) && w >= 300 && w <= 700) out[key] = String(w);
+    };
+    const pickColor = (key, allowTransparent) => {
+      const v = typeof raw[key] === 'string' ? raw[key].trim() : '';
+      if (!v) return;
+      if (!allowTransparent && (v === 'transparent' || v === 'rgba(0, 0, 0, 0)')) return;
+      out[key] = v;
+    };
+    const pickLineHeight = (key) => {
+      const v = typeof raw[key] === 'string' ? raw[key].trim() : '';
+      if (!v) return;
+      const px = parsePxNumber(v);
+      if (px !== null && px >= 13 && px <= 40) {
+        out[key] = (Math.round(px * 10) / 10) + 'px';
+      } else if (/^\d+(?:\.\d+)?$/.test(v)) {
+        const num = parseFloat(v);
+        if (num >= 1.0 && num <= 2.0) out[key] = v;
+      }
+    };
+    const pickString = (key, allowedRe) => {
+      const v = typeof raw[key] === 'string' ? raw[key].trim() : '';
+      if (v && allowedRe.test(v)) out[key] = v;
+    };
+
+    pickString('fontFamily', /^[^;{}<>]{1,220}$/);
+    pickPx('titleSize', 15, 28);
+    pickWeight('titleWeight');
+    pickLineHeight('titleLh');
+    pickPx('subSize', 11, 15);
+    pickPx('secSize', 11, 18);
+    pickWeight('secWeight');
+    pickLineHeight('secLh');
+    pickPx('secGap', 4, 20);
+    pickString('secLs', /^-?\d+(?:\.\d+)?(?:px|em)$|^normal$/i);
+    pickString('secTt', /^(none|uppercase|lowercase|capitalize)$/i);
+    pickPx('labelSize', 12, 16);
+    pickWeight('labelWeight');
+    pickLineHeight('labelLh');
+    pickPx('descSize', 11, 14);
+    pickWeight('descWeight');
+    pickLineHeight('descLh');
+    pickPx('groupRadius', 4, 20);
+    pickPx('rowPadX', 10, 28);
+    pickPx('rowPadY', 8, 22);
+
+    // Standalone action buttons
+    pickPx('pillRadius', 4, 999);
+    pickPx('pillSize', 11, 15);
+    pickWeight('pillWeight');
+    pickPx('pillHeight', 24, 38);
+    pickPx('pillPadX', 8, 22);
+    pickString('pillOpacity', /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/);
+
+    // Segmented controls / options
+    pickPx('segRadius', 4, 999);
+    pickPx('segPad', 1, 8);
+    pickPx('segPadY', 1, 8);
+    pickPx('segPadX', 1, 8);
+    pickPx('segGap', 0, 8);
+    pickPx('segBtnH', 20, 34);
+    pickPx('segBtnPadX', 6, 20);
+    pickPx('segBtnRadius', 3, 999);
+    pickPx('segBtnSize', 11, 15);
+    pickWeight('segBtnWeight');
+    pickWeight('segActiveWeight');
+    pickWeight('segInactiveWeight');
+    pickString('segInactiveOpacity', /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/);
+
+    // Switches
+    pickPx('swW', 28, 52);
+    pickPx('swH', 16, 28);
+    pickPx('swRadius', 8, 999);
+    pickPx('swThumb', 11, 24);
+    pickPx('swPad', 1, 6);
+    pickPx('swTravel', 10, 30);
+    pickString('swThumbShadow', /^(none|.{4,400})$/i);
+
+    // Sliders
+    pickPx('sliderW', 80, 220);
+    pickPx('sliderTrackH', 3, 10);
+    pickPx('sliderThumb', 10, 20);
+    pickPx('sliderGap', 6, 20);
+    pickPx('sliderValSize', 11, 15);
+    pickWeight('sliderValWeight');
+    pickString('sliderValFont', /^[^;{}<>]{1,220}$/);
+    pickString('sliderValFvn', /^(?:normal|tabular-nums|proportional-nums|lining-nums|oldstyle-nums)(?:\s+(?:normal|tabular-nums|proportional-nums|lining-nums|oldstyle-nums))*$/i);
+
+    pickColor('fg', false);
+    pickColor('muted', false);
+    pickColor('secColor', false);
+    pickColor('groupBg', true);
+    pickColor('border', false);
+    pickColor('divider', false);
+    pickColor('pillBg', true);
+    pickColor('pillBorder', true);
+    pickColor('pillFg', false);
+    pickColor('segBg', true);
+    pickColor('segBorder', true);
+    pickColor('segActiveBg', true);
+    pickColor('segActiveBorder', true);
+    pickColor('segActiveFg', false);
+    pickColor('segInactiveFg', false);
+    pickString('segActiveShadow', /^(none|.{4,400})$/i);
+    pickColor('switchOff', false);
+    pickColor('switchOn', false);
+    pickColor('swThumbBg', false);
+    pickColor('sliderFill', false);
+    pickColor('sliderTrackBg', false);
+    pickColor('sliderValColor', false);
+    return out;
+  }
+
+  function computeSliderRatio(value, min, max) {
+    const v = Number(value);
+    const lo = Number(min);
+    const hi = Number(max);
+    if (!Number.isFinite(v) || !Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) {
+      return 0;
+    }
+    const clamped = Math.max(lo, Math.min(hi, v));
+    return Math.round(((clamped - lo) / (hi - lo)) * 10000) / 10000;
+  }
+
+  function computePaneCornerRadii(styleDesc) {
+    const fallback = 18;
+    const parseRadius = (val) => {
+      if (typeof val === 'number' && Number.isFinite(val)) return val;
+      if (typeof val !== 'string') return NaN;
+      const m = val.trim().match(/^(-?\d+(?:\.\d+)?)px$/i);
+      return m ? parseFloat(m[1]) : NaN;
+    };
+    const clampRadius = (n) => {
+      if (!Number.isFinite(n) || n < 6) return fallback;
+      return Math.round(Math.max(8, Math.min(28, n)));
+    };
+    const tr = clampRadius(styleDesc ? parseRadius(styleDesc.borderTopRightRadius) : NaN);
+    const br = clampRadius(styleDesc ? parseRadius(styleDesc.borderBottomRightRadius) : NaN);
+    return {
+      topRight: tr + 'px',
+      bottomRight: br + 'px'
+    };
+  }
+
+  function parseAlphaToken(tok) {
+    if (tok == null || tok === '') return 1;
+    const s = String(tok).trim();
+    if (s.endsWith('%')) {
+      const n = parseFloat(s.slice(0, -1));
+      return Number.isFinite(n) ? Math.max(0, Math.min(1, n / 100)) : 1;
+    }
+    const n = parseFloat(s);
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+  }
+
+  function linearToSrgbByte(x) {
+    const c = Math.max(0, Math.min(1, x));
+    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+    return Math.round(srgb * 255);
+  }
+
+  function oklabToSrgb(L, a, b, alpha) {
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const lr = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    return {
+      r: linearToSrgbByte(lr),
+      g: linearToSrgbByte(lg),
+      b: linearToSrgbByte(lb),
+      a: alpha
+    };
+  }
+
+  function parseSimpleRgb(colorStr) {
+    if (typeof colorStr !== 'string') return null;
+    const s = colorStr.trim().toLowerCase();
+    if (!s) return null;
+    if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+
+    const hexM = s.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/);
+    if (hexM) {
+      const h = hexM[1];
+      if (h.length === 3 || h.length === 4) {
+        const r = parseInt(h[0] + h[0], 16);
+        const g = parseInt(h[1] + h[1], 16);
+        const b = parseInt(h[2] + h[2], 16);
+        const a = h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : 1;
+        return { r, g, b, a };
+      }
+      const r = parseInt(h.slice(0, 2), 16);
+      const g = parseInt(h.slice(2, 4), 16);
+      const b = parseInt(h.slice(4, 6), 16);
+      const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+      return { r, g, b, a };
+    }
+
+    const rgbM = s.match(/^rgba?\(\s*([^)]+)\s*\)$/);
+    if (rgbM) {
+      const parts = rgbM[1].split(/[,\s/]+/).filter(Boolean);
+      if (parts.length < 3) return null;
+      const parseCh = (tok) => {
+        if (tok.endsWith('%')) {
+          const n = parseFloat(tok.slice(0, -1));
+          return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n * 2.55))) : NaN;
+        }
+        const n = parseFloat(tok);
+        return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n))) : NaN;
+      };
+      const r = parseCh(parts[0]);
+      const g = parseCh(parts[1]);
+      const b = parseCh(parts[2]);
+      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
+      return { r, g, b, a: parseAlphaToken(parts[3]) };
+    }
+
+    const srgbM = s.match(/^color\(\s*srgb\s+([^)]+)\s*\)$/);
+    if (srgbM) {
+      const parts = srgbM[1].split(/[\s/]+/).filter(Boolean);
+      if (parts.length < 3) return null;
+      const r = parseFloat(parts[0]);
+      const g = parseFloat(parts[1]);
+      const b = parseFloat(parts[2]);
+      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
+      return {
+        r: Math.max(0, Math.min(255, Math.round(r * 255))),
+        g: Math.max(0, Math.min(255, Math.round(g * 255))),
+        b: Math.max(0, Math.min(255, Math.round(b * 255))),
+        a: parseAlphaToken(parts[3])
+      };
+    }
+
+    const oklabM = s.match(/^oklab\(\s*([^)]+)\s*\)$/);
+    if (oklabM) {
+      const parts = oklabM[1].split(/[\s/]+/).filter(Boolean);
+      if (parts.length < 3) return null;
+      const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
+      const a = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
+      const b = parts[2] === 'none' ? 0 : (parts[2].endsWith('%') ? parseFloat(parts[2]) * 0.004 : parseFloat(parts[2]));
+      if (!Number.isFinite(L) || !Number.isFinite(a) || !Number.isFinite(b)) return null;
+      return oklabToSrgb(L, a, b, parseAlphaToken(parts[3]));
+    }
+
+    const oklchM = s.match(/^oklch\(\s*([^)]+)\s*\)$/);
+    if (oklchM) {
+      const parts = oklchM[1].split(/[\s/]+/).filter(Boolean);
+      if (parts.length < 3) return null;
+      const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
+      const C = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
+      let hRad = 0;
+      if (parts[2] !== 'none') {
+        if (parts[2].endsWith('rad')) hRad = parseFloat(parts[2]);
+        else if (parts[2].endsWith('turn')) hRad = parseFloat(parts[2]) * Math.PI * 2;
+        else hRad = parseFloat(parts[2]) * (Math.PI / 180);
+      }
+      if (!Number.isFinite(L) || !Number.isFinite(C) || !Number.isFinite(hRad)) return null;
+      return oklabToSrgb(L, C * Math.cos(hRad), C * Math.sin(hRad), parseAlphaToken(parts[3]));
+    }
+
+    return null;
+  }
+
+  function isNeutralSegmentedControlStyle(desc) {
+    if (!desc || typeof desc !== 'object') return false;
+    const chroma = (c) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+    const lum = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    const isZeroColor = (str) => !str || /^(transparent|none|rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\))$/i.test(String(str).trim());
+
+    const activeRgb = parseSimpleRgb(desc.activeBg);
+    if (!activeRgb || activeRgb.a <= 0.05) return false;
+    if (chroma(activeRgb) > 10) return false;
+
+    if (!isZeroColor(desc.activeBorder)) {
+      const borderRgb = parseSimpleRgb(desc.activeBorder);
+      if (!borderRgb) return false;
+      if (borderRgb.a > 0.05 && chroma(borderRgb) > 12) return false;
+    }
+
+    let trackRgb = null;
+    if (!isZeroColor(desc.trackBg)) {
+      trackRgb = parseSimpleRgb(desc.trackBg);
+      if (!trackRgb) return false;
+      if (trackRgb.a > 0.05 && chroma(trackRgb) > 12) return false;
+    }
+
+    if (desc.activeFg && !isZeroColor(desc.activeFg)) {
+      const fgRgb = parseSimpleRgb(desc.activeFg);
+      if (fgRgb && fgRgb.a > 0.05 && chroma(fgRgb) > 30) return false;
+    }
+
+    if (trackRgb && trackRgb.a > 0.5 && activeRgb.a > 0.5) {
+      if (desc.polarity === 'light' && lum(trackRgb) > 250 && lum(activeRgb) < lum(trackRgb) - 2) {
+        return false;
+      }
+      if (desc.polarity === 'dark' && lum(activeRgb) < lum(trackRgb) - 2) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       BROWSER_LABELS,
@@ -266,7 +633,14 @@
       isThemeRowLabel,
       matchAppearanceOptionPolarity,
       matchAppearanceIconButtonPolarity,
-      isKnownSettingsTabLabel
+      isKnownSettingsTabLabel,
+      shouldDeactivateOnSidebarClick,
+      computeNativeLayoutMetrics,
+      sanitizeNativeStyleTokens,
+      computeSliderRatio,
+      computePaneCornerRadii,
+      parseSimpleRgb,
+      isNeutralSegmentedControlStyle
     };
     return;
   }
@@ -314,10 +688,12 @@
       endMode: 'loaded',
       minDuration: 1.5
     }, init.config && init.config.splash),
-    skinImageDataUrl: typeof init.skinImageDataUrl === 'string' ? init.skinImageDataUrl : '',
+    skinImageDataUrl: typeof init.skinImageDataUrl === 'string'
+      ? init.skinImageDataUrl
+      : ((window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.getState === 'function' && window.__AGL_SKIN__.getState().imageDataUrl) || ''),
     meta: Object.assign({
-      launcherVersion: '1.0.0',
-      dictVersion: '2.35.2.3',
+      launcherVersion: '2.36.0.0',
+      dictVersion: '2.36.0.0',
       cacheCount: 0,
       configPath: '',
       configBaseDir: '',
@@ -333,9 +709,11 @@
 
   const STYLE_ID = 'aglaunch-settings-style';
   const NAV_ATTR = 'data-aglaunch-settings-nav';
+  const SIDEBAR_ROOT_ATTR = 'data-aglaunch-sidebar-root';
   const PANE_ID = 'aglaunch-settings-pane';
 
   let activeDialog = null;
+  let activeSidebarRoot = null;
   let activeNavContainer = null;
   let activeContentHost = null;
   let activeNavItem = null;
@@ -345,9 +723,15 @@
   let savedNativeAppearance = null;
   let pendingAppearanceSyncTimer = null;
   let pendingOpenLauncherTab = false;
+  let pendingOpenLauncherTimer = null;
   let checkTimer = null;
   let noticeTimer = null;
   let currentNotice = null;
+  let sampledNativeLayout = null;
+  let sampledNativeTypography = null;
+  const sampledNativeColors = { light: null, dark: null };
+  let sampledTokensVersion = 0;
+  let lastSampledTabSig = '';
 
   function sendLauncherMsg(payload) {
     try {
@@ -383,12 +767,15 @@
     style.id = STYLE_ID;
     style.setAttribute('data-aglaunch-skip', '1');
     style.textContent = `
-      /* React-safe content switching + guaranteed smooth vertical scroll */
+      /* React-safe content switching + physically inset scroll viewport so scrollbar never enters modal rounded corners */
       [data-aglaunch-settings-active="1"] [data-aglaunch-content-host="1"] {
         display: flex !important;
         flex-direction: column !important;
         min-height: 0 !important;
         overflow: hidden !important;
+        border-top-right-radius: var(--agl-pane-tr-radius, 18px) !important;
+        border-bottom-right-radius: var(--agl-pane-br-radius, 18px) !important;
+        clip-path: inset(0 round 0 var(--agl-pane-tr-radius, 18px) var(--agl-pane-br-radius, 18px) 0) !important;
       }
       [data-aglaunch-settings-active="1"] [data-aglaunch-content-host="1"] > :not(#${PANE_ID}):not([data-aglaunch-keep="1"]) {
         display: none !important;
@@ -398,13 +785,14 @@
         display: none;
         flex: 1 1 0%;
         min-height: 0;
-        height: 100%;
-        width: 100%;
+        height: calc(100% - var(--agl-pane-tr-radius, 18px) - var(--agl-pane-br-radius, 18px));
+        width: calc(100% - 3px);
+        margin: var(--agl-pane-tr-radius, 18px) 3px var(--agl-pane-br-radius, 18px) 0;
         overflow-y: auto;
         overflow-x: hidden;
         overscroll-behavior: contain;
         box-sizing: border-box;
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-family: var(--agl-font-family, inherit);
         color: var(--agl-fg);
       }
       [data-aglaunch-settings-active="1"] #${PANE_ID} {
@@ -421,13 +809,20 @@
         border-radius: 999px;
       }
 
-      /* Suppress native active tab background while Launcher tab is selected */
-      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]) {
-        background-color: transparent !important;
-        box-shadow: none !important;
-      }
+      /* Suppress native active tab background across the entire Settings sidebar while Launcher tab is selected */
+      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]),
       [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]) button,
-      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]) [role="tab"] {
+      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]) [role="tab"],
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] button:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] a:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="tab"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="menuitem"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="option"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="treeitem"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="button"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [aria-selected="true"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [aria-current="page"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [data-state="active"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *) {
         background-color: transparent !important;
         box-shadow: none !important;
       }
@@ -438,20 +833,34 @@
         font-weight: 500 !important;
       }
 
-      /* Native Antigravity dark & light tokens */
+      /* Native Antigravity dark & light tokens (overridden dynamically by live native Settings sampling) */
       #${PANE_ID}[data-theme="dark"] {
         --agl-fg: #f3f4f6;
         --agl-muted: rgba(255, 255, 255, 0.56);
-        --agl-group-bg: rgba(255, 255, 255, 0.025);
+        --agl-sec-color: rgba(255, 255, 255, 0.62);
+        --agl-group-bg: rgba(255, 255, 255, 0.02);
+        --agl-card-bg: transparent;
+        --agl-card-hover-bg: rgba(255, 255, 255, 0.04);
         --agl-border: rgba(255, 255, 255, 0.09);
         --agl-divider: rgba(255, 255, 255, 0.075);
-        --agl-pill-bg: rgba(255, 255, 255, 0.08);
-        --agl-pill-hover: rgba(255, 255, 255, 0.14);
-        --agl-track-bg: rgba(255, 255, 255, 0.055);
-        --agl-seg-active-bg: rgba(255, 255, 255, 0.15);
-        --agl-switch-off: rgba(255, 255, 255, 0.16);
-        --agl-switch-on: #5b8def;
-        --agl-accent: #5b8def;
+        --agl-pill-bg: rgba(255, 255, 255, 0.07);
+        --agl-pill-border: var(--agl-border);
+        --agl-pill-fg: rgba(255, 255, 255, 0.72);
+        --agl-pill-hover-fg: #ffffff;
+        --agl-track-bg: rgba(255, 255, 255, 0.06);
+        --agl-seg-bg: rgba(255, 255, 255, 0.06);
+        --agl-seg-border: rgba(255, 255, 255, 0.1);
+        --agl-seg-active-bg: rgba(255, 255, 255, 0.14);
+        --agl-seg-active-fg: #ffffff;
+        --agl-seg-active-border: rgba(255, 255, 255, 0.08);
+        --agl-seg-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+        --agl-seg-inactive-fg: rgba(255, 255, 255, 0.65);
+        --agl-switch-off: rgba(255, 255, 255, 0.18);
+        --agl-switch-on: #3b82f6;
+        --agl-accent: #3b82f6;
+        --agl-slider-fill: var(--agl-switch-on);
+        --agl-slider-track-bg: var(--agl-switch-off);
+        --agl-slider-val-color: var(--agl-fg);
         --agl-danger: #f87171;
         --agl-success: #4ade80;
         --agl-scroll-thumb: rgba(255, 255, 255, 0.18);
@@ -459,27 +868,43 @@
       #${PANE_ID}[data-theme="light"] {
         --agl-fg: #111827;
         --agl-muted: rgba(15, 23, 42, 0.56);
-        --agl-group-bg: rgba(15, 23, 42, 0.025);
-        --agl-border: rgba(15, 23, 42, 0.1);
-        --agl-divider: rgba(15, 23, 42, 0.08);
-        --agl-pill-bg: rgba(15, 23, 42, 0.07);
-        --agl-pill-hover: rgba(15, 23, 42, 0.13);
-        --agl-track-bg: rgba(15, 23, 42, 0.055);
-        --agl-seg-active-bg: rgba(255, 255, 255, 0.92);
-        --agl-switch-off: rgba(15, 23, 42, 0.18);
-        --agl-switch-on: #2563eb;
-        --agl-accent: #2563eb;
+        --agl-sec-color: rgba(15, 23, 42, 0.62);
+        --agl-group-bg: transparent;
+        --agl-card-bg: transparent;
+        --agl-card-hover-bg: rgba(15, 23, 42, 0.03);
+        --agl-border: rgba(15, 23, 42, 0.09);
+        --agl-divider: rgba(15, 23, 42, 0.075);
+        --agl-pill-bg: rgba(15, 23, 42, 0.06);
+        --agl-pill-border: var(--agl-border);
+        --agl-pill-fg: rgba(15, 23, 42, 0.72);
+        --agl-pill-hover-fg: #0a0a0c;
+        --agl-track-bg: #f2f2f2;
+        --agl-seg-bg: #f2f2f2;
+        --agl-seg-border: #e5e5e5;
+        --agl-seg-active-bg: #ffffff;
+        --agl-seg-active-fg: #0a0a0c;
+        --agl-seg-active-border: rgba(0, 0, 0, 0.06);
+        --agl-seg-active-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+        --agl-seg-inactive-fg: #3f3f46;
+        --agl-switch-off: #d8d8d8;
+        --agl-switch-on: #2f75c3;
+        --agl-accent: #2f75c3;
+        --agl-slider-fill: var(--agl-switch-on);
+        --agl-slider-track-bg: var(--agl-switch-off);
+        --agl-slider-val-color: var(--agl-fg);
         --agl-danger: #dc2626;
         --agl-success: #16a34a;
         --agl-scroll-thumb: rgba(15, 23, 42, 0.2);
       }
 
-      /* Centered inner column matching native Antigravity Settings margins */
+      /* Inner column dynamically matched to native Antigravity Settings margins & width
+         (top/bottom padding offsets the physical corner-clearance margin on #PANE_ID so page title stays pixel-aligned) */
       .agl-inner {
         width: 100%;
-        max-width: 640px;
-        margin: 0 auto;
-        padding: 36px 40px 56px;
+        max-width: var(--agl-inner-max-w, none);
+        margin-left: var(--agl-inner-ml, 0px);
+        margin-right: var(--agl-inner-mr, 0px);
+        padding: max(0px, calc(var(--agl-inner-pt, 28px) - var(--agl-pane-tr-radius, 18px))) var(--agl-inner-pr, 32px) max(16px, calc(var(--agl-inner-pb, 48px) - var(--agl-pane-br-radius, 18px))) var(--agl-inner-pl, 32px);
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
@@ -493,22 +918,23 @@
       }
       .agl-page-title {
         margin: 0;
-        font-size: 20px;
-        font-weight: 600;
-        line-height: 1.3;
+        font-size: var(--agl-title-size, 18px);
+        font-weight: var(--agl-title-weight, 500);
+        line-height: var(--agl-title-lh, 1.35);
         color: var(--agl-fg);
       }
       .agl-page-sub {
         margin: 0;
-        font-size: 13px;
+        font-size: var(--agl-sub-size, 13px);
+        font-weight: 400;
         color: var(--agl-muted);
       }
 
       .agl-notice {
         display: none;
         padding: 8px 12px;
-        border-radius: 10px;
-        font-size: 12.5px;
+        border-radius: var(--agl-group-radius, 10px);
+        font-size: var(--agl-desc-size, 12.5px);
         border: 1px solid var(--agl-border);
         background: var(--agl-group-bg);
         color: var(--agl-fg);
@@ -529,18 +955,20 @@
       .agl-section {
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: var(--agl-sec-gap, 10px);
       }
       .agl-section-title {
-        font-size: 13px;
-        font-weight: 600;
-        color: var(--agl-fg);
-        letter-spacing: 0.01em;
+        font-size: var(--agl-sec-size, 13px);
+        font-weight: var(--agl-sec-weight, 500);
+        line-height: var(--agl-sec-lh, 1.35);
+        color: var(--agl-sec-color, var(--agl-muted));
+        letter-spacing: var(--agl-sec-ls, 0.01em);
+        text-transform: var(--agl-sec-tt, none);
       }
 
       /* Grouped rows container matching native Antigravity Settings */
       .agl-group {
-        border-radius: 12px;
+        border-radius: var(--agl-group-radius, 12px);
         border: 1px solid var(--agl-border);
         background: var(--agl-group-bg);
         overflow: hidden;
@@ -550,7 +978,7 @@
         align-items: center;
         justify-content: space-between;
         gap: 16px;
-        padding: 13px 16px;
+        padding: var(--agl-row-py, 13px) var(--agl-row-px, 16px);
       }
       .agl-row + .agl-row {
         border-top: 1px solid var(--agl-divider);
@@ -572,15 +1000,16 @@
         min-width: 0;
       }
       .agl-label {
-        font-size: 13.5px;
-        font-weight: 500;
+        font-size: var(--agl-label-size, 13px);
+        font-weight: var(--agl-label-weight, 400);
         color: var(--agl-fg);
-        line-height: 1.35;
+        line-height: var(--agl-label-lh, 1.4);
       }
       .agl-sub {
-        font-size: 12px;
+        font-size: var(--agl-desc-size, 12px);
+        font-weight: var(--agl-desc-weight, 400);
         color: var(--agl-muted);
-        line-height: 1.35;
+        line-height: var(--agl-desc-lh, 1.4);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -596,71 +1025,91 @@
         flex-shrink: 0;
       }
 
-      /* Native pill button (matches "打开" in screenshot) */
+      /* Native pill button (hover keeps background unchanged and darkens text only) */
       .agl-pill-btn {
-        height: 30px;
-        padding: 0 14px;
-        border-radius: 999px;
-        border: 1px solid var(--agl-border);
+        height: var(--agl-pill-h, 30px);
+        padding: 0 var(--agl-pill-px, 14px);
+        border-radius: var(--agl-pill-radius, 999px);
+        border: 1px solid var(--agl-pill-border, var(--agl-border));
         background: var(--agl-pill-bg);
-        color: var(--agl-fg);
-        font-size: 12.5px;
-        font-weight: 500;
+        color: var(--agl-pill-fg);
+        opacity: var(--agl-pill-opacity, 1);
+        font-family: inherit;
+        font-size: var(--agl-pill-size, 12.5px);
+        font-weight: var(--agl-pill-weight, 500);
         cursor: pointer;
         white-space: nowrap;
-        transition: background 0.14s ease;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        transition: color 0.14s ease, opacity 0.14s ease;
       }
       .agl-pill-btn:hover:not(:disabled) {
-        background: var(--agl-pill-hover);
+        color: var(--agl-pill-hover-fg, var(--agl-fg));
+        opacity: 1;
       }
       .agl-pill-btn:disabled {
         opacity: 0.4;
         cursor: not-allowed;
       }
 
-      /* Native inline pill segmented control (matches "排队发送 | 立即发送" & "Enter | Cmd+Enter") */
+      /* Native inline pill segmented control (dynamically matched to native Settings segmented options) */
       .agl-seg {
         display: inline-flex;
         align-items: center;
-        gap: 2px;
-        padding: 3px;
-        border-radius: 999px;
-        background: var(--agl-track-bg);
-        border: 1px solid var(--agl-border);
+        gap: var(--agl-seg-gap, 2px);
+        padding: var(--agl-seg-pad-y, var(--agl-seg-pad, 2px)) var(--agl-seg-pad-x, var(--agl-seg-pad, 2px));
+        border-radius: var(--agl-seg-radius, 999px);
+        background: var(--agl-seg-bg, var(--agl-track-bg));
+        border: 1px solid var(--agl-seg-border, var(--agl-border));
+        box-sizing: border-box;
       }
       .agl-seg button {
-        border: none;
-        border-radius: 999px;
+        border: 1px solid transparent;
+        border-radius: var(--agl-seg-btn-radius, 999px);
         background: transparent;
-        color: var(--agl-muted);
-        font-size: 12px;
-        font-weight: 500;
-        padding: 4px 11px;
+        color: var(--agl-seg-inactive-fg, var(--agl-muted));
+        opacity: var(--agl-seg-inactive-opacity, 1);
+        font-family: inherit;
+        font-size: var(--agl-seg-btn-size, 12px);
+        font-weight: var(--agl-seg-inactive-weight, var(--agl-seg-btn-weight, 400));
+        height: var(--agl-seg-btn-h, 26px);
+        padding: 0 var(--agl-seg-btn-px, 11px);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
         cursor: pointer;
         white-space: nowrap;
-        transition: background 0.14s ease, color 0.14s ease;
+        transition: background 0.14s ease, color 0.14s ease, opacity 0.14s ease, border-color 0.14s ease;
       }
       .agl-seg button:hover {
         color: var(--agl-fg);
+        opacity: 1;
       }
       .agl-seg button[data-active="1"] {
         background: var(--agl-seg-active-bg);
-        color: var(--agl-fg);
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+        border-color: var(--agl-seg-active-border, transparent);
+        color: var(--agl-seg-active-fg, var(--agl-fg));
+        font-weight: var(--agl-seg-active-weight, var(--agl-seg-btn-weight, 500));
+        opacity: 1;
+        box-shadow: var(--agl-seg-active-shadow, 0 1px 2px rgba(0, 0, 0, 0.08));
       }
 
-      /* Subtle native switch */
+      /* Native switch (pixel-matched to Antigravity Settings 44x24 switch + live sampling) */
       .agl-switch {
         position: relative;
-        width: 38px;
-        height: 21px;
-        border-radius: 999px;
-        border: 1px solid transparent;
+        width: var(--agl-sw-w, 44px);
+        height: var(--agl-sw-h, 24px);
+        border-radius: var(--agl-sw-radius, 999px);
+        border: none;
         background: var(--agl-switch-off);
         cursor: pointer;
         transition: background 0.16s ease;
         flex-shrink: 0;
         padding: 0;
+        box-sizing: border-box;
       }
       .agl-switch[aria-checked="true"] {
         background: var(--agl-switch-on);
@@ -668,17 +1117,17 @@
       .agl-switch::after {
         content: "";
         position: absolute;
-        top: 2px;
-        left: 2px;
-        width: 15px;
-        height: 15px;
+        top: var(--agl-sw-pad, 4px);
+        left: var(--agl-sw-pad, 4px);
+        width: var(--agl-sw-thumb, 16px);
+        height: var(--agl-sw-thumb, 16px);
         border-radius: 50%;
-        background: #ffffff;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+        background: var(--agl-sw-thumb-bg, #ffffff);
+        box-shadow: var(--agl-sw-thumb-shadow, 0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.05));
         transition: transform 0.16s ease;
       }
       .agl-switch[aria-checked="true"]::after {
-        transform: translateX(17px);
+        transform: translateX(var(--agl-sw-travel, 20px));
       }
       .agl-switch:disabled {
         opacity: 0.4;
@@ -691,7 +1140,7 @@
         height: 34px;
         border-radius: 7px;
         border: 1px solid var(--agl-border);
-        background: var(--agl-track-bg);
+        background: var(--agl-card-bg, var(--agl-group-bg));
         overflow: hidden;
         flex-shrink: 0;
         display: flex;
@@ -712,7 +1161,7 @@
         height: 34px;
         border-radius: 7px;
         border: 1px solid var(--agl-border);
-        background: var(--agl-track-bg);
+        background: var(--agl-card-bg, var(--agl-group-bg));
         flex-shrink: 0;
         display: flex;
         flex-direction: column;
@@ -727,7 +1176,7 @@
       }
       .agl-media-badge[data-active="1"] {
         border-color: color-mix(in srgb, var(--agl-accent) 45%, var(--agl-border));
-        background: color-mix(in srgb, var(--agl-accent) 14%, var(--agl-track-bg));
+        background: color-mix(in srgb, var(--agl-accent) 10%, var(--agl-card-bg, transparent));
         color: var(--agl-fg);
       }
       .agl-media-badge svg {
@@ -736,29 +1185,69 @@
         display: block;
       }
 
-      /* Inline slider control inside grouped row */
+      /* Inline slider control pixel-matched to native Antigravity Settings slider */
       .agl-slider-wrap {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: var(--agl-slider-gap, 12px);
       }
       .agl-slider {
-        width: 156px;
-        accent-color: var(--agl-accent);
+        -webkit-appearance: none;
+        appearance: none;
+        width: var(--agl-slider-w, 120px);
+        height: 20px;
+        background: transparent;
         cursor: pointer;
         margin: 0;
+        padding: 0;
+        border: none;
+        outline: none;
+        --agl-slider-ratio: 0;
+      }
+      .agl-slider::-webkit-slider-runnable-track {
+        height: var(--agl-slider-track-h, 6px);
+        border-radius: 999px;
+        border: none;
+        background: linear-gradient(
+          to right,
+          var(--agl-slider-fill, var(--agl-switch-on, #2f75c3)) 0%,
+          var(--agl-slider-fill, var(--agl-switch-on, #2f75c3)) calc(var(--agl-slider-thumb, 12px) / 2 + (100% - var(--agl-slider-thumb, 12px)) * var(--agl-slider-ratio, 0)),
+          var(--agl-slider-track-bg, var(--agl-switch-off, #d8d8d8)) calc(var(--agl-slider-thumb, 12px) / 2 + (100% - var(--agl-slider-thumb, 12px)) * var(--agl-slider-ratio, 0)),
+          var(--agl-slider-track-bg, var(--agl-switch-off, #d8d8d8)) 100%
+        );
+      }
+      .agl-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: var(--agl-slider-thumb, 12px);
+        height: var(--agl-slider-thumb, 12px);
+        border-radius: 50%;
+        border: none;
+        background: var(--agl-slider-fill, var(--agl-switch-on, #2f75c3));
+        box-shadow: none;
+        margin-top: calc((var(--agl-slider-track-h, 6px) - var(--agl-slider-thumb, 12px)) / 2);
+        transition: transform 0.12s ease;
+      }
+      .agl-slider:active::-webkit-slider-thumb {
+        transform: scale(1.08);
+      }
+      .agl-slider:focus-visible::-webkit-slider-thumb {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--agl-slider-fill, var(--agl-switch-on, #2f75c3)) 28%, transparent);
       }
       .agl-slider-val {
-        width: 40px;
+        min-width: 34px;
         text-align: right;
-        font-size: 12px;
-        color: var(--agl-muted);
-        font-variant-numeric: tabular-nums;
+        font-family: var(--agl-slider-val-font, inherit);
+        font-size: var(--agl-slider-val-size, var(--agl-label-size, 13px));
+        font-weight: var(--agl-slider-val-weight, 400);
+        color: var(--agl-slider-val-color, var(--agl-fg));
+        font-variant-numeric: var(--agl-slider-val-fvn, normal);
+        line-height: 1.2;
       }
 
       /* Preset Theme Cards Grid */
       .agl-theme-grid-wrap {
-        padding: 14px 16px;
+        padding: var(--agl-row-py, 14px) var(--agl-row-px, 16px);
       }
       .agl-theme-grid {
         display: grid;
@@ -771,20 +1260,21 @@
         gap: 7px;
         padding: 8px;
         border-radius: 10px;
-        border: 1.5px solid var(--agl-border);
-        background: var(--agl-track-bg);
+        border: 1px solid var(--agl-border);
+        background: var(--agl-card-bg, var(--agl-group-bg));
         color: var(--agl-fg);
+        font-family: inherit;
         cursor: pointer;
         text-align: left;
-        transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+        transition: border-color 0.16s ease, background-color 0.14s ease, box-shadow 0.16s ease;
       }
       .agl-theme-card:hover {
-        border-color: var(--agl-accent);
-        transform: translateY(-1px);
+        border-color: color-mix(in srgb, var(--agl-accent) 65%, var(--agl-border));
+        background: var(--agl-card-hover-bg, var(--agl-card-bg));
       }
       .agl-theme-card[data-active="1"] {
         border-color: var(--agl-accent);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--agl-accent) 26%, transparent);
+        box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--agl-accent) 32%, transparent);
       }
       .agl-theme-swatch {
         position: relative;
@@ -844,15 +1334,16 @@
         min-width: 0;
       }
       .agl-theme-name {
-        font-size: 12.5px;
-        font-weight: 600;
+        font-size: var(--agl-label-size, 12.5px);
+        font-weight: var(--agl-label-weight, 500);
         color: var(--agl-fg);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
       }
       .agl-theme-tag {
-        font-size: 11px;
+        font-size: var(--agl-desc-size, 11px);
+        font-weight: var(--agl-desc-weight, 400);
         color: var(--agl-muted);
         white-space: nowrap;
         overflow: hidden;
@@ -863,12 +1354,27 @@
   }
 
   // --- Settings Dialog Discovery & Native Sidebar Injection ---
+  function getBoundedRootText(root, maxChars) {
+    if (!root) return '';
+    let out = '';
+    try {
+      const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let n;
+      while (out.length < maxChars && (n = w.nextNode())) {
+        const v = n.nodeValue;
+        if (v && v.trim()) out += v.trim() + ' ';
+      }
+    } catch (_) {}
+    return out.slice(0, maxChars);
+  }
+
   function findSettingsContextInRoot(root) {
     if (!root) return null;
     const rect = root.getBoundingClientRect();
     if (rect.width < 460 || rect.height < 300) return null;
 
-    const text = (root.textContent || '').slice(0, 4500);
+    // Bounded text prefix scan (never serialize an entire multi-MB chat <main> tree via root.textContent).
+    const text = getBoundedRootText(root, 1800);
     const looksLikeSettings = (text.includes('设置') || text.includes('Settings')) &&
       (text.includes('浏览器') || text.includes('Browser')) &&
       (text.includes('外观') || text.includes('Appearance') || text.includes('常规') || text.includes('General'));
@@ -927,15 +1433,16 @@
 
       if (siblingTabs < 2) continue;
 
-      const contentHost = findContentHost(root, navContainer, rect);
-      if (!contentHost) continue;
+      const layout = findSidebarAndContentHost(root, navContainer, rect);
+      if (!layout || !layout.contentHost) continue;
 
       return {
         dialog: root,
+        sidebarRoot: layout.sidebarRoot || navContainer,
         navContainer,
         browserNavItem: navItem,
         templateSibling: inactiveSibling || navItem,
-        contentHost,
+        contentHost: layout.contentHost,
         activeBg,
         activeColor
       };
@@ -958,7 +1465,7 @@
     return null;
   }
 
-  function findContentHost(dlg, navContainer, dlgRect) {
+  function findSidebarAndContentHost(dlg, navContainer, dlgRect) {
     const navRect = navContainer.getBoundingClientRect();
     let cur = navContainer;
     while (cur && cur !== dlg) {
@@ -979,7 +1486,7 @@
           }
         }
       }
-      if (best) return best;
+      if (best) return { sidebarRoot: cur, contentHost: best };
       cur = parent;
     }
     return null;
@@ -1007,17 +1514,59 @@
 
   function syncPaneMaxHeight() {
     if (!activePane || !activePane.isConnected) return;
+    let maxTr = 0;
+    let maxBr = 0;
+    try {
+      const inspectNode = (el) => {
+        if (!el || !el.isConnected) return;
+        const cs = getComputedStyle(el);
+        const tr = parseFloat(cs.borderTopRightRadius || '0');
+        const br = parseFloat(cs.borderBottomRightRadius || '0');
+        if (Number.isFinite(tr) && tr > maxTr && tr <= 32) maxTr = tr;
+        if (Number.isFinite(br) && br > maxBr && br <= 32) maxBr = br;
+      };
+      let cur = activeContentHost;
+      for (let d = 0; d < 6 && cur && cur !== document.body; d++) {
+        inspectNode(cur);
+        if (cur === activeDialog) break;
+        cur = cur.parentElement;
+      }
+      inspectNode(activeDialog);
+      if (activeDialog && activeDialog.firstElementChild) {
+        inspectNode(activeDialog.firstElementChild);
+      }
+    } catch (_) {}
+    const radii = computePaneCornerRadii({
+      borderTopRightRadius: maxTr >= 6 ? maxTr : NaN,
+      borderBottomRightRadius: maxBr >= 6 ? maxBr : NaN
+    });
+    const trPx = parseInt(radii.topRight, 10) || 18;
+    const brPx = parseInt(radii.bottomRight, 10) || 18;
+
+    // Complete all layout geometry reads BEFORE applying style writes (eliminates read-after-write reflow).
+    const hostClientH = activeContentHost && activeContentHost.isConnected
+      ? activeContentHost.clientHeight
+      : 0;
     const hostRect = activeContentHost && activeContentHost.isConnected
       ? activeContentHost.getBoundingClientRect()
       : null;
     const dlgRect = activeDialog && activeDialog.isConnected
       ? activeDialog.getBoundingClientRect()
       : null;
-    const h = (hostRect && hostRect.height > 120)
-      ? hostRect.height
-      : (dlgRect && dlgRect.height > 120 ? dlgRect.height : window.innerHeight * 0.85);
+    const h = hostClientH > 120
+      ? hostClientH
+      : ((hostRect && hostRect.height > 120)
+        ? hostRect.height
+        : (dlgRect && dlgRect.height > 120 ? dlgRect.height : window.innerHeight * 0.85));
+
+    activePane.style.setProperty('--agl-pane-tr-radius', radii.topRight);
+    activePane.style.setProperty('--agl-pane-br-radius', radii.bottomRight);
+    if (activeContentHost && activeContentHost.isConnected) {
+      activeContentHost.style.setProperty('--agl-pane-tr-radius', radii.topRight);
+      activeContentHost.style.setProperty('--agl-pane-br-radius', radii.bottomRight);
+    }
     if (h > 120) {
-      activePane.style.maxHeight = Math.floor(h) + 'px';
+      activePane.style.maxHeight = Math.max(120, Math.floor(h - trPx - brPx)) + 'px';
     }
   }
 
@@ -1169,6 +1718,12 @@
     return { wrap, buttons };
   }
 
+  function setSliderVisualRatio(input, value) {
+    if (!input || !input.style) return;
+    const ratio = computeSliderRatio(value, input.min, input.max);
+    input.style.setProperty('--agl-slider-ratio', String(ratio));
+  }
+
   function createSliderRow(min, max, step, formatter, onInput) {
     const { row, label, right } = createRow(false);
     const wrap = document.createElement('div');
@@ -1183,6 +1738,7 @@
     valSpan.className = 'agl-slider-val';
     input.addEventListener('input', () => {
       const next = Number(input.value);
+      setSliderVisualRatio(input, next);
       valSpan.textContent = formatter(next);
       onInput(next);
     });
@@ -1231,11 +1787,12 @@
   function updateSkinPatch(patch, debounce) {
     state.skin = Object.assign({}, state.skin, patch);
     if (window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.updateConfig === 'function') {
+      // __AGL_SKIN__.updateConfig notifies our subscriber which updates the Settings pane once.
       window.__AGL_SKIN__.updateConfig(patch, { debounce: Boolean(debounce) });
     } else {
       sendLauncherMsg({ type: 'skin:update-config', patch });
+      syncSettingsPaneUI();
     }
-    syncSettingsPaneUI();
   }
 
   function updateThemePatch(patch) {
@@ -1245,13 +1802,13 @@
       window.__AGL_THEME__.updateConfig(patch);
     } else {
       sendLauncherMsg({ type: 'theme:update-config', patch });
+      syncSettingsPaneUI();
     }
     if (patch && Object.prototype.hasOwnProperty.call(patch, 'preset') && patch.preset !== prevPreset) {
       const nextPreset = state.theme.preset || 'none';
       const targetPolarity = resolvePresetPolarity(nextPreset);
       syncNativeAppearanceSetting(targetPolarity || 'restore');
     }
-    syncSettingsPaneUI();
   }
 
   function resolvePresetPolarity(presetId) {
@@ -1606,11 +2163,14 @@
 
   function updateI18nPatch(patch) {
     state.i18n = Object.assign({}, state.i18n, patch);
-    if (window.__AGL_I18N__ && typeof window.__AGL_I18N__.applyConfig === 'function') {
+    const hasEngine = Boolean(window.__AGL_I18N__ && typeof window.__AGL_I18N__.applyConfig === 'function');
+    if (hasEngine) {
       window.__AGL_I18N__.applyConfig(state.i18n);
     }
     sendLauncherMsg({ type: 'i18n:update-config', patch });
-    syncSettingsPaneUI();
+    if (!hasEngine) {
+      syncSettingsPaneUI();
+    }
   }
 
   function buildSettingsPane() {
@@ -1789,7 +2349,8 @@
 
     const skinEnableRow = createRow(true);
     const skinEnableSwitch = createSwitch(() => {
-      if (!state.skinImageDataUrl && !state.skin.enabled) {
+      const hasSkinImage = Boolean(state.skin.imagePath || state.skinImageDataUrl);
+      if (!hasSkinImage && !state.skin.enabled) {
         sendLauncherMsg({ type: 'skin:pick-image' });
         return;
       }
@@ -2031,15 +2592,22 @@
 
   function syncSettingsPaneUI() {
     const s = getStrings(state.i18n.enabled);
-    const isDark = detectThemeDark();
 
     if (activeNavItem && activeNavItem.isConnected && activeNavItem.__labelNode) {
-      activeNavItem.__labelNode.nodeValue = s.navLabel;
+      if (activeNavItem.__labelNode.nodeValue !== s.navLabel) {
+        activeNavItem.__labelNode.nodeValue = s.navLabel;
+      }
     }
 
-    if (!activePane || !activePane.__refs) return;
+    // Skip heavy 80+ control and CSS-token updates while the Launcher pane is closed or hidden.
+    if (!isLauncherTabActive || !activePane || !activePane.isConnected || !activePane.__refs) return;
+    const isDark = detectThemeDark();
     const r = activePane.__refs;
-    activePane.setAttribute('data-theme', isDark ? 'dark' : 'light');
+    const polarity = isDark ? 'dark' : 'light';
+    if (activePane.getAttribute('data-theme') !== polarity) {
+      activePane.setAttribute('data-theme', polarity);
+    }
+    applyNativeSettingsTokens(activePane, polarity);
 
     r.titleEl.textContent = s.pageTitle;
     r.subtitleEl.textContent = s.pageSubtitle;
@@ -2064,7 +2632,7 @@
     r.i18nAutoSwitch.disabled = !state.i18n.enabled;
 
     r.dictCacheRow.label.textContent = s.dictCacheLabel;
-    r.dictCacheRow.sub.textContent = s.dictCacheSub(state.meta.dictVersion || '2.35.2.3', state.meta.cacheCount || 0);
+    r.dictCacheRow.sub.textContent = s.dictCacheSub(state.meta.dictVersion || '2.36.0.0', state.meta.cacheCount || 0);
     r.clearCacheBtn.textContent = s.clearCache;
     r.exportDictBtn.textContent = s.exportDict;
 
@@ -2094,10 +2662,11 @@
     r.themeBackdropSwitch.disabled = !isPresetActive;
 
     // Section 2: Custom Skin
+    const hasSkinImage = Boolean(state.skin.imagePath || state.skinImageDataUrl);
     r.skinSecTitle.textContent = s.skinSection;
     r.skinEnableRow.label.textContent = s.skinEnableLabel;
     r.skinEnableSwitch.setAttribute('aria-checked', state.skin.enabled ? 'true' : 'false');
-    if (!state.skinImageDataUrl) {
+    if (!hasSkinImage) {
       r.skinEnableRow.sub.textContent = s.skinStatusEmpty;
     } else if (!state.skin.enabled) {
       r.skinEnableRow.sub.textContent = s.skinStatusPaused;
@@ -2117,21 +2686,25 @@
       r.skinImgRow.sub.className = 'agl-sub';
     }
 
-    r.thumbEl.textContent = '';
-    if (state.skinImageDataUrl) {
-      const img = document.createElement('img');
-      img.src = state.skinImageDataUrl;
-      img.alt = imgName || 'skin';
-      r.thumbEl.appendChild(img);
-    } else {
-      r.thumbEl.textContent = s.skinThumbEmpty;
+    const nextThumbKey = state.skinImageDataUrl ? ('img|' + state.skinImageDataUrl) : ('empty|' + s.skinThumbEmpty);
+    if (r.thumbEl.__renderedThumbKey !== nextThumbKey) {
+      r.thumbEl.__renderedThumbKey = nextThumbKey;
+      r.thumbEl.textContent = '';
+      if (state.skinImageDataUrl) {
+        const img = document.createElement('img');
+        img.src = state.skinImageDataUrl;
+        img.alt = imgName || 'skin';
+        r.thumbEl.appendChild(img);
+      } else {
+        r.thumbEl.textContent = s.skinThumbEmpty;
+      }
     }
 
     r.pickImgBtn.textContent = s.skinPickBtn;
     r.clearImgBtn.textContent = s.skinClearBtn;
-    r.clearImgBtn.disabled = !state.skin.imagePath && !state.skinImageDataUrl;
+    r.clearImgBtn.disabled = !hasSkinImage;
     r.floatPreviewBtn.textContent = s.skinFloatBtn;
-    r.floatPreviewBtn.disabled = !state.skinImageDataUrl;
+    r.floatPreviewBtn.disabled = !hasSkinImage;
 
     r.modeRow.label.textContent = s.skinModeLabel;
     r.modeSeg.buttons.blend.textContent = s.skinModeBlend;
@@ -2168,6 +2741,7 @@
       ctrl.row.setAttribute('data-hidden', vis ? '0' : '1');
       ctrl.label.textContent = labelText;
       ctrl.input.value = String(val);
+      setSliderVisualRatio(ctrl.input, val);
       ctrl.valSpan.textContent = ctrl.formatter(val);
     };
     syncSlider(r.opacityCtrl, s.skinOpacity, state.skin.opacity, isBlend);
@@ -2217,38 +2791,44 @@
     }
 
     r.splashBadgeEl.setAttribute('data-active', hasValidSplash ? '1' : '0');
-    r.splashBadgeEl.textContent = '';
-    if (hasValidSplash) {
-      const ns = 'http://www.w3.org/2000/svg';
-      const icon = document.createElementNS(ns, 'svg');
-      icon.setAttribute('viewBox', '0 0 24 24');
-      icon.setAttribute('fill', 'none');
-      icon.setAttribute('stroke', 'currentColor');
-      icon.setAttribute('stroke-width', '2');
-      icon.setAttribute('stroke-linecap', 'round');
-      icon.setAttribute('stroke-linejoin', 'round');
-      if (sm.mediaKind === 'image') {
-        const rect = document.createElementNS(ns, 'rect');
-        rect.setAttribute('x', '3');
-        rect.setAttribute('y', '3');
-        rect.setAttribute('width', '18');
-        rect.setAttribute('height', '18');
-        rect.setAttribute('rx', '2');
-        const path = document.createElementNS(ns, 'path');
-        path.setAttribute('d', 'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21');
-        icon.appendChild(rect);
-        icon.appendChild(path);
+    const nextSplashBadgeKey = hasValidSplash
+      ? ((sm.mediaKind === 'image' ? 'img|' + s.splashBadgeImage : 'vid|' + s.splashBadgeVideo))
+      : ('empty|' + s.splashBadgeEmpty);
+    if (r.splashBadgeEl.__renderedBadgeKey !== nextSplashBadgeKey) {
+      r.splashBadgeEl.__renderedBadgeKey = nextSplashBadgeKey;
+      r.splashBadgeEl.textContent = '';
+      if (hasValidSplash) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const icon = document.createElementNS(ns, 'svg');
+        icon.setAttribute('viewBox', '0 0 24 24');
+        icon.setAttribute('fill', 'none');
+        icon.setAttribute('stroke', 'currentColor');
+        icon.setAttribute('stroke-width', '2');
+        icon.setAttribute('stroke-linecap', 'round');
+        icon.setAttribute('stroke-linejoin', 'round');
+        if (sm.mediaKind === 'image') {
+          const rect = document.createElementNS(ns, 'rect');
+          rect.setAttribute('x', '3');
+          rect.setAttribute('y', '3');
+          rect.setAttribute('width', '18');
+          rect.setAttribute('height', '18');
+          rect.setAttribute('rx', '2');
+          const path = document.createElementNS(ns, 'path');
+          path.setAttribute('d', 'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21');
+          icon.appendChild(rect);
+          icon.appendChild(path);
+        } else {
+          const poly = document.createElementNS(ns, 'polygon');
+          poly.setAttribute('points', '6 3 20 12 6 21 6 3');
+          icon.appendChild(poly);
+        }
+        const tag = document.createElement('span');
+        tag.textContent = sm.mediaKind === 'image' ? s.splashBadgeImage : s.splashBadgeVideo;
+        r.splashBadgeEl.appendChild(icon);
+        r.splashBadgeEl.appendChild(tag);
       } else {
-        const poly = document.createElementNS(ns, 'polygon');
-        poly.setAttribute('points', '6 3 20 12 6 21 6 3');
-        icon.appendChild(poly);
+        r.splashBadgeEl.textContent = s.splashBadgeEmpty;
       }
-      const tag = document.createElement('span');
-      tag.textContent = sm.mediaKind === 'image' ? s.splashBadgeImage : s.splashBadgeVideo;
-      r.splashBadgeEl.appendChild(icon);
-      r.splashBadgeEl.appendChild(tag);
-    } else {
-      r.splashBadgeEl.textContent = s.splashBadgeEmpty;
     }
 
     r.pickSplashBtn.textContent = s.splashPickBtn;
@@ -2286,17 +2866,708 @@
     // Section 3: General
     r.genSecTitle.textContent = s.generalSection;
     r.configRow.label.textContent = s.configDirLabel;
-    r.configRow.sub.textContent = 'AntigravityZH v' + (state.meta.launcherVersion || '1.0.0');
+    r.configRow.sub.textContent = 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.36.0.0');
     r.openDirBtn.textContent = s.openConfigDir;
     r.homepageBtn.textContent = s.homepage;
   }
 
+  function isVisibleNativeNode(el) {
+    if (!el || !el.isConnected) return false;
+    if (el.id === PANE_ID || (el.closest && el.closest(`[data-aglaunch-ui], #${PANE_ID}`))) return false;
+    if (el.getAttribute && el.getAttribute('data-aglaunch-keep') === '1') return false;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return false;
+    try {
+      const cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function sampleNativeSettingsStyles(contentHost) {
+    if (!contentHost || !contentHost.isConnected || isLauncherTabActive) return;
+    const hostRect = contentHost.getBoundingClientRect();
+    if (hostRect.width < 300 || hostRect.height < 200) return;
+
+    const hostCs = getComputedStyle(contentHost);
+    const hostPadL = parsePxNumber(hostCs.paddingLeft) || 0;
+    const hostPadR = parsePxNumber(hostCs.paddingRight) || 0;
+    const hostPadT = parsePxNumber(hostCs.paddingTop) || 0;
+    const hostInnerRect = {
+      left: hostRect.left + hostPadL,
+      right: hostRect.right - hostPadR,
+      top: hostRect.top + hostPadT,
+      width: Math.max(0, hostRect.width - hostPadL - hostPadR),
+      height: Math.max(0, hostRect.height - hostPadT)
+    };
+
+    const polarity = detectThemeDark() ? 'dark' : 'light';
+    const raw = {};
+
+    // 1. Sample native page heading (h1 / h2)
+    let titleEl = null;
+    let titleRect = null;
+    const headings = contentHost.querySelectorAll('h1, h2');
+    for (let i = 0; i < headings.length; i++) {
+      const h = headings[i];
+      if (!isVisibleNativeNode(h)) continue;
+      const txt = normalizeLabelText(h.textContent);
+      if (!txt || txt.length > 48) continue;
+      const cs = getComputedStyle(h);
+      const fs = parsePxNumber(cs.fontSize);
+      if (fs !== null && fs >= 15 && fs <= 28) {
+        titleEl = h;
+        titleRect = h.getBoundingClientRect();
+        raw.fontFamily = cs.fontFamily;
+        raw.titleSize = cs.fontSize;
+        raw.titleWeight = cs.fontWeight;
+        raw.titleLh = cs.lineHeight;
+        raw.fg = cs.color;
+        break;
+      }
+    }
+
+    if (titleEl && titleEl.nextElementSibling && isVisibleNativeNode(titleEl.nextElementSibling)) {
+      const subEl = titleEl.nextElementSibling;
+      const subTxt = normalizeLabelText(subEl.textContent);
+      if (subTxt && subTxt.length <= 160 && !subEl.querySelector('button, input, select')) {
+        const scs = getComputedStyle(subEl);
+        const sfs = parsePxNumber(scs.fontSize);
+        const tfs = parsePxNumber(raw.titleSize) || 18;
+        if (sfs !== null && sfs < tfs && sfs >= 11 && sfs <= 15) {
+          raw.subSize = scs.fontSize;
+          raw.muted = scs.color;
+        }
+      }
+    }
+
+    // 2. Sample native grouped settings card box (bordered / tinted rounded container holding rows)
+    const hostBg = hostCs.backgroundColor;
+    let groupEl = null;
+    let bestGroupScore = 0;
+    const candidates = contentHost.querySelectorAll('div, section');
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (!isVisibleNativeNode(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < Math.max(240, hostInnerRect.width * 0.42) || r.width > hostInnerRect.width + 2) continue;
+      if (r.height < 42 || r.height > hostRect.height * 0.92) continue;
+      const cs = getComputedStyle(el);
+      const radius = parsePxNumber(cs.borderTopLeftRadius) || 0;
+      const bw = parsePxNumber(cs.borderTopWidth) || 0;
+      const hasBorder = bw >= 0.5 && cs.borderTopStyle !== 'none' && cs.borderTopColor !== 'rgba(0, 0, 0, 0)' && cs.borderTopColor !== 'transparent';
+      const hasDistinctBg = cs.backgroundColor && cs.backgroundColor !== 'transparent' && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== hostBg;
+      if (!hasBorder && !hasDistinctBg) continue;
+      if (radius < 6 || radius > 20) continue;
+
+      const hasControls = Boolean(el.querySelector('button, [role="switch"], input, select'));
+      const score = (hasBorder ? 40 : 0) + (hasDistinctBg ? 20 : 0) + (hasControls ? 35 : 0) + (el.children.length >= 2 ? 15 : 0);
+      if (score > bestGroupScore) {
+        bestGroupScore = score;
+        groupEl = el;
+      }
+    }
+
+    if (groupEl) {
+      const gRect = groupEl.getBoundingClientRect();
+      const gCs = getComputedStyle(groupEl);
+      raw.groupBg = gCs.backgroundColor;
+      if ((parsePxNumber(gCs.borderTopWidth) || 0) >= 0.5 && gCs.borderTopStyle !== 'none') {
+        raw.border = gCs.borderTopColor;
+      }
+      raw.groupRadius = gCs.borderTopLeftRadius;
+
+      const layout = computeNativeLayoutMetrics(hostInnerRect, gRect, titleRect);
+      if (layout) {
+        sampledNativeLayout = layout;
+      }
+
+      // Sample section title above groupEl (handles direct sibling, parent sibling, heading tags, or header above card)
+      const findSectionHeading = () => {
+        const isGoodHeading = (el) => {
+          if (!el || !isVisibleNativeNode(el) || el === titleEl) return false;
+          if (titleEl && (el.contains(titleEl) || titleEl.contains(el))) return false;
+          if (el.contains(groupEl) || groupEl.contains(el)) return false;
+          if (el.querySelector('button, input, select, [role="switch"]')) return false;
+          const txt = normalizeLabelText(el.textContent);
+          if (!txt || txt.length > 42) return false;
+          const r = el.getBoundingClientRect();
+          return r.height > 0 && r.height <= 36;
+        };
+
+        const directChecks = [
+          groupEl.previousElementSibling,
+          groupEl.parentElement && groupEl.parentElement.previousElementSibling
+        ];
+        for (let i = 0; i < directChecks.length; i++) {
+          const cand = directChecks[i];
+          if (isGoodHeading(cand)) return cand;
+          if (cand && cand.firstElementChild && isGoodHeading(cand.firstElementChild)) {
+            return cand.firstElementChild;
+          }
+        }
+
+        const semHeadings = contentHost.querySelectorAll('h2, h3, h4, [role="heading"]');
+        for (let i = 0; i < semHeadings.length; i++) {
+          if (isGoodHeading(semHeadings[i])) return semHeadings[i];
+        }
+
+        const aboveNodes = contentHost.querySelectorAll('div, p, span, label');
+        for (let i = 0; i < aboveNodes.length; i++) {
+          const n = aboveNodes[i];
+          if (!isGoodHeading(n)) continue;
+          const nr = n.getBoundingClientRect();
+          const dist = gRect.top - nr.bottom;
+          if (dist >= 0 && dist <= 24 && Math.abs(nr.left - gRect.left) <= 16) {
+            return n;
+          }
+        }
+        return null;
+      };
+
+      const secEl = findSectionHeading();
+      if (secEl) {
+        const pCs = getComputedStyle(secEl);
+        raw.secSize = pCs.fontSize;
+        raw.secWeight = pCs.fontWeight;
+        raw.secLh = pCs.lineHeight;
+        raw.secColor = pCs.color;
+        raw.secLs = pCs.letterSpacing;
+        raw.secTt = pCs.textTransform;
+        const secRect = secEl.getBoundingClientRect();
+        const gap = Math.round(gRect.top - secRect.bottom);
+        if (gap >= 4 && gap <= 20) raw.secGap = gap + 'px';
+      }
+
+      // Sample first row padding, divider, label & description typography inside groupEl
+      const rows = groupEl.children;
+      if (rows.length >= 1 && isVisibleNativeNode(rows[0])) {
+        const r0Cs = getComputedStyle(rows[0]);
+        raw.rowPadX = r0Cs.paddingLeft;
+        raw.rowPadY = r0Cs.paddingTop;
+        if (rows.length >= 2 && isVisibleNativeNode(rows[1])) {
+          const r1Cs = getComputedStyle(rows[1]);
+          if ((parsePxNumber(r1Cs.borderTopWidth) || 0) >= 0.5 && r1Cs.borderTopStyle !== 'none') {
+            raw.divider = r1Cs.borderTopColor;
+          }
+        }
+        const textNodes = [];
+        const tw = document.createTreeWalker(rows[0], NodeFilter.SHOW_TEXT);
+        let tn;
+        while ((tn = tw.nextNode()) && textNodes.length < 4) {
+          const txt = normalizeLabelText(tn.nodeValue);
+          if (!txt) continue;
+          const pe = tn.parentElement;
+          if (!pe || (pe.closest && pe.closest('button, [role="switch"], [role="radiogroup"], [role="tablist"], select'))) continue;
+          textNodes.push(pe);
+        }
+        if (textNodes.length >= 1) {
+          const lCs = getComputedStyle(textNodes[0]);
+          raw.labelSize = lCs.fontSize;
+          raw.labelWeight = lCs.fontWeight;
+          raw.labelLh = lCs.lineHeight;
+          if (!raw.fg) raw.fg = lCs.color;
+        }
+        if (textNodes.length >= 2) {
+          const dCs = getComputedStyle(textNodes[1]);
+          raw.descSize = dCs.fontSize;
+          raw.descWeight = dCs.fontWeight;
+          raw.descLh = dCs.lineHeight;
+          if (!raw.muted) raw.muted = dCs.color;
+        }
+      }
+    } else if (titleRect) {
+      const parentBox = titleEl && titleEl.parentElement && titleEl.parentElement !== contentHost
+        ? titleEl.parentElement
+        : titleEl;
+      if (parentBox) {
+        const pRect = parentBox.getBoundingClientRect();
+        const layout = computeNativeLayoutMetrics(hostInnerRect, pRect, titleRect);
+        if (layout) sampledNativeLayout = layout;
+      }
+    }
+
+    // Helper: inspect the actual inner text element inside a button (captures color/weight/opacity even when child <span> overrides button styles)
+    const getVisibleTextStyle = (el) => {
+      const baseCs = getComputedStyle(el);
+      let textEl = el;
+      try {
+        const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let tn;
+        while ((tn = tw.nextNode())) {
+          if (normalizeLabelText(tn.nodeValue) && tn.parentElement) {
+            textEl = tn.parentElement;
+            break;
+          }
+        }
+      } catch (_) {}
+      const textCs = textEl === el ? baseCs : getComputedStyle(textEl);
+      const opA = parseFloat(baseCs.opacity);
+      const opB = parseFloat(textCs.opacity);
+      const effOp = (Number.isFinite(opA) ? opA : 1) * (textEl === el ? 1 : (Number.isFinite(opB) ? opB : 1));
+      return {
+        color: textCs.color || baseCs.color,
+        fontWeight: textCs.fontWeight || baseCs.fontWeight,
+        fontSize: textCs.fontSize || baseCs.fontSize,
+        opacity: Math.round(Math.max(0, Math.min(1, effOp)) * 1000) / 1000
+      };
+    };
+
+    // 3. Sample neutral native segmented controls (e.g. "排队发送 | 立即发送" / "Enter | Ctrl+Enter")
+    // Strictly rejects chromatic/blue option chip groups on other Settings tabs so they never pollute Launcher segmented pills.
+    const segButtonsSet = new Set();
+    const findNativeSegmentedControl = () => {
+      const candidates = [];
+      const seenTracks = new Set();
+      const pushCandidate = (track, buttons) => {
+        if (!track || seenTracks.has(track)) return;
+        seenTracks.add(track);
+        buttons.forEach((b) => segButtonsSet.add(b));
+        candidates.push({ track, buttons });
+      };
+
+      const semantic = contentHost.querySelectorAll('[role="radiogroup"], [role="tablist"]');
+      for (let i = 0; i < semantic.length; i++) {
+        const el = semantic[i];
+        if (!isVisibleNativeNode(el)) continue;
+        const btns = Array.from(el.querySelectorAll('button, [role="radio"], [role="tab"]')).filter(isVisibleNativeNode);
+        if (btns.length >= 2 && btns.length <= 5) {
+          const textBtns = btns.filter((b) => normalizeLabelText(b.textContent).length > 0);
+          if (textBtns.length >= 2) pushCandidate(el, textBtns);
+        }
+      }
+
+      const allBtns = Array.from(contentHost.querySelectorAll('button')).filter(isVisibleNativeNode);
+      const byParent = new Map();
+      for (let i = 0; i < allBtns.length; i++) {
+        const b = allBtns[i];
+        if (b.getAttribute('role') === 'switch') continue;
+        const txt = normalizeLabelText(b.textContent);
+        if (!txt || txt.length > 22) continue;
+        const p = b.parentElement;
+        if (!p || !isVisibleNativeNode(p)) continue;
+        let arr = byParent.get(p);
+        if (!arr) { arr = []; byParent.set(p, arr); }
+        arr.push(b);
+      }
+      for (const [track, btns] of byParent.entries()) {
+        if (btns.length < 2 || btns.length > 5) continue;
+        const tCs = getComputedStyle(track);
+        const disp = (tCs.display || '').toLowerCase();
+        if (!disp.includes('flex') && !disp.includes('grid')) continue;
+        const hasBg = tCs.backgroundColor && tCs.backgroundColor !== 'transparent' && tCs.backgroundColor !== 'rgba(0, 0, 0, 0)';
+        const hasBorder = (parsePxNumber(tCs.borderTopWidth) || 0) >= 0.5 && tCs.borderTopStyle !== 'none';
+        if (!hasBg && !hasBorder) continue;
+        const tr = track.getBoundingClientRect();
+        if (tr.height >= 24 && tr.height <= 44 && tr.width <= 380) {
+          pushCandidate(track, btns);
+        }
+      }
+
+      for (let c = 0; c < candidates.length; c++) {
+        const { track, buttons } = candidates[c];
+        const tCs = getComputedStyle(track);
+        const isDistinctSelected = (b) => {
+          if (b.getAttribute('aria-checked') === 'true' ||
+              b.getAttribute('aria-selected') === 'true' ||
+              b.getAttribute('aria-pressed') === 'true' ||
+              b.getAttribute('data-active') === '1' ||
+              b.getAttribute('data-active') === 'true' ||
+              b.getAttribute('data-state') === 'checked' ||
+              b.getAttribute('data-state') === 'on' ||
+              b.getAttribute('data-state') === 'active') {
+            return true;
+          }
+          try {
+            const bBg = getComputedStyle(b).backgroundColor;
+            if (bBg && bBg !== 'transparent' && bBg !== 'rgba(0, 0, 0, 0)' && bBg !== tCs.backgroundColor) {
+              return true;
+            }
+          } catch (_) {}
+          return false;
+        };
+
+        let activeBtn = null;
+        let inactiveBtn = null;
+        for (let i = 0; i < buttons.length; i++) {
+          const b = buttons[i];
+          if (isDistinctSelected(b)) {
+            if (!activeBtn) activeBtn = b;
+          } else if (!inactiveBtn) {
+            inactiveBtn = b;
+          }
+        }
+        if (!activeBtn) {
+          for (let i = 0; i < buttons.length; i++) {
+            if (isElementSelectedOption(buttons[i])) {
+              activeBtn = buttons[i];
+              break;
+            }
+          }
+        }
+        if (!activeBtn) continue;
+
+        const aCs = getComputedStyle(activeBtn);
+        const aTxt = getVisibleTextStyle(activeBtn);
+        const activeBorder = ((parsePxNumber(aCs.borderTopWidth) || 0) >= 0.5 && aCs.borderTopStyle !== 'none')
+          ? aCs.borderTopColor
+          : 'transparent';
+
+        if (!isNeutralSegmentedControlStyle({
+          trackBg: tCs.backgroundColor,
+          activeBg: aCs.backgroundColor,
+          activeBorder,
+          activeFg: aTxt.color,
+          polarity
+        })) {
+          continue;
+        }
+        return { track, buttons, activeBtn, inactiveBtn, tCs, aCs, aTxt, activeBorder };
+      }
+      return null;
+    };
+
+    const segFound = findNativeSegmentedControl();
+    if (segFound) {
+      const { buttons, activeBtn, inactiveBtn, tCs, aCs, aTxt, activeBorder } = segFound;
+      raw.segBg = tCs.backgroundColor;
+      if ((parsePxNumber(tCs.borderTopWidth) || 0) >= 0.5 && tCs.borderTopStyle !== 'none') {
+        raw.segBorder = tCs.borderTopColor;
+      }
+      raw.segRadius = tCs.borderTopLeftRadius;
+      raw.segPad = tCs.paddingLeft;
+      raw.segPadY = tCs.paddingTop;
+      raw.segPadX = tCs.paddingLeft;
+      if (tCs.columnGap && tCs.columnGap !== 'normal') raw.segGap = tCs.columnGap;
+      else if (tCs.gap && tCs.gap !== 'normal') raw.segGap = tCs.gap;
+
+      const refBtn = activeBtn || buttons[0];
+      if (refBtn) {
+        const bCs = getComputedStyle(refBtn);
+        const br = refBtn.getBoundingClientRect();
+        raw.segBtnH = Math.round(br.height) + 'px';
+        raw.segBtnPadX = bCs.paddingLeft;
+        raw.segBtnRadius = bCs.borderTopLeftRadius;
+        raw.segBtnSize = bCs.fontSize;
+        raw.segBtnWeight = bCs.fontWeight;
+      }
+      if (activeBtn) {
+        raw.segActiveBg = aCs.backgroundColor;
+        raw.segActiveFg = aTxt.color;
+        raw.segActiveWeight = aTxt.fontWeight;
+        raw.segActiveShadow = aCs.boxShadow;
+        raw.segActiveBorder = activeBorder;
+      }
+      if (inactiveBtn) {
+        const iTxt = getVisibleTextStyle(inactiveBtn);
+        raw.segInactiveFg = iTxt.color;
+        raw.segInactiveWeight = iTxt.fontWeight;
+        if (iTxt.opacity < 0.99) {
+          raw.segInactiveOpacity = String(iTxt.opacity);
+        }
+      }
+    }
+
+    // 4. Sample neutral standalone action button inside contentHost (excluding segmented controls, switches & chromatic primary CTAs)
+    const btns = contentHost.querySelectorAll('button');
+    for (let i = 0; i < btns.length; i++) {
+      const b = btns[i];
+      if (!isVisibleNativeNode(b)) continue;
+      if (b.getAttribute('role') === 'switch' || segButtonsSet.has(b)) continue;
+      if (b.closest && b.closest('[role="radiogroup"], [role="tablist"]')) continue;
+      const txt = normalizeLabelText(b.textContent);
+      if (!txt || txt.length > 24) continue;
+      const br = b.getBoundingClientRect();
+      if (br.height < 24 || br.height > 38 || br.width < 36 || br.width > 180) continue;
+      const bCs = getComputedStyle(b);
+      const hasBg = bCs.backgroundColor && bCs.backgroundColor !== 'transparent' && bCs.backgroundColor !== 'rgba(0, 0, 0, 0)';
+      const hasBorder = (parsePxNumber(bCs.borderTopWidth) || 0) >= 0.5 && bCs.borderTopStyle !== 'none';
+      if (!hasBg && !hasBorder) continue;
+      if (hasBg) {
+        const bgRgb = parseSimpleRgb(bCs.backgroundColor);
+        if (!bgRgb || (bgRgb.a > 0.05 && (Math.max(bgRgb.r, bgRgb.g, bgRgb.b) - Math.min(bgRgb.r, bgRgb.g, bgRgb.b)) > 14)) {
+          continue;
+        }
+      }
+      const bTxt = getVisibleTextStyle(b);
+      raw.pillBg = bCs.backgroundColor;
+      if (hasBorder) raw.pillBorder = bCs.borderTopColor;
+      raw.pillFg = bTxt.color;
+      if (bTxt.opacity < 0.99) raw.pillOpacity = String(bTxt.opacity);
+      raw.pillRadius = bCs.borderTopLeftRadius;
+      raw.pillSize = bTxt.fontSize;
+      raw.pillWeight = bTxt.fontWeight;
+      raw.pillHeight = Math.round(br.height) + 'px';
+      raw.pillPadX = bCs.paddingLeft;
+      break;
+    }
+
+    // 5. Sample native switches (dimensions, thumb, shadow, on/off background colors)
+    const switches = contentHost.querySelectorAll('[role="switch"]');
+    for (let i = 0; i < switches.length; i++) {
+      const sw = switches[i];
+      if (!isVisibleNativeNode(sw)) continue;
+      const swRect = sw.getBoundingClientRect();
+      const swCs = getComputedStyle(sw);
+      const checked = sw.getAttribute('aria-checked') === 'true' || sw.getAttribute('data-state') === 'checked';
+      if (!raw.swW && swRect.width >= 28 && swRect.width <= 52 && swRect.height >= 16 && swRect.height <= 28) {
+        const w = Math.round(swRect.width);
+        const h = Math.round(swRect.height);
+        raw.swW = w + 'px';
+        raw.swH = h + 'px';
+        raw.swRadius = swCs.borderTopLeftRadius;
+        const thumbEl = sw.querySelector('span, div');
+        if (thumbEl && isVisibleNativeNode(thumbEl)) {
+          const tr = thumbEl.getBoundingClientRect();
+          const tCs = getComputedStyle(thumbEl);
+          const td = Math.round(Math.min(tr.width, tr.height));
+          if (td >= 11 && td < h) {
+            const pad = Math.max(1, Math.round((h - td) / 2));
+            const travel = Math.max(10, w - td - pad * 2);
+            raw.swThumb = td + 'px';
+            raw.swPad = pad + 'px';
+            raw.swTravel = travel + 'px';
+            raw.swThumbBg = tCs.backgroundColor;
+            if (tCs.boxShadow) raw.swThumbShadow = tCs.boxShadow;
+          }
+        }
+      }
+      if (swCs.backgroundColor && swCs.backgroundColor !== 'transparent' && swCs.backgroundColor !== 'rgba(0, 0, 0, 0)') {
+        if (checked && !raw.switchOn) raw.switchOn = swCs.backgroundColor;
+        if (!checked && !raw.switchOff) raw.switchOff = swCs.backgroundColor;
+      }
+    }
+
+    // 6. Sample native sliders ([role="slider"] or input[type="range"]) when present
+    const sliders = contentHost.querySelectorAll('[role="slider"], input[type="range"]');
+    for (let i = 0; i < sliders.length; i++) {
+      const sl = sliders[i];
+      if (!isVisibleNativeNode(sl)) continue;
+      const isOpaqueBg = (c) => Boolean(c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)');
+      let sliderRoot = sl;
+      if (sl.getAttribute('role') === 'slider') {
+        const tr = sl.getBoundingClientRect();
+        const tCs = getComputedStyle(sl);
+        const td = Math.round(Math.min(tr.width, tr.height));
+        if (td >= 10 && td <= 20) raw.sliderThumb = td + 'px';
+        if (isOpaqueBg(tCs.backgroundColor)) raw.sliderFill = tCs.backgroundColor;
+        let p = sl.parentElement;
+        for (let d = 0; d < 3 && p && p !== contentHost; d++) {
+          const pr = p.getBoundingClientRect();
+          if (pr.width >= 80 && pr.width <= 220 && pr.height <= 36) {
+            sliderRoot = p;
+            break;
+          }
+          p = p.parentElement;
+        }
+        const rr = sliderRoot.getBoundingClientRect();
+        if (rr.width >= 80 && rr.width <= 220) {
+          raw.sliderW = Math.round(rr.width) + 'px';
+          const parts = sliderRoot.querySelectorAll('span, div');
+          for (let j = 0; j < parts.length; j++) {
+            const pt = parts[j];
+            if (pt === sl || !isVisibleNativeNode(pt)) continue;
+            const ptr = pt.getBoundingClientRect();
+            const ptCs = getComputedStyle(pt);
+            if (ptr.height >= 3 && ptr.height <= 10 && ptr.width >= rr.width * 0.72) {
+              raw.sliderTrackH = Math.round(ptr.height) + 'px';
+              if (isOpaqueBg(ptCs.backgroundColor) && ptCs.backgroundColor !== raw.sliderFill && !raw.sliderTrackBg) {
+                raw.sliderTrackBg = ptCs.backgroundColor;
+              }
+              const fillChild = pt.firstElementChild;
+              if (fillChild && isVisibleNativeNode(fillChild)) {
+                const fCs = getComputedStyle(fillChild);
+                if (isOpaqueBg(fCs.backgroundColor) && !raw.sliderFill) {
+                  raw.sliderFill = fCs.backgroundColor;
+                }
+              }
+            }
+          }
+        }
+      } else {
+        const sr = sl.getBoundingClientRect();
+        if (sr.width >= 80 && sr.width <= 220) {
+          raw.sliderW = Math.round(sr.width) + 'px';
+        }
+      }
+
+      const rootRect = sliderRoot.getBoundingClientRect();
+      const valSib = sliderRoot.nextElementSibling;
+      if (valSib && isVisibleNativeNode(valSib)) {
+        const vTxt = normalizeLabelText(valSib.textContent);
+        if (vTxt && vTxt.length <= 12 && /\d/.test(vTxt)) {
+          const vCs = getComputedStyle(valSib);
+          const vr = valSib.getBoundingClientRect();
+          raw.sliderValSize = vCs.fontSize;
+          raw.sliderValWeight = vCs.fontWeight;
+          raw.sliderValColor = vCs.color;
+          raw.sliderValFont = vCs.fontFamily;
+          if (vCs.fontVariantNumeric) raw.sliderValFvn = vCs.fontVariantNumeric;
+          const gap = Math.round(vr.left - rootRect.right);
+          if (gap >= 6 && gap <= 20) raw.sliderGap = gap + 'px';
+        }
+      }
+      break;
+    }
+
+    const clean = sanitizeNativeStyleTokens(raw);
+    const typoKeys = [
+      'fontFamily', 'titleSize', 'titleWeight', 'titleLh', 'subSize',
+      'secSize', 'secWeight', 'secLh', 'secGap', 'secLs', 'secTt',
+      'labelSize', 'labelWeight', 'labelLh', 'descSize', 'descWeight', 'descLh',
+      'groupRadius', 'rowPadX', 'rowPadY',
+      'pillRadius', 'pillSize', 'pillWeight', 'pillHeight', 'pillPadX', 'pillOpacity',
+      'segRadius', 'segPad', 'segPadY', 'segPadX', 'segGap', 'segBtnH', 'segBtnPadX', 'segBtnRadius',
+      'segBtnSize', 'segBtnWeight', 'segActiveWeight', 'segInactiveWeight', 'segInactiveOpacity',
+      'swW', 'swH', 'swRadius', 'swThumb', 'swPad', 'swTravel', 'swThumbShadow',
+      'sliderW', 'sliderTrackH', 'sliderThumb', 'sliderGap', 'sliderValSize', 'sliderValWeight',
+      'sliderValFont', 'sliderValFvn'
+    ];
+    const nextTypo = Object.assign({}, sampledNativeTypography || {});
+    let hasTypo = false;
+    for (let i = 0; i < typoKeys.length; i++) {
+      const k = typoKeys[i];
+      if (clean[k]) { nextTypo[k] = clean[k]; hasTypo = true; }
+    }
+    if (hasTypo) sampledNativeTypography = nextTypo;
+
+    const colorKeys = [
+      'fg', 'muted', 'secColor', 'groupBg', 'border', 'divider',
+      'pillBg', 'pillBorder', 'pillFg',
+      'segBg', 'segBorder', 'segActiveBg', 'segActiveBorder', 'segActiveFg', 'segInactiveFg', 'segActiveShadow',
+      'switchOff', 'switchOn', 'swThumbBg',
+      'sliderFill', 'sliderTrackBg', 'sliderValColor'
+    ];
+    const nextColors = Object.assign({}, sampledNativeColors[polarity] || {});
+    let hasColor = false;
+    for (let i = 0; i < colorKeys.length; i++) {
+      const k = colorKeys[i];
+      if (clean[k]) { nextColors[k] = clean[k]; hasColor = true; }
+    }
+    if (hasColor) sampledNativeColors[polarity] = nextColors;
+    sampledTokensVersion++;
+  }
+
+  function applyNativeSettingsTokens(pane, polarity) {
+    if (!pane || !pane.style) return;
+    const tokensKey = polarity + '|' + sampledTokensVersion;
+    if (pane.__lastAppliedTokensKey === tokensKey) return;
+    pane.__lastAppliedTokensKey = tokensKey;
+    const setOrClear = (prop, val) => {
+      if (val) pane.style.setProperty(prop, val);
+      else pane.style.removeProperty(prop);
+    };
+
+    const lay = sampledNativeLayout || {};
+    setOrClear('--agl-inner-max-w', lay.maxWidth);
+    setOrClear('--agl-inner-ml', lay.marginLeft);
+    setOrClear('--agl-inner-mr', lay.marginRight);
+    setOrClear('--agl-inner-pt', lay.paddingTop);
+    setOrClear('--agl-inner-pr', lay.paddingRight);
+    setOrClear('--agl-inner-pl', lay.paddingLeft);
+
+    const ty = sampledNativeTypography || {};
+    setOrClear('--agl-font-family', ty.fontFamily);
+    setOrClear('--agl-title-size', ty.titleSize);
+    setOrClear('--agl-title-weight', ty.titleWeight);
+    setOrClear('--agl-title-lh', ty.titleLh);
+    setOrClear('--agl-sub-size', ty.subSize);
+    setOrClear('--agl-sec-size', ty.secSize);
+    setOrClear('--agl-sec-weight', ty.secWeight);
+    setOrClear('--agl-sec-lh', ty.secLh);
+    setOrClear('--agl-sec-gap', ty.secGap);
+    setOrClear('--agl-sec-ls', ty.secLs);
+    setOrClear('--agl-sec-tt', ty.secTt);
+    setOrClear('--agl-label-size', ty.labelSize);
+    setOrClear('--agl-label-weight', ty.labelWeight);
+    setOrClear('--agl-label-lh', ty.labelLh);
+    setOrClear('--agl-desc-size', ty.descSize);
+    setOrClear('--agl-desc-weight', ty.descWeight);
+    setOrClear('--agl-desc-lh', ty.descLh);
+    setOrClear('--agl-group-radius', ty.groupRadius);
+    setOrClear('--agl-row-px', ty.rowPadX);
+    setOrClear('--agl-row-py', ty.rowPadY);
+    setOrClear('--agl-pill-radius', ty.pillRadius);
+    setOrClear('--agl-pill-size', ty.pillSize);
+    setOrClear('--agl-pill-weight', ty.pillWeight);
+    setOrClear('--agl-pill-h', ty.pillHeight);
+    setOrClear('--agl-pill-px', ty.pillPadX);
+    setOrClear('--agl-pill-opacity', ty.pillOpacity);
+    setOrClear('--agl-seg-radius', ty.segRadius);
+    setOrClear('--agl-seg-pad', ty.segPad);
+    setOrClear('--agl-seg-pad-y', ty.segPadY);
+    setOrClear('--agl-seg-pad-x', ty.segPadX);
+    setOrClear('--agl-seg-gap', ty.segGap);
+    setOrClear('--agl-seg-btn-h', ty.segBtnH);
+    setOrClear('--agl-seg-btn-px', ty.segBtnPadX);
+    setOrClear('--agl-seg-btn-radius', ty.segBtnRadius);
+    setOrClear('--agl-seg-btn-size', ty.segBtnSize);
+    setOrClear('--agl-seg-btn-weight', ty.segBtnWeight);
+    setOrClear('--agl-seg-active-weight', ty.segActiveWeight);
+    setOrClear('--agl-seg-inactive-weight', ty.segInactiveWeight);
+    setOrClear('--agl-seg-inactive-opacity', ty.segInactiveOpacity);
+    setOrClear('--agl-sw-w', ty.swW);
+    setOrClear('--agl-sw-h', ty.swH);
+    setOrClear('--agl-sw-radius', ty.swRadius);
+    setOrClear('--agl-sw-thumb', ty.swThumb);
+    setOrClear('--agl-sw-pad', ty.swPad);
+    setOrClear('--agl-sw-travel', ty.swTravel);
+    setOrClear('--agl-sw-thumb-shadow', ty.swThumbShadow);
+    setOrClear('--agl-slider-w', ty.sliderW);
+    setOrClear('--agl-slider-track-h', ty.sliderTrackH);
+    setOrClear('--agl-slider-thumb', ty.sliderThumb);
+    setOrClear('--agl-slider-gap', ty.sliderGap);
+    setOrClear('--agl-slider-val-size', ty.sliderValSize);
+    setOrClear('--agl-slider-val-weight', ty.sliderValWeight);
+    setOrClear('--agl-slider-val-font', ty.sliderValFont);
+    setOrClear('--agl-slider-val-fvn', ty.sliderValFvn);
+
+    const col = sampledNativeColors[polarity] || {};
+    const accent = col.switchOn || col.sliderFill;
+    const pillFgRest = (col.pillFg && col.fg && col.pillFg === col.fg && !ty.pillOpacity)
+      ? null
+      : col.pillFg;
+    setOrClear('--agl-fg', col.fg);
+    setOrClear('--agl-muted', col.muted);
+    setOrClear('--agl-sec-color', col.secColor);
+    setOrClear('--agl-group-bg', col.groupBg);
+    setOrClear('--agl-card-bg', col.groupBg);
+    setOrClear('--agl-border', col.border);
+    setOrClear('--agl-divider', col.divider || col.border);
+    setOrClear('--agl-pill-bg', col.pillBg);
+    setOrClear('--agl-pill-border', col.pillBorder);
+    setOrClear('--agl-pill-fg', pillFgRest);
+    setOrClear('--agl-pill-hover-fg', col.fg);
+    setOrClear('--agl-seg-bg', col.segBg);
+    setOrClear('--agl-seg-border', col.segBorder);
+    setOrClear('--agl-seg-active-bg', col.segActiveBg);
+    setOrClear('--agl-seg-active-border', col.segActiveBorder);
+    setOrClear('--agl-seg-active-fg', col.segActiveFg);
+    setOrClear('--agl-seg-inactive-fg', col.segInactiveFg);
+    setOrClear('--agl-seg-active-shadow', col.segActiveShadow);
+    setOrClear('--agl-switch-off', col.switchOff);
+    setOrClear('--agl-switch-on', col.switchOn || col.sliderFill);
+    setOrClear('--agl-accent', accent);
+    setOrClear('--agl-sw-thumb-bg', col.swThumbBg);
+    setOrClear('--agl-slider-fill', col.sliderFill || col.switchOn);
+    setOrClear('--agl-slider-track-bg', col.sliderTrackBg || col.switchOff);
+    setOrClear('--agl-slider-val-color', col.sliderValColor || col.fg);
+  }
+
   function activateLauncherTab() {
     if (!activeDialog || !activeNavItem || !activePane) return;
+    // Sample live native Settings layout/typography/colors right BEFORE hiding the native pane.
+    if (!isLauncherTabActive && activeContentHost) {
+      sampleNativeSettingsStyles(activeContentHost);
+    }
     isLauncherTabActive = true;
     activeDialog.setAttribute('data-aglaunch-settings-active', '1');
     activeNavItem.setAttribute('data-active', '1');
     activeNavItem.setAttribute('aria-selected', 'true');
+    if (state.skin.imagePath && !state.skinImageDataUrl) {
+      sendLauncherMsg({ type: 'skin:ensure-image' });
+    }
     syncSettingsPaneUI();
     syncPaneMaxHeight();
   }
@@ -2312,35 +3583,104 @@
     }
   }
 
+  function inspectSidebarClickTarget(target, sidebarRoot, navContainer) {
+    const el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+    if (!el) return null;
+    const clickedLauncherNav = Boolean(el.closest && el.closest(`[${NAV_ATTR}="1"]`));
+    if (clickedLauncherNav) {
+      return {
+        clickedLauncherNav: true,
+        clickedInteractiveItem: false,
+        clickedNavContainerChild: false,
+        clickedPointerItem: false
+      };
+    }
+
+    const interactiveSel = 'button, a, [role="tab"], [role="menuitem"], [role="option"], [role="treeitem"], [role="button"], [tabindex]';
+    const interactive = el.closest ? el.closest(interactiveSel) : null;
+    const clickedInteractiveItem = Boolean(
+      interactive &&
+      sidebarRoot &&
+      sidebarRoot.contains(interactive) &&
+      interactive !== sidebarRoot
+    );
+
+    const clickedNavContainerChild = Boolean(
+      navContainer &&
+      navContainer.contains(el) &&
+      el !== navContainer
+    );
+
+    let clickedPointerItem = false;
+    if (!clickedInteractiveItem && !clickedNavContainerChild && sidebarRoot) {
+      let cur = el;
+      for (let d = 0; d < 6 && cur && cur !== sidebarRoot && cur !== document.body; d++) {
+        try {
+          if (getComputedStyle(cur).cursor === 'pointer') {
+            clickedPointerItem = true;
+            break;
+          }
+        } catch (_) {}
+        cur = cur.parentElement;
+      }
+    }
+
+    return {
+      clickedLauncherNav,
+      clickedInteractiveItem,
+      clickedNavContainerChild,
+      clickedPointerItem
+    };
+  }
+
+  function clearPendingOpenLauncherTab() {
+    pendingOpenLauncherTab = false;
+    if (pendingOpenLauncherTimer) {
+      clearTimeout(pendingOpenLauncherTimer);
+      pendingOpenLauncherTimer = null;
+    }
+  }
+
   function ensureInjectedIntoSettings() {
-    ensureStyles();
     const ctx = findSettingsContext();
     if (!ctx) {
       if (activeDialog && !activeDialog.isConnected) {
         activeDialog = null;
+        activeSidebarRoot = null;
         activeNavContainer = null;
         activeContentHost = null;
         activeNavItem = null;
         activePane = null;
         isLauncherTabActive = false;
+        lastSampledTabSig = '';
       }
       return false;
     }
 
-    const { dialog, navContainer, browserNavItem, templateSibling, contentHost, activeBg, activeColor } = ctx;
+    ensureStyles();
+
+    const { dialog, sidebarRoot, navContainer, browserNavItem, templateSibling, contentHost, activeBg, activeColor } = ctx;
     activeDialog = dialog;
+    activeSidebarRoot = sidebarRoot || navContainer;
     activeNavContainer = navContainer;
     activeContentHost = contentHost;
+    if (activeSidebarRoot) {
+      activeSidebarRoot.setAttribute(SIDEBAR_ROOT_ATTR, '1');
+    }
     navContainer.setAttribute('data-aglaunch-nav-container', '1');
     contentHost.setAttribute('data-aglaunch-content-host', '1');
     preserveNativeCloseButton(contentHost);
 
-    if (!navContainer.__aglClickBound) {
-      navContainer.__aglClickBound = true;
-      navContainer.addEventListener('click', (ev) => {
-        if (suppressNavDeactivate) return;
-        const clickedLauncher = ev.target && ev.target.closest && ev.target.closest(`[${NAV_ATTR}="1"]`);
-        if (!clickedLauncher && isLauncherTabActive) {
+    const clickHost = activeSidebarRoot || navContainer;
+    if (clickHost && !clickHost.__aglSidebarClickBound) {
+      clickHost.__aglSidebarClickBound = true;
+      clickHost.addEventListener('click', (ev) => {
+        if (suppressNavDeactivate || !isLauncherTabActive) return;
+        const meta = inspectSidebarClickTarget(ev.target, clickHost, activeNavContainer);
+        if (meta && shouldDeactivateOnSidebarClick(Object.assign({
+          suppressNavDeactivate,
+          isLauncherTabActive
+        }, meta))) {
           deactivateLauncherTab();
         }
       }, true);
@@ -2362,8 +3702,19 @@
     }
     activePane = pane;
 
+    if (!isLauncherTabActive) {
+      const headingEl = contentHost.querySelector('h1, h2');
+      const tabSig = (detectThemeDark() ? 'd' : 'l') + '|' +
+        (headingEl ? normalizeLabelText(headingEl.textContent) : '') + '|' +
+        contentHost.childElementCount;
+      if (tabSig !== lastSampledTabSig) {
+        lastSampledTabSig = tabSig;
+        sampleNativeSettingsStyles(contentHost);
+      }
+    }
+
     if (pendingOpenLauncherTab) {
-      pendingOpenLauncherTab = false;
+      clearPendingOpenLauncherTab();
       activateLauncherTab();
     } else if (isLauncherTabActive) {
       dialog.setAttribute('data-aglaunch-settings-active', '1');
@@ -2389,6 +3740,11 @@
       return;
     }
     pendingOpenLauncherTab = true;
+    if (pendingOpenLauncherTimer) clearTimeout(pendingOpenLauncherTimer);
+    pendingOpenLauncherTimer = setTimeout(() => {
+      pendingOpenLauncherTimer = null;
+      pendingOpenLauncherTab = false;
+    }, 2500);
     const settingsBtn = document.querySelector(
       'button[aria-label="Settings"], button[aria-label="设置"], button[title="Settings"], button[title="设置"]'
     );
@@ -2467,6 +3823,15 @@
       if (isLauncherTabActive) syncPaneMaxHeight();
     });
 
+    if (window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.getState === 'function') {
+      const initialSkin = window.__AGL_SKIN__.getState();
+      if (initialSkin) {
+        if (initialSkin.config) state.skin = Object.assign({}, state.skin, initialSkin.config);
+        if (typeof initialSkin.imageDataUrl === 'string') state.skinImageDataUrl = initialSkin.imageDataUrl;
+        if (initialSkin.meta) state.meta.skinMeta = Object.assign({}, state.meta.skinMeta, initialSkin.meta);
+      }
+    }
+
     if (window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.subscribe === 'function') {
       window.__AGL_SKIN__.subscribe((snap) => {
         state.skin = Object.assign({}, snap.config);
@@ -2493,14 +3858,34 @@
     ensureInjectedIntoSettings();
 
     const obs = new MutationObserver((mutations) => {
+      const hasOpenSettings = Boolean(activeDialog && activeDialog.isConnected);
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         if (m.type !== 'childList') continue;
         const target = m.target;
-        if (target && target.nodeType === 1 && target.closest && target.closest('[data-aglaunch-ui]')) continue;
-        if (m.addedNodes.length > 0 || m.removedNodes.length > 0) {
-          scheduleSettingsCheck();
-          break;
+        if (target && target.nodeType === 1 && target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message')) continue;
+        if (hasOpenSettings) {
+          if (m.addedNodes.length > 0 || m.removedNodes.length > 0) {
+            scheduleSettingsCheck();
+            break;
+          }
+        } else {
+          // When Settings is closed, only wake up on element additions that could mount a Settings dialog/page.
+          let sawElement = false;
+          for (let j = 0; j < m.addedNodes.length; j++) {
+            const added = m.addedNodes[j];
+            if (!added || added.nodeType !== 1) continue;
+            if (target === document.body ||
+                added.matches('[role="dialog"], [aria-modal="true"], dialog, main, [role="main"]') ||
+                (added.querySelector && added.querySelector('[role="dialog"], [aria-modal="true"], dialog'))) {
+              sawElement = true;
+              break;
+            }
+          }
+          if (sawElement) {
+            scheduleSettingsCheck();
+            break;
+          }
         }
       }
     });

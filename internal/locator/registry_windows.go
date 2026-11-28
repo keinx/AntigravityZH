@@ -16,7 +16,10 @@ var (
 	procRegQueryValueEx = advapi32.NewProc("RegQueryValueExW")
 )
 
-const uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall`
+const (
+	uninstallKey      = `Software\Microsoft\Windows\CurrentVersion\Uninstall`
+	uninstallKeyWow64 = `Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`
+)
 
 func TargetProcessName() string {
 	return "Antigravity.exe"
@@ -50,17 +53,24 @@ func findInPlatform() string {
 }
 
 func findInRegistry() string {
-	roots := []syscall.Handle{syscall.HKEY_CURRENT_USER, syscall.HKEY_LOCAL_MACHINE}
-	for _, root := range roots {
-		if p := searchUninstallRoot(root); p != "" {
+	targets := []struct {
+		root   syscall.Handle
+		subKey string
+	}{
+		{syscall.HKEY_CURRENT_USER, uninstallKey},
+		{syscall.HKEY_LOCAL_MACHINE, uninstallKey},
+		{syscall.HKEY_LOCAL_MACHINE, uninstallKeyWow64},
+	}
+	for _, t := range targets {
+		if p := searchUninstallRoot(t.root, t.subKey); p != "" {
 			return p
 		}
 	}
 	return ""
 }
 
-func searchUninstallRoot(root syscall.Handle) string {
-	subKey, _ := syscall.UTF16PtrFromString(uninstallKey)
+func searchUninstallRoot(root syscall.Handle, keyPath string) string {
+	subKey, _ := syscall.UTF16PtrFromString(keyPath)
 	var hKey syscall.Handle
 	if err := syscall.RegOpenKeyEx(root, subKey, 0, syscall.KEY_READ, &hKey); err != nil {
 		return ""

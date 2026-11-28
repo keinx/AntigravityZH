@@ -384,7 +384,7 @@
     return '';
   }
 
-  function buildIconCssRules() {
+  function buildIconCssRules(targetPresetId) {
     const lines = [
       `html[data-aglaunch-theme-active="1"][data-aglaunch-theme-icons="1"] svg[data-agl-icon] {`,
       `  background-repeat: no-repeat !important;`,
@@ -403,8 +403,12 @@
       `}`
     ];
 
-    for (let i = 0; i < THEME_PRESETS.length; i++) {
-      const id = THEME_PRESETS[i].id;
+    const presetList = targetPresetId
+      ? THEME_PRESETS.filter((p) => p.id === targetPresetId)
+      : THEME_PRESETS;
+
+    for (let i = 0; i < presetList.length; i++) {
+      const id = presetList[i].id;
       const pack = THEME_ICONS[id];
       if (!pack) continue;
       for (let j = 0; j < ICON_KEYS.length; j++) {
@@ -452,6 +456,7 @@
   }
 
   const STYLE_ID = 'aglaunch-theme-style';
+  const ICON_STYLE_ID = 'aglaunch-theme-icons-style';
   const BACKDROP_ID = 'aglaunch-theme-backdrop';
   const SKIP_SUBTREE_SELECTOR = [
     '[data-aglaunch-ui]',
@@ -469,8 +474,28 @@
   const MODAL_SELECTOR = '[role="dialog"], [aria-modal="true"], dialog, [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
 
   let scanTimer = null;
+  let pendingForceRescan = false;
   let lastAppliedPolarity = '';
+  let lastAppearanceSig = '';
+  let ignoredIcons = new WeakSet();
+  let ignoredSurfaces = new WeakSet();
   const stateListeners = new Set();
+
+  function resetScanCaches() {
+    ignoredIcons = new WeakSet();
+    ignoredSurfaces = new WeakSet();
+  }
+
+  function detectNativeAppearanceSig() {
+    const html = document.documentElement;
+    const body = document.body;
+    const hAttr = (html && (html.getAttribute('data-theme') || html.getAttribute('data-color-scheme'))) || '';
+    const bAttr = (body && (body.getAttribute('data-theme') || body.getAttribute('data-color-scheme'))) || '';
+    const cls = ((html && html.className) || '') + ' ' + ((body && body.className) || '');
+    const hasDark = /\b(dark|theme-dark)\b/i.test(cls) ? '1' : '0';
+    const hasLight = /\b(light|theme-light)\b/i.test(cls) ? '1' : '0';
+    return hAttr + '|' + bAttr + '|' + hasDark + '|' + hasLight;
+  }
 
   function emitStateChange() {
     const preset = getPresetById(themeConfig.preset);
@@ -587,7 +612,7 @@
         font-family: var(--aglt-font-ui) !important;
       }
 
-      /* High-legibility text & input harmonization (excluding code editors & launcher UI) */
+      /* High-legibility text & input harmonization (excluding code editors & launcher overlay UI) */
       html[data-aglaunch-theme-active="1"][data-aglaunch-theme-polarity="light"] :where(body, main, aside, nav, header, footer, h1, h2, h3, button, a, input, textarea, [contenteditable="true"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-ui]):not([data-aglaunch-ui] *):not(.monaco-editor *):not(.xterm *):not(pre *):not(code) {
         color: var(--aglt-fg);
       }
@@ -866,13 +891,13 @@
         --aglt-heading-shadow: 2px 2px 0px #FFFFFF;
         --aglt-scroll-thumb: #1A1A1A;
       }
-
-      /* === 115 BESPOKE DATA-URI ICON OVERRIDES === */
-      ${buildIconCssRules()}
     `;
   }
 
-  function ensureStyle() {
+  const iconCssCache = new Map();
+  let renderedIconPreset = '';
+
+  function ensureBaseStyle() {
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = STYLE_ID;
@@ -881,8 +906,35 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
+  function ensureIconStyleForPreset(presetId) {
+    if (!presetId || !themeConfig.replaceIcons) return;
+    let style = document.getElementById(ICON_STYLE_ID);
+    if (!style) {
+      style = document.createElement('style');
+      style.id = ICON_STYLE_ID;
+      style.setAttribute('data-aglaunch-skip', '1');
+      (document.head || document.documentElement).appendChild(style);
+    }
+    if (renderedIconPreset !== presetId) {
+      let css = iconCssCache.get(presetId);
+      if (!css) {
+        css = buildIconCssRules(presetId);
+        iconCssCache.set(presetId, css);
+      }
+      style.textContent = css;
+      renderedIconPreset = presetId;
+    }
+  }
+
   function ensureBackdrop(presetId) {
     let el = document.getElementById(BACKDROP_ID);
+    if (!presetId) {
+      if (el && el.dataset.renderedPreset) {
+        el.dataset.renderedPreset = '';
+        el.innerHTML = '';
+      }
+      return el;
+    }
     if (!el) {
       el = document.createElement('div');
       el.id = BACKDROP_ID;
@@ -894,13 +946,13 @@
       }
     }
     if (el.dataset.renderedPreset !== presetId) {
-      el.dataset.renderedPreset = presetId || '';
-      el.innerHTML = (presetId && THEME_BACKDROPS[presetId]) ? THEME_BACKDROPS[presetId] : '';
+      el.dataset.renderedPreset = presetId;
+      el.innerHTML = THEME_BACKDROPS[presetId] || '';
     }
     return el;
   }
 
-  function clearThemeMarkers() {
+  function clearThemeMarkers(clearIcons) {
     const surfs = document.querySelectorAll('[data-aglaunch-theme-surface]');
     for (let i = 0; i < surfs.length; i++) surfs[i].removeAttribute('data-aglaunch-theme-surface');
     const ctas = document.querySelectorAll('[data-aglaunch-theme-cta]');
@@ -911,6 +963,10 @@
     for (let i = 0; i < comps.length; i++) comps[i].removeAttribute('data-aglaunch-theme-composer');
     const sends = document.querySelectorAll('[data-aglaunch-theme-send]');
     for (let i = 0; i < sends.length; i++) sends[i].removeAttribute('data-aglaunch-theme-send');
+    if (clearIcons) {
+      const icons = document.querySelectorAll('[data-agl-icon]');
+      for (let i = 0; i < icons.length; i++) icons[i].removeAttribute('data-agl-icon');
+    }
   }
 
   function parseAlphaAndNeutral(bgStr) {
@@ -925,14 +981,51 @@
     return { r, g, b, a, neutral: spread <= 38 };
   }
 
-  function scanThemeSurfacesAndIcons() {
+  function scanThemeSurfacesAndIcons(forceRefresh) {
     const preset = getPresetById(themeConfig.preset);
     if (!preset || !document.body) return;
+
+    if (forceRefresh) {
+      clearThemeMarkers(false);
+      resetScanCaches();
+    }
 
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
 
-    // 1. Tag structural surfaces (React-safe attribute markers)
+    // Two-phase Read-then-Write traversal: collect all DOM reads first and apply attribute writes at the end
+    // to completely eliminate interleaved layout thrashing.
+    const pendingAttrs = [];
+    const queuedSurfaces = new Map();
+    const queuedComposers = new Set();
+    const queuedCtas = new Set();
+
+    const queueAttr = (el, attr, val) => {
+      pendingAttrs.push({ el, attr, val });
+      if (attr === 'data-aglaunch-theme-surface') queuedSurfaces.set(el, val);
+      else if (attr === 'data-aglaunch-theme-composer') queuedComposers.add(el);
+      else if (attr === 'data-aglaunch-theme-cta') queuedCtas.add(el);
+    };
+
+    const hasAncestorThemeSurface = (el, matchFn) => {
+      let p = el.parentElement;
+      while (p && p !== document.documentElement) {
+        const s = queuedSurfaces.get(p) || (p.getAttribute && (p.getAttribute('data-aglaunch-theme-surface') || p.getAttribute('data-aglaunch-surface'))) || '';
+        if (s && matchFn(s)) return true;
+        p = p.parentElement;
+      }
+      return false;
+    };
+
+    const isInsideComposer = (el) => {
+      let p = el;
+      while (p && p !== document.body) {
+        if (queuedComposers.has(p) || (p.getAttribute && p.getAttribute('data-aglaunch-theme-composer') === '1')) return true;
+        p = p.parentElement;
+      }
+      return false;
+    };
+
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
       acceptNode(n) {
         try {
@@ -954,8 +1047,7 @@
         for (let d = 0; d < 5 && p && p !== document.body; d++) {
           const pr = p.getBoundingClientRect();
           if (pr.width >= 320 && pr.width <= vw * 0.78 && pr.height >= 64 && pr.height <= 280) {
-            p.setAttribute('data-aglaunch-theme-composer', '1');
-            // Tag rightmost action button (send / voice waveform circle) inside composer
+            queueAttr(p, 'data-aglaunch-theme-composer', '1');
             const cBtns = p.querySelectorAll('button, [role="button"]');
             let rightmost = null;
             let maxRight = -1;
@@ -967,9 +1059,9 @@
               }
             }
             if (rightmost) {
-              rightmost.setAttribute('data-aglaunch-theme-send', '1');
+              queueAttr(rightmost, 'data-aglaunch-theme-send', '1');
               const sSvg = rightmost.querySelector('svg');
-              if (sSvg && themeConfig.replaceIcons) sSvg.setAttribute('data-agl-icon', 'sendVoice');
+              if (sSvg && themeConfig.replaceIcons) queueAttr(sSvg, 'data-agl-icon', 'sendVoice');
             }
             break;
           }
@@ -984,10 +1076,10 @@
           if (/^(新建对话|新对话|New conversation|New chat)(\s|$)/i.test(txt)) {
             const nr = node.getBoundingClientRect();
             if (nr.top < 140 && nr.left < 280 && nr.width >= 100 && nr.height >= 26 && nr.height <= 52) {
-              node.setAttribute('data-aglaunch-theme-cta', '1');
+              queueAttr(node, 'data-aglaunch-theme-cta', '1');
             }
           } else if (/(帮我构建一个\s*Web|Build a web app|添加\s*Gemini|Add Gemini|迁移我的配置|Migrate)/i.test(txt)) {
-            node.setAttribute('data-aglaunch-theme-sugg', '1');
+            queueAttr(node, 'data-aglaunch-theme-sugg', '1');
           }
         }
       }
@@ -996,16 +1088,15 @@
       if (themeConfig.replaceIcons && (tag === 'svg' || tag === 'SVG' || tag === 'IMG')) {
         const existingKey = node.getAttribute('data-agl-icon');
         const isDynamicModeIcon = existingKey === 'speed' || existingKey === 'permReview' || existingKey === 'permDefault' || existingKey === 'permAuto';
-        if (!existingKey || isDynamicModeIcon) {
+        if ((!existingKey && !ignoredIcons.has(node)) || isDynamicModeIcon) {
           const rect = node.getBoundingClientRect();
           if (rect.width >= 10 && rect.width <= 34 && rect.height >= 10 && rect.height <= 34) {
             const interactive = node.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], li') || node.parentElement;
 
-            // Inside a multi-SVG interactive item with text (e.g. dropdown chip with chevron or menu item with badge/checkmark),
-            // only replace the leading (first) SVG icon so badge icons, chevrons, and checkmarks stay untouched.
             if (interactive && (tag === 'svg' || tag === 'SVG')) {
               const sibSvgs = interactive.querySelectorAll('svg');
               if (sibSvgs.length > 1 && sibSvgs[0] !== node && (interactive.textContent || '').trim().length > 0) {
+                ignoredIcons.add(node);
                 continue;
               }
             }
@@ -1023,9 +1114,9 @@
               : (node.className && typeof node.className.baseVal === 'string' ? node.className.baseVal : '');
             const inTopbar = rect.top <= 54;
             const inSidebar = rect.left <= 290 && rect.top > 42;
-            const inComposer = Boolean(node.closest('[data-aglaunch-theme-composer="1"]')) || rect.top >= vh * 0.58;
+            const inComposer = isInsideComposer(node) || rect.top >= vh * 0.58;
             const isCompactIconOnly = !cText && interactive && interactive.getBoundingClientRect().width <= 44;
-            const isTopCta = Boolean(interactive && interactive.hasAttribute('data-aglaunch-theme-cta')) || (inSidebar && rect.top < 110 && cText.length > 0);
+            const isTopCta = Boolean(interactive && (queuedCtas.has(interactive) || interactive.hasAttribute('data-aglaunch-theme-cta'))) || (inSidebar && rect.top < 110 && cText.length > 0);
 
             const isSvg = tag === 'svg' || tag === 'SVG';
             const imgSrc = !isSvg ? (node.getAttribute('src') || node.currentSrc || '') : '';
@@ -1044,7 +1135,6 @@
               isTopCta
             });
 
-            // Heuristic fallback for sidebar project folder icons (SVG only)
             if (!key && isSvg && inSidebar && rect.left < 56 && cText && cText.length <= 44 && rect.top > 120 && rect.top < vh - 64) {
               if (!/(新建对话|自动化|自定义|设置|New|Automation|Custom|Setting|项目|对话列表|Projects|Conversations)/i.test(cText)) {
                 key = 'folder';
@@ -1052,8 +1142,12 @@
             }
 
             if (key) {
-              node.setAttribute('data-agl-icon', key);
+              queueAttr(node, 'data-agl-icon', key);
+            } else {
+              ignoredIcons.add(node);
             }
+          } else {
+            ignoredIcons.add(node);
           }
         }
         continue;
@@ -1062,14 +1156,17 @@
       // Tag structural surfaces for backdrop transparency & themed sidebar/cards
       if (!STRUCTURAL_TAGS.has(tag)) continue;
       if (node.id === BACKDROP_ID || node.id === 'aglaunch-skin-layer' || node.id === 'aglaunch-skin-floating-panel') continue;
-      if (node.hasAttribute('data-aglaunch-theme-surface')) continue;
+      if (node.hasAttribute('data-aglaunch-theme-surface') || ignoredSurfaces.has(node)) continue;
       try {
-        if (node.matches(SKIP_SELF_SELECTOR)) continue;
+        if (node.matches(SKIP_SELF_SELECTOR)) {
+          ignoredSurfaces.add(node);
+          continue;
+        }
       } catch (_) {}
 
       const skinSurf = node.getAttribute('data-aglaunch-surface');
       if (skinSurf === 'sidebar' || skinSurf === 'canvas' || skinSurf === 'panel' || skinSurf === 'modal' || skinSurf === 'clear') {
-        node.setAttribute('data-aglaunch-theme-surface', skinSurf);
+        queueAttr(node, 'data-aglaunch-theme-surface', skinSurf);
         continue;
       }
 
@@ -1077,56 +1174,111 @@
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
       const parsed = parseAlphaAndNeutral(cs.backgroundColor);
       const rect = node.getBoundingClientRect();
-      if (rect.width < 110 || rect.height < 36) continue;
+      if (rect.width < 110 || rect.height < 36) {
+        ignoredSurfaces.add(node);
+        continue;
+      }
 
       const isSidebar = rect.left <= 24 && rect.width >= 140 && rect.width <= Math.min(380, vw * 0.36) && rect.height >= vh * 0.55;
       if (isSidebar && (tag === 'ASIDE' || tag === 'NAV' || (parsed && parsed.neutral))) {
-        const parentSidebar = node.parentElement && node.parentElement.closest('[data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]');
-        node.setAttribute('data-aglaunch-theme-surface', parentSidebar ? 'clear' : 'sidebar');
+        queueAttr(node, 'data-aglaunch-theme-surface', hasAncestorThemeSurface(node, (s) => s === 'sidebar') ? 'clear' : 'sidebar');
         continue;
       }
 
-      if (!parsed || !parsed.neutral) continue;
+      if (!parsed || !parsed.neutral) {
+        ignoredSurfaces.add(node);
+        continue;
+      }
 
       let isModal = false;
       try {
-        isModal = node.matches(MODAL_SELECTOR) || Boolean(node.closest(MODAL_SELECTOR));
+        isModal = Boolean(node.closest(MODAL_SELECTOR));
       } catch (_) {}
 
       if (isModal) {
-        const parentModal = node.parentElement && node.parentElement.closest('[data-aglaunch-theme-surface="modal"]');
-        node.setAttribute('data-aglaunch-theme-surface', parentModal ? 'clear' : 'modal');
+        queueAttr(node, 'data-aglaunch-theme-surface', hasAncestorThemeSurface(node, (s) => s === 'modal') ? 'clear' : 'modal');
         continue;
       }
 
-      const parentGlass = node.parentElement && node.parentElement.closest('[data-aglaunch-theme-surface="sidebar"], [data-aglaunch-theme-surface="panel"]');
-      if (parentGlass) {
-        node.setAttribute('data-aglaunch-theme-surface', 'clear');
+      if (hasAncestorThemeSurface(node, (s) => s === 'sidebar' || s === 'panel')) {
+        queueAttr(node, 'data-aglaunch-theme-surface', 'clear');
         continue;
       }
 
       const isLargeCanvas = rect.width >= vw * 0.32 && rect.height >= vh * 0.42;
       const isTopOrBottomBar = rect.width >= vw * 0.38 && rect.height <= 68;
       if (isLargeCanvas || isTopOrBottomBar) {
-        node.setAttribute('data-aglaunch-theme-surface', 'canvas');
+        queueAttr(node, 'data-aglaunch-theme-surface', 'canvas');
         continue;
       }
 
-      node.setAttribute('data-aglaunch-theme-surface', 'panel');
+      queueAttr(node, 'data-aglaunch-theme-surface', 'panel');
+    }
+
+    // Phase 2: Batch all attribute writes
+    for (let i = 0; i < pendingAttrs.length; i++) {
+      const item = pendingAttrs[i];
+      if (item.el.getAttribute(item.attr) !== item.val) {
+        item.el.setAttribute(item.attr, item.val);
+      }
     }
   }
 
-  function scheduleScan() {
+  function scheduleScan(forceRefresh) {
     if (!getPresetById(themeConfig.preset)) return;
+    if (forceRefresh) pendingForceRescan = true;
     if (scanTimer) clearTimeout(scanTimer);
     scanTimer = setTimeout(() => {
       scanTimer = null;
-      scanThemeSurfacesAndIcons();
-    }, 50);
+      const force = pendingForceRescan;
+      pendingForceRescan = false;
+      scanThemeSurfacesAndIcons(force);
+    }, 90);
+  }
+
+  function onWindowResize() {
+    resetScanCaches();
+    scheduleScan(false);
+  }
+
+  let domObs = null;
+  let appearanceObs = null;
+  let observersAttached = false;
+
+  function syncThemeObservers(active) {
+    if (active && !observersAttached) {
+      if (domObs && document.body) {
+        domObs.observe(document.body, { childList: true, subtree: true });
+      }
+      if (appearanceObs) {
+        lastAppearanceSig = detectNativeAppearanceSig();
+        appearanceObs.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['class', 'data-theme', 'data-color-scheme']
+        });
+        if (document.body) {
+          appearanceObs.observe(document.body, {
+            attributes: true,
+            attributeFilter: ['class', 'data-theme', 'data-color-scheme']
+          });
+        }
+      }
+      window.addEventListener('resize', onWindowResize);
+      observersAttached = true;
+    } else if (!active && observersAttached) {
+      if (domObs) domObs.disconnect();
+      if (appearanceObs) appearanceObs.disconnect();
+      window.removeEventListener('resize', onWindowResize);
+      if (scanTimer) {
+        clearTimeout(scanTimer);
+        scanTimer = null;
+      }
+      pendingForceRescan = false;
+      observersAttached = false;
+    }
   }
 
   function applyThemeVisuals() {
-    ensureStyle();
     const html = document.documentElement;
     const preset = getPresetById(themeConfig.preset);
     const nextPolarity = preset ? preset.polarity : '';
@@ -1134,22 +1286,26 @@
     lastAppliedPolarity = nextPolarity;
 
     if (preset) {
+      ensureBaseStyle();
+      ensureIconStyleForPreset(preset.id);
       html.setAttribute('data-aglaunch-theme', preset.id);
       html.setAttribute('data-aglaunch-theme-active', '1');
       html.setAttribute('data-aglaunch-theme-polarity', preset.polarity);
       html.setAttribute('data-aglaunch-theme-icons', themeConfig.replaceIcons ? '1' : '0');
       html.setAttribute('data-aglaunch-theme-backdrop', themeConfig.useBackdrop ? '1' : '0');
       ensureBackdrop(themeConfig.useBackdrop ? preset.id : '');
-      if (polarityChanged) clearThemeMarkers();
-      scanThemeSurfacesAndIcons();
+      scanThemeSurfacesAndIcons(polarityChanged);
+      syncThemeObservers(true);
     } else {
+      syncThemeObservers(false);
       html.removeAttribute('data-aglaunch-theme');
       html.removeAttribute('data-aglaunch-theme-active');
       html.removeAttribute('data-aglaunch-theme-polarity');
       html.removeAttribute('data-aglaunch-theme-icons');
       html.removeAttribute('data-aglaunch-theme-backdrop');
       ensureBackdrop('');
-      clearThemeMarkers();
+      clearThemeMarkers(true);
+      resetScanCaches();
     }
 
     emitStateChange();
@@ -1191,39 +1347,37 @@
 
   function boot() {
     if (!document.body) return;
-    applyThemeVisuals();
 
-    const obs = new MutationObserver((mutations) => {
+    domObs = new MutationObserver((mutations) => {
       if (!getPresetById(themeConfig.preset)) return;
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         if (m.type !== 'childList' || m.addedNodes.length === 0) continue;
         const target = m.target;
-        if (target && target.nodeType === 1 && target.closest && target.closest('[data-aglaunch-ui]')) continue;
-        scheduleScan();
-        return;
+        if (target && target.nodeType === 1 && target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message')) continue;
+        for (let j = 0; j < m.addedNodes.length; j++) {
+          const added = m.addedNodes[j];
+          if (added && added.nodeType === 1 && !added.hasAttribute('data-aglaunch-ui')) {
+            scheduleScan(false);
+            return;
+          }
+        }
       }
     });
-    obs.observe(document.body, { childList: true, subtree: true });
 
-    // Re-scan surfaces when Antigravity natively switches Light/Dark Appearance.
-    const appearanceObs = new MutationObserver(() => {
+    // Re-scan surfaces only when Antigravity's native Light/Dark appearance actually changes
+    // (ignoring unrelated transient classes like modal scroll-locks to prevent visual flash).
+    appearanceObs = new MutationObserver(() => {
       if (!getPresetById(themeConfig.preset)) return;
-      clearThemeMarkers();
-      scheduleScan();
+      const nextSig = detectNativeAppearanceSig();
+      if (nextSig !== lastAppearanceSig) {
+        lastAppearanceSig = nextSig;
+        scheduleScan(true);
+      }
     });
-    appearanceObs.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['class', 'data-theme', 'data-color-scheme']
-    });
-    if (document.body) {
-      appearanceObs.observe(document.body, {
-        attributes: true,
-        attributeFilter: ['class', 'data-theme', 'data-color-scheme']
-      });
-    }
 
-    window.addEventListener('resize', scheduleScan);
+    applyThemeVisuals();
+
     setTimeout(() => {
       if (getPresetById(themeConfig.preset)) scanThemeSurfacesAndIcons();
     }, 750);

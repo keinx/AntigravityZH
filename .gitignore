@@ -1,25 +1,47 @@
-# Compiled binaries & build outputs (note: keep cmd/antigravity-zh/*.syso tracked)
-AntigravityZH.exe
+# Compiled binaries, packages & build outputs
+# (keep cmd/antigravity-zh/*.syso and assets/runtime_bundle.flate tracked for direct `go build`)
 AntigravityZH
-AntigravityZH-windows-*
-AntigravityZH-darwin-*
+AntigravityZH.exe
+AntigravityZH-*
+/antigravity-zh
+antigravity-zh.exe
+antigravity-zh-*
 *.exe
+*.exe~
 *.dll
 *.so
 *.dylib
+*.a
+*.o
+*.obj
+*.lib
+*.pdb
+*.exp
+*.ilk
+*.map
 *.app/
 *.app.zip
 *.dmg
 *.pkg
+*.zip
+*.tar.gz
+*.tgz
 *.icns
 *.iconset/
-SHA256SUMS.txt
+app_icon.png
+SHA256SUMS*
+checksums.txt
 *.test
 *.out
-/bin/
-/build/
-/dist/
-/out/
+*.prof
+*.pprof
+*.coverprofile
+dist/
+bin/
+build/
+out/
+release/
+artifacts/
 
 # Go workspace & coverage
 go.work

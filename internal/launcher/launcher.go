@@ -2,7 +2,6 @@ package launcher
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +11,7 @@ import (
 
 	"antigravity-zh/assets"
 	"antigravity-zh/internal/inspector"
+	"antigravity-zh/internal/minijson"
 )
 
 type PatternRule struct {
@@ -36,7 +36,6 @@ type RuntimePaths struct {
 	SkinRendererPath     string
 	ThemeRendererPath    string
 	SettingsRendererPath string
-	TweaksRendererPath   string
 	DictPath             string
 	UserDataDir          string
 }
@@ -48,40 +47,72 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 		return RuntimePaths{}, fmt.Errorf("create runtime dir: %w", err)
 	}
 
-	mergedDict, err := buildMergedDict(assets.DefaultDictJSON, externalDictPath)
+	bundled, err := assets.ExtractRuntimeAssets()
+	if err != nil {
+		return RuntimePaths{}, fmt.Errorf("extract runtime assets: %w", err)
+	}
+
+	mergedDict, err := buildMergedDict(bundled[assets.FileDefaultDictJSON], externalDictPath)
 	if err != nil {
 		return RuntimePaths{}, fmt.Errorf("build dictionary: %w", err)
 	}
 
 	paths := RuntimePaths{
-		HookPath:             filepath.Join(runtimeDir, "aglaunch_hook.js"),
-		I18nRendererPath:     filepath.Join(runtimeDir, "renderer_i18n.js"),
-		SkinRendererPath:     filepath.Join(runtimeDir, "renderer_skin.js"),
-		ThemeRendererPath:    filepath.Join(runtimeDir, "renderer_theme.js"),
-		SettingsRendererPath: filepath.Join(runtimeDir, "renderer_settings.js"),
-		TweaksRendererPath:   filepath.Join(runtimeDir, "renderer_tweaks.js"),
-		DictPath:             filepath.Join(runtimeDir, "dict_zh_cn.json"),
+		HookPath:             filepath.Join(runtimeDir, assets.FileHookJS),
+		I18nRendererPath:     filepath.Join(runtimeDir, assets.FileI18nRendererJS),
+		SkinRendererPath:     filepath.Join(runtimeDir, assets.FileSkinRendererJS),
+		ThemeRendererPath:    filepath.Join(runtimeDir, assets.FileThemeRendererJS),
+		SettingsRendererPath: filepath.Join(runtimeDir, assets.FileSettingsRendererJS),
+		DictPath:             filepath.Join(runtimeDir, assets.FileDefaultDictJSON),
 	}
 
 	files := []struct {
 		path string
 		data []byte
 	}{
-		{paths.HookPath, assets.HookJS},
-		{paths.I18nRendererPath, assets.I18nRendererJS},
-		{paths.SkinRendererPath, assets.SkinRendererJS},
-		{paths.ThemeRendererPath, assets.ThemeRendererJS},
-		{paths.SettingsRendererPath, assets.SettingsRendererJS},
-		{paths.TweaksRendererPath, assets.TweaksRendererJS},
+		{paths.HookPath, bundled[assets.FileHookJS]},
+		{paths.I18nRendererPath, bundled[assets.FileI18nRendererJS]},
+		{paths.SkinRendererPath, bundled[assets.FileSkinRendererJS]},
+		{paths.ThemeRendererPath, bundled[assets.FileThemeRendererJS]},
+		{paths.SettingsRendererPath, bundled[assets.FileSettingsRendererJS]},
 		{paths.DictPath, mergedDict},
 	}
 
 	for _, f := range files {
+		if len(f.data) == 0 {
+			return RuntimePaths{}, fmt.Errorf("missing embedded runtime asset for %s", filepath.Base(f.path))
+		}
 		if err := writeIfChanged(f.path, f.data); err != nil {
 			return RuntimePaths{}, err
 		}
 	}
 	return paths, nil
+}
+
+func mergeStringMap(baseObj, extObj *minijson.Object, key string) {
+	extMap, ok := extObj.GetObject(key)
+	if !ok || len(extMap.Fields) == 0 {
+		return
+	}
+	baseMap, ok := baseObj.GetObject(key)
+	if !ok {
+		baseMap = &minijson.Object{}
+		baseObj.Set(key, baseMap)
+	}
+	idx := make(map[string]int, len(baseMap.Fields))
+	for i := range baseMap.Fields {
+		idx[baseMap.Fields[i].Key] = i
+	}
+	for _, f := range extMap.Fields {
+		if s, ok := f.Value.(string); ok {
+			if pos, exists := idx[f.Key]; exists {
+				baseMap.Fields[pos].Value = s
+			} else {
+				idx[f.Key] = len(baseMap.Fields)
+				baseMap.Fields = append(baseMap.Fields, minijson.Field{Key: f.Key, Value: s})
+			}
+		}
+	}
 }
 
 func buildMergedDict(baseBytes []byte, externalDictPath string) ([]byte, error) {
@@ -95,77 +126,77 @@ func buildMergedDict(baseBytes []byte, externalDictPath string) ([]byte, error) 
 		}
 		return nil, err
 	}
+	// Strip UTF-8 BOM so external dictionaries edited in Windows Notepad parse cleanly.
+	extBytes = bytes.TrimPrefix(extBytes, []byte{0xEF, 0xBB, 0xBF})
 
-	var base, ext Dictionary
-	if err := json.Unmarshal(baseBytes, &base); err != nil {
+	baseObj, err := minijson.ParseObject(baseBytes)
+	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(extBytes, &ext); err != nil {
+	extObj, err := minijson.ParseObject(extBytes)
+	if err != nil {
 		return nil, fmt.Errorf("invalid external dict %s: %w", externalDictPath, err)
 	}
 
-	if base.Menus == nil {
-		base.Menus = map[string]string{}
-	}
-	for k, v := range ext.Menus {
-		base.Menus[k] = v
-	}
-	if base.Exact == nil {
-		base.Exact = map[string]string{}
-	}
-	for k, v := range ext.Exact {
-		base.Exact[k] = v
-	}
-	if base.Attributes == nil {
-		base.Attributes = map[string]string{}
-	}
-	for k, v := range ext.Attributes {
-		base.Attributes[k] = v
-	}
-	if len(ext.Patterns) > 0 {
-		merged := make([]PatternRule, 0, len(ext.Patterns)+len(base.Patterns))
-		seen := make(map[string]struct{}, len(ext.Patterns)+len(base.Patterns))
-		for _, p := range ext.Patterns {
-			key := p.Flags + "\x00" + p.Regex
-			if _, dup := seen[key]; !dup {
-				seen[key] = struct{}{}
-				merged = append(merged, p)
+	mergeStringMap(baseObj, extObj, "menus")
+	mergeStringMap(baseObj, extObj, "exact")
+	mergeStringMap(baseObj, extObj, "attributes")
+
+	if extPatterns, ok := extObj.GetArray("patterns"); ok && len(extPatterns) > 0 {
+		basePatterns, _ := baseObj.GetArray("patterns")
+		merged := make([]any, 0, len(extPatterns)+len(basePatterns))
+		seen := make(map[string]struct{}, len(extPatterns)+len(basePatterns))
+		addPatterns := func(list []any) {
+			for _, item := range list {
+				pObj, ok := item.(*minijson.Object)
+				if !ok {
+					continue
+				}
+				rx, _ := pObj.GetString("regex")
+				fl, _ := pObj.GetString("flags")
+				key := fl + "\x00" + rx
+				if _, dup := seen[key]; !dup {
+					seen[key] = struct{}{}
+					merged = append(merged, pObj)
+				}
 			}
 		}
-		for _, p := range base.Patterns {
-			key := p.Flags + "\x00" + p.Regex
-			if _, dup := seen[key]; !dup {
-				seen[key] = struct{}{}
-				merged = append(merged, p)
-			}
-		}
-		base.Patterns = merged
+		addPatterns(extPatterns)
+		addPatterns(basePatterns)
+		baseObj.Set("patterns", merged)
 	}
-	if len(ext.SkipSelectors) > 0 {
-		merged := make([]string, 0, len(base.SkipSelectors)+len(ext.SkipSelectors))
-		seen := make(map[string]struct{}, len(base.SkipSelectors)+len(ext.SkipSelectors))
-		for _, s := range base.SkipSelectors {
-			if _, dup := seen[s]; !dup {
-				seen[s] = struct{}{}
-				merged = append(merged, s)
+
+	if extSkip, ok := extObj.GetArray("skipSelectors"); ok && len(extSkip) > 0 {
+		baseSkip, _ := baseObj.GetArray("skipSelectors")
+		merged := make([]any, 0, len(baseSkip)+len(extSkip))
+		seen := make(map[string]struct{}, len(baseSkip)+len(extSkip))
+		addSelectors := func(list []any) {
+			for _, item := range list {
+				s, ok := item.(string)
+				if !ok {
+					continue
+				}
+				if _, dup := seen[s]; !dup {
+					seen[s] = struct{}{}
+					merged = append(merged, s)
+				}
 			}
 		}
-		for _, s := range ext.SkipSelectors {
-			if _, dup := seen[s]; !dup {
-				seen[s] = struct{}{}
-				merged = append(merged, s)
-			}
-		}
-		base.SkipSelectors = merged
+		addSelectors(baseSkip)
+		addSelectors(extSkip)
+		baseObj.Set("skipSelectors", merged)
 	}
-	return json.Marshal(base)
+
+	return minijson.Marshal(baseObj)
 }
 
 func writeIfChanged(path string, content []byte) error {
-	if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, content) {
-		return nil
+	if info, err := os.Stat(path); err == nil && info.Size() == int64(len(content)) {
+		if existing, err := os.ReadFile(path); err == nil && bytes.Equal(existing, content) {
+			return nil
+		}
 	}
-	tmp := path + ".tmp"
+	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
 	if err := os.WriteFile(tmp, content, 0o644); err != nil {
 		_ = os.Remove(tmp)
 		return err
@@ -207,7 +238,6 @@ func Launch(exePath string, args []string, rt RuntimePaths, debug bool) error {
 		"AGLAUNCH_SKIN_RENDERER="+rt.SkinRendererPath,
 		"AGLAUNCH_THEME_RENDERER="+rt.ThemeRendererPath,
 		"AGLAUNCH_SETTINGS_RENDERER="+rt.SettingsRendererPath,
-		"AGLAUNCH_TWEAKS_RENDERER="+rt.TweaksRendererPath,
 		"AGLAUNCH_DICT="+rt.DictPath,
 	)
 	if rt.UserDataDir != "" {
@@ -225,7 +255,11 @@ func Launch(exePath string, args []string, rt RuntimePaths, debug bool) error {
 		return fmt.Errorf("start Antigravity: %w", err)
 	}
 
-	if err := inspector.InjectAndResume(port, filepath.ToSlash(rt.HookPath), 10*time.Second); err != nil {
+	if resumed, err := inspector.InjectAndResume(port, filepath.ToSlash(rt.HookPath), 10*time.Second); err != nil {
+		if !resumed && cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
 		return fmt.Errorf("inject launcher hook: %w", err)
 	}
 	return nil

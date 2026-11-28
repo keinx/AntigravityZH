@@ -12,6 +12,38 @@ import (
 	"time"
 )
 
+func TestSHA1AndWSAccept(t *testing.T) {
+	// RFC 6455 Section 1.3 official test vector.
+	const key = "dGhlIHNhbXBsZSBub25jZQ=="
+	const want = "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+	if got := computeWSAccept(key); got != want {
+		t.Fatalf("computeWSAccept(%q) = %q, want %q", key, got, want)
+	}
+	// Multi-block input (>64 bytes) to exercise SHA-1 padding & block chaining.
+	long := strings.Repeat("abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmno", 2)
+	sum := sha1Sum([]byte(long))
+	if sum == ([20]byte{}) {
+		t.Fatal("sha1Sum returned zero digest")
+	}
+}
+
+func TestParseWSURL(t *testing.T) {
+	host, uri, err := parseWSURL("ws://127.0.0.1:9229/1234-abcd?foo=1")
+	if err != nil || host != "127.0.0.1:9229" || uri != "/1234-abcd?foo=1" {
+		t.Fatalf("parseWSURL unexpected: host=%q uri=%q err=%v", host, uri, err)
+	}
+	host2, uri2, err2 := parseWSURL("ws://127.0.0.1:9229")
+	if err2 != nil || host2 != "127.0.0.1:9229" || uri2 != "/" {
+		t.Fatalf("parseWSURL no-path unexpected: host=%q uri=%q err=%v", host2, uri2, err2)
+	}
+	if _, _, err := parseWSURL("http://127.0.0.1:9229/"); err == nil {
+		t.Fatal("expected error for non-ws scheme")
+	}
+	if _, _, err := parseWSURL("ws:///path"); err == nil {
+		t.Fatal("expected error for empty host")
+	}
+}
+
 func TestWSReadTextFragmented(t *testing.T) {
 	var buf bytes.Buffer
 	// Frame 1: FIN=0, opcode=0x1 (text), payload="Hello "
@@ -64,8 +96,8 @@ func TestInjectAndResumeWithNode(t *testing.T) {
 	}
 	defer func() { _ = cmd.Process.Kill() }()
 
-	if err := InjectAndResume(port, filepath.ToSlash(hookFile), 15*time.Second); err != nil {
-		t.Fatalf("InjectAndResume failed: %v (node stderr: %s)", err, stderr.String())
+	if resumed, err := InjectAndResume(port, filepath.ToSlash(hookFile), 15*time.Second); err != nil {
+		t.Fatalf("InjectAndResume failed (resumed=%v): %v (node stderr: %s)", resumed, err, stderr.String())
 	}
 
 	if err := cmd.Wait(); err != nil {

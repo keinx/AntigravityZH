@@ -64,7 +64,37 @@
     };
   }
 
-  let colorParseCtx = null;
+  function linearToSrgbByte(x) {
+    const c = Math.max(0, Math.min(1, x));
+    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+    return Math.round(srgb * 255);
+  }
+
+  function oklabToRgb(L, a, b, alpha) {
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const lr = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    return {
+      r: linearToSrgbByte(lr),
+      g: linearToSrgbByte(lg),
+      b: linearToSrgbByte(lb),
+      a: Math.max(0, Math.min(1, alpha))
+    };
+  }
+
+  function parseAlphaPart(tok) {
+    if (tok === undefined || tok === null || tok === '') return 1;
+    const s = String(tok).trim();
+    const n = s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+  }
+
   const colorParseCache = new Map();
 
   function parseRgbColor(str) {
@@ -72,56 +102,82 @@
     const trimmed = str.trim();
     if (!trimmed || trimmed === 'transparent' || trimmed === 'none') return null;
 
+    if (colorParseCache.has(trimmed)) return colorParseCache.get(trimmed);
+
+    let res = null;
     const m = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
     if (m) {
-      const r = Math.max(0, Math.min(255, Math.round(Number(m[1]))));
-      const g = Math.max(0, Math.min(255, Math.round(Number(m[2]))));
-      const b = Math.max(0, Math.min(255, Math.round(Number(m[3]))));
-      let a = 1;
-      if (m[4] !== undefined) {
-        a = m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
-        if (!Number.isFinite(a)) a = 1;
-      }
-      return { r, g, b, a: Math.max(0, Math.min(1, a)) };
-    }
-
-    const srgb = /^color\(\s*srgb\s+([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
-    if (srgb) {
-      const ch = (v) => {
-        const num = v.endsWith('%') ? Number(v.slice(0, -1)) / 100 : Number(v);
-        return Math.max(0, Math.min(255, Math.round(num * 255)));
+      res = {
+        r: Math.max(0, Math.min(255, Math.round(Number(m[1])))),
+        g: Math.max(0, Math.min(255, Math.round(Number(m[2])))),
+        b: Math.max(0, Math.min(255, Math.round(Number(m[3])))),
+        a: parseAlphaPart(m[4])
       };
-      let a = 1;
-      if (srgb[4] !== undefined) {
-        a = srgb[4].endsWith('%') ? Number(srgb[4].slice(0, -1)) / 100 : Number(srgb[4]);
-        if (!Number.isFinite(a)) a = 1;
+    } else if (trimmed[0] === '#') {
+      const hexM = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
+      if (hexM) {
+        const h = hexM[1];
+        if (h.length === 3 || h.length === 4) {
+          res = {
+            r: parseInt(h[0] + h[0], 16),
+            g: parseInt(h[1] + h[1], 16),
+            b: parseInt(h[2] + h[2], 16),
+            a: h.length === 4 ? Math.round((parseInt(h[3] + h[3], 16) / 255) * 1000) / 1000 : 1
+          };
+        } else {
+          res = {
+            r: parseInt(h.slice(0, 2), 16),
+            g: parseInt(h.slice(2, 4), 16),
+            b: parseInt(h.slice(4, 6), 16),
+            a: h.length === 8 ? Math.round((parseInt(h.slice(6, 8), 16) / 255) * 1000) / 1000 : 1
+          };
+        }
       }
-      return { r: ch(srgb[1]), g: ch(srgb[2]), b: ch(srgb[3]), a: Math.max(0, Math.min(1, a)) };
+    } else {
+      const srgb = /^color\(\s*srgb\s+([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
+      if (srgb) {
+        const ch = (v) => {
+          const num = v.endsWith('%') ? Number(v.slice(0, -1)) / 100 : Number(v);
+          return Math.max(0, Math.min(255, Math.round(num * 255)));
+        };
+        res = { r: ch(srgb[1]), g: ch(srgb[2]), b: ch(srgb[3]), a: parseAlphaPart(srgb[4]) };
+      } else {
+        const oklabM = /^oklab\(\s*([^)]+)\s*\)$/i.exec(trimmed);
+        if (oklabM) {
+          const parts = oklabM[1].split(/[\s/]+/).filter(Boolean);
+          if (parts.length >= 3) {
+            const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
+            const a = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
+            const b = parts[2] === 'none' ? 0 : (parts[2].endsWith('%') ? parseFloat(parts[2]) * 0.004 : parseFloat(parts[2]));
+            if (Number.isFinite(L) && Number.isFinite(a) && Number.isFinite(b)) {
+              res = oklabToRgb(L, a, b, parseAlphaPart(parts[3]));
+            }
+          }
+        } else {
+          const oklchM = /^oklch\(\s*([^)]+)\s*\)$/i.exec(trimmed);
+          if (oklchM) {
+            const parts = oklchM[1].split(/[\s/]+/).filter(Boolean);
+            if (parts.length >= 3) {
+              const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
+              const C = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
+              let hRad = 0;
+              if (parts[2] !== 'none') {
+                if (parts[2].endsWith('rad')) hRad = parseFloat(parts[2]);
+                else if (parts[2].endsWith('turn')) hRad = parseFloat(parts[2]) * Math.PI * 2;
+                else hRad = parseFloat(parts[2]) * (Math.PI / 180);
+              }
+              if (Number.isFinite(L) && Number.isFinite(C) && Number.isFinite(hRad)) {
+                res = oklabToRgb(L, C * Math.cos(hRad), C * Math.sin(hRad), parseAlphaPart(parts[3]));
+              }
+            }
+          }
+        }
+      }
     }
 
-    if (typeof document !== 'undefined') {
-      if (colorParseCache.has(trimmed)) return colorParseCache.get(trimmed);
-      try {
-        if (!colorParseCtx) {
-          const cv = document.createElement('canvas');
-          cv.width = 1;
-          cv.height = 1;
-          colorParseCtx = cv.getContext('2d', { willReadFrequently: true });
-        }
-        if (colorParseCtx) {
-          colorParseCtx.clearRect(0, 0, 1, 1);
-          colorParseCtx.fillStyle = 'rgba(0, 0, 0, 0)';
-          colorParseCtx.fillStyle = trimmed;
-          colorParseCtx.fillRect(0, 0, 1, 1);
-          const d = colorParseCtx.getImageData(0, 0, 1, 1).data;
-          const res = d[3] === 0 ? null : { r: d[0], g: d[1], b: d[2], a: Math.round((d[3] / 255) * 1000) / 1000 };
-          if (colorParseCache.size < 256) colorParseCache.set(trimmed, res);
-          return res;
-        }
-      } catch (_) {}
-    }
-
-    return null;
+    if (res && res.a <= 0) res = null;
+    if (colorParseCache.size < 256) colorParseCache.set(trimmed, res);
+    return res;
   }
 
   function isDarkRgb(rgb) {
@@ -174,12 +230,46 @@
     };
   }
 
+  function parseBase64DataUrl(dataUrl) {
+    if (typeof dataUrl !== 'string') return null;
+    const m = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl);
+    if (!m) return null;
+    return { mime: m[1].toLowerCase(), base64: m[2] };
+  }
+
+  function dataUrlToBlobUrl(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl) return { url: '', isBlob: false };
+    if (typeof Blob !== 'function' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof atob !== 'function') {
+      return { url: dataUrl, isBlob: false };
+    }
+    const parsed = parseBase64DataUrl(dataUrl);
+    if (!parsed) return { url: dataUrl, isBlob: false };
+    try {
+      const b64 = parsed.base64.replace(/\s+/g, '');
+      // Decode in 64 KB base64 chunks (multiple of 4) to avoid peak temporary string bloat.
+      const CHUNK = 65536;
+      const parts = [];
+      for (let off = 0; off < b64.length; off += CHUNK) {
+        const bin = atob(b64.slice(off, off + CHUNK));
+        const len = bin.length;
+        const arr = new Uint8Array(len);
+        for (let i = 0; i < len; i++) arr[i] = bin.charCodeAt(i);
+        parts.push(arr);
+      }
+      const blob = new Blob(parts, { type: parsed.mime });
+      return { url: URL.createObjectURL(blob), isBlob: true };
+    } catch (_) {
+      return { url: dataUrl, isBlob: false };
+    }
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       DEFAULT_SKIN_CONFIG,
       SUPPORTED_SKIN_EXTENSIONS,
       normalizeSkinConfig,
       parseRgbColor,
+      parseBase64DataUrl,
       isDarkRgb,
       isNeutralSurfaceColor,
       isColorClose,
@@ -199,10 +289,31 @@
 
   const init = typeof __AGL_SKIN_INIT__ !== 'undefined' && __AGL_SKIN_INIT__ ? __AGL_SKIN_INIT__ : {};
   let skinConfig = normalizeSkinConfig(init.config);
-  let skinImageDataUrl = typeof init.imageDataUrl === 'string' ? init.imageDataUrl : '';
+  let skinImageDataUrl = '';
+  let skinImageIsBlob = false;
   let skinMeta = init.meta && typeof init.meta === 'object'
     ? Object.assign({ imageName: '', imageError: '' }, init.meta)
     : { imageName: '', imageError: '' };
+
+  function setSkinImageUrlFromData(rawUrl) {
+    const prevUrl = skinImageDataUrl;
+    const prevWasBlob = skinImageIsBlob;
+    if (typeof rawUrl === 'string' && rawUrl) {
+      const converted = dataUrlToBlobUrl(rawUrl);
+      skinImageDataUrl = converted.url;
+      skinImageIsBlob = converted.isBlob;
+    } else {
+      skinImageDataUrl = '';
+      skinImageIsBlob = false;
+    }
+    if (prevWasBlob && prevUrl && prevUrl !== skinImageDataUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+      try { URL.revokeObjectURL(prevUrl); } catch (_) {}
+    }
+  }
+
+  if (typeof init.imageDataUrl === 'string' && init.imageDataUrl) {
+    setSkinImageUrlFromData(init.imageDataUrl);
+  }
 
   if (typeof __AGL_SKIN_INIT__ !== 'undefined') {
     try { __AGL_SKIN_INIT__ = null; } catch (_) {}
@@ -244,6 +355,7 @@
   const MODAL_SELECTOR = '[role="dialog"], [aria-modal="true"], dialog, [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
 
   let currentIsDark = true;
+  let themeDarkInitialized = false;
   let currentScopeEl = null;
   let scopeResizeObserver = null;
   let resizeRafPending = false;
@@ -338,7 +450,6 @@
         opacity: var(--aglaunch-skin-opacity, 1);
         filter: blur(var(--aglaunch-skin-blur, 0px));
         transform: translateZ(0);
-        will-change: opacity, filter;
       }
       html[data-aglaunch-skin-mode="overlay"] #${LAYER_ID} .aglaunch-skin-img {
         opacity: var(--aglaunch-skin-overlay-opacity, 0.18);
@@ -700,7 +811,8 @@
     return rect.top <= 48 && rect.height >= vh * 0.78;
   }
 
-  // Optimized TreeWalker surface scan: prunes skipped subtrees (.monaco-editor, .xterm, svg, launcher UI) in O(1).
+  // Optimized two-phase (Read-then-Write) TreeWalker surface scan:
+  // prunes skipped subtrees in O(1) and batches all DOM attribute/style mutations after layout reads (zero layout thrashing).
   function scanSurfaces(forceRefresh) {
     if (!isSkinActive() || skinConfig.mode !== 'blend') return;
     const root = currentScopeEl || document.body;
@@ -715,15 +827,40 @@
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
 
+    const pendingWrites = [];
+    const assignedSurface = new Map();
+
+    const getEffectiveSurface = (el) => {
+      if (!el || el.nodeType !== 1) return '';
+      const queued = assignedSurface.get(el);
+      if (queued !== undefined) return queued;
+      return el.getAttribute ? (el.getAttribute('data-aglaunch-surface') || '') : '';
+    };
+
+    const hasAncestorSurface = (el, matchFn) => {
+      let p = el.parentElement;
+      while (p && p !== document.documentElement) {
+        const s = getEffectiveSurface(p);
+        if (s && matchFn(s)) return true;
+        p = p.parentElement;
+      }
+      return false;
+    };
+
+    const queueSurface = (el, kind, rgb) => {
+      assignedSurface.set(el, kind);
+      pendingWrites.push({ el, kind, rgb });
+    };
+
     if (skinConfig.scope === 'main' && root !== document.body) {
       let anc = root.parentElement;
       while (anc && anc !== document.body && anc !== html) {
-        anc.setAttribute('data-aglaunch-surface', 'clear');
+        queueSurface(anc, 'clear', null);
         anc = anc.parentElement;
       }
     }
 
-    const classifyEl = (el) => {
+    const inspectEl = (el) => {
       if (!el || el.nodeType !== 1) return;
       if (!STRUCTURAL_TAGS.has(el.tagName)) return;
       if (el.id === LAYER_ID || el.id === PANEL_ID) return;
@@ -742,44 +879,40 @@
 
       let isModal = false;
       try {
-        isModal = el.matches(MODAL_SELECTOR) || Boolean(el.closest(MODAL_SELECTOR));
+        isModal = Boolean(el.closest(MODAL_SELECTOR));
       } catch (_) {}
 
       if (isModal) {
-        const parentModal = el.parentElement && el.parentElement.closest('[data-aglaunch-surface="modal"]');
-        if (parentModal) {
-          el.setAttribute('data-aglaunch-surface', 'clear');
+        if (hasAncestorSurface(el, (s) => s === 'modal')) {
+          queueSurface(el, 'clear', null);
         } else {
-          el.style.setProperty('--aglaunch-orig-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
-          el.setAttribute('data-aglaunch-surface', 'modal');
+          queueSurface(el, 'modal', rgb);
         }
         return;
       }
 
-      const parentGlass = el.parentElement && el.parentElement.closest('[data-aglaunch-surface="sidebar"], [data-aglaunch-surface="panel"]');
-      if (parentGlass) {
-        el.setAttribute('data-aglaunch-surface', 'clear');
+      if (hasAncestorSurface(el, (s) => s === 'sidebar' || s === 'panel')) {
+        queueSurface(el, 'clear', null);
         return;
       }
 
       if (skinConfig.scope === 'full' && isSidebarContainer(el, rect, vw, vh)) {
-        el.style.setProperty('--aglaunch-orig-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
-        el.setAttribute('data-aglaunch-surface', 'sidebar');
+        queueSurface(el, 'sidebar', rgb);
         return;
       }
 
       const isLargeCanvas = rect.width >= vw * 0.32 && rect.height >= vh * 0.42;
       const isTopOrBottomBar = rect.width >= vw * 0.38 && rect.height <= 68;
       if (isLargeCanvas || isTopOrBottomBar) {
-        el.setAttribute('data-aglaunch-surface', 'canvas');
+        queueSurface(el, 'canvas', null);
         return;
       }
 
-      el.style.setProperty('--aglaunch-orig-rgb', `${rgb.r}, ${rgb.g}, ${rgb.b}`);
-      el.setAttribute('data-aglaunch-surface', 'panel');
+      queueSurface(el, 'panel', rgb);
     };
 
-    classifyEl(root);
+    // Phase 1: Read-only DOM traversal & style/geometry inspection
+    inspectEl(root);
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
       acceptNode(n) {
         try {
@@ -795,7 +928,16 @@
     let curr;
     while (visited < 1500 && (curr = walker.nextNode())) {
       visited++;
-      classifyEl(curr);
+      inspectEl(curr);
+    }
+
+    // Phase 2: Batch all attribute & CSS variable writes (zero layout thrashing)
+    for (let i = 0; i < pendingWrites.length; i++) {
+      const w = pendingWrites[i];
+      if (w.rgb) {
+        w.el.style.setProperty('--aglaunch-orig-rgb', `${w.rgb.r}, ${w.rgb.g}, ${w.rgb.b}`);
+      }
+      w.el.setAttribute('data-aglaunch-surface', w.kind);
     }
 
     if (forceRefresh) {
@@ -816,46 +958,100 @@
     return Boolean(skinConfig.enabled && skinImageDataUrl);
   }
 
-  function applySkinVisuals(options) {
-    const opts = options || {};
-    ensureStyles();
-    const layer = ensureLayer();
-    const html = document.documentElement;
+  let domObs = null;
+  let domObsAttached = false;
+  let lastAppliedActive = false;
+  let lastAppliedMode = '';
+  let lastAppliedScope = '';
+  let lastAppliedBgUrl = '';
 
-    currentIsDark = detectThemeDark();
-    const vars = resolveCssVars(skinConfig, currentIsDark);
-    for (const [k, v] of Object.entries(vars)) {
-      html.style.setProperty(k, v);
-    }
-
-    const imgEl = layer.querySelector('.aglaunch-skin-img');
-    if (imgEl) {
-      if (skinImageDataUrl) {
-        imgEl.style.backgroundImage = `url("${skinImageDataUrl.replace(/"/g, '\\"')}")`;
-      } else {
-        imgEl.style.backgroundImage = 'none';
+  function syncDomObserver() {
+    if (!domObs || !document.body) return;
+    const shouldObserve = isSkinActive();
+    if (shouldObserve && !domObsAttached) {
+      domObs.observe(document.body, { childList: true, subtree: true });
+      domObsAttached = true;
+    } else if (!shouldObserve && domObsAttached) {
+      domObs.disconnect();
+      domObsAttached = false;
+      if (surfaceScanTimer) {
+        clearTimeout(surfaceScanTimer);
+        surfaceScanTimer = null;
       }
     }
+  }
 
+  function applySkinVisuals(options) {
+    const opts = options || {};
+    const html = document.documentElement;
     const active = isSkinActive();
+
+    const activeChanged = active !== lastAppliedActive;
+    const modeChanged = skinConfig.mode !== lastAppliedMode;
+    const scopeChanged = skinConfig.scope !== lastAppliedScope;
+
+    if (!themeDarkInitialized || opts.forceRescan || opts.recheckTheme || activeChanged) {
+      currentIsDark = detectThemeDark();
+      themeDarkInitialized = true;
+    }
+
     if (active) {
-      html.setAttribute('data-aglaunch-skin-active', '1');
-      html.setAttribute('data-aglaunch-skin-mode', skinConfig.mode);
-      html.setAttribute('data-aglaunch-skin-scope', skinConfig.scope);
-      updateScopeBinding();
+      ensureStyles();
+      const layer = ensureLayer();
+      const vars = resolveCssVars(skinConfig, currentIsDark);
+      for (const [k, v] of Object.entries(vars)) {
+        if (html.style.getPropertyValue(k) !== v) {
+          html.style.setProperty(k, v);
+        }
+      }
+
+      if (lastAppliedBgUrl !== skinImageDataUrl) {
+        const imgEl = layer.querySelector('.aglaunch-skin-img');
+        if (imgEl) {
+          imgEl.style.backgroundImage = `url("${skinImageDataUrl.replace(/"/g, '\\"')}")`;
+        }
+        lastAppliedBgUrl = skinImageDataUrl;
+      }
+
+      if (activeChanged) html.setAttribute('data-aglaunch-skin-active', '1');
+      if (activeChanged || modeChanged) html.setAttribute('data-aglaunch-skin-mode', skinConfig.mode);
+      if (activeChanged || scopeChanged) html.setAttribute('data-aglaunch-skin-scope', skinConfig.scope);
+
+      const needScopeRebind = activeChanged || scopeChanged ||
+        (skinConfig.scope === 'main' && (!currentScopeEl || !currentScopeEl.isConnected));
+      if (needScopeRebind) {
+        updateScopeBinding();
+      }
       if (skinConfig.mode === 'blend') {
-        scanSurfaces(Boolean(opts.forceRescan));
-      } else {
+        if (opts.forceRescan || activeChanged || modeChanged || scopeChanged) {
+          scanSurfaces(Boolean(opts.forceRescan));
+        }
+      } else if (activeChanged || modeChanged) {
         clearSurfaceMarks();
       }
     } else {
-      html.removeAttribute('data-aglaunch-skin-active');
-      html.removeAttribute('data-aglaunch-skin-mode');
-      html.removeAttribute('data-aglaunch-skin-scope');
-      updateScopeBinding();
-      clearSurfaceMarks();
+      if (activeChanged) {
+        html.removeAttribute('data-aglaunch-skin-active');
+        html.removeAttribute('data-aglaunch-skin-mode');
+        html.removeAttribute('data-aglaunch-skin-scope');
+        updateScopeBinding();
+        clearSurfaceMarks();
+      }
+      if (lastAppliedBgUrl) {
+        const existingLayer = document.getElementById(LAYER_ID);
+        if (existingLayer) {
+          const imgEl = existingLayer.querySelector('.aglaunch-skin-img');
+          if (imgEl) imgEl.style.backgroundImage = 'none';
+        }
+        lastAppliedBgUrl = '';
+      }
     }
 
+    lastAppliedActive = active;
+    lastAppliedMode = active ? skinConfig.mode : '';
+    lastAppliedScope = active ? skinConfig.scope : '';
+
+    syncDomObserver();
     syncFloatingPanelUI();
     emitStateChange();
   }
@@ -933,26 +1129,11 @@
     header.appendChild(title);
     header.appendChild(closeBtn);
 
-    let dragging = false;
     let startX = 0;
     let startY = 0;
     let origLeft = 0;
     let origTop = 0;
-    header.addEventListener('mousedown', (ev) => {
-      if (ev.target === closeBtn) return;
-      dragging = true;
-      const rect = panel.getBoundingClientRect();
-      startX = ev.clientX;
-      startY = ev.clientY;
-      origLeft = rect.left;
-      origTop = rect.top;
-      panel.style.right = 'auto';
-      panel.style.left = origLeft + 'px';
-      panel.style.top = origTop + 'px';
-      ev.preventDefault();
-    });
-    window.addEventListener('mousemove', (ev) => {
-      if (!dragging) return;
+    const onDragMove = (ev) => {
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
       const pw = panel.offsetWidth || 336;
@@ -962,9 +1143,24 @@
       panelPos = { left, top };
       panel.style.left = left + 'px';
       panel.style.top = top + 'px';
-    });
-    window.addEventListener('mouseup', () => {
-      dragging = false;
+    };
+    const onDragEnd = () => {
+      window.removeEventListener('mousemove', onDragMove);
+      window.removeEventListener('mouseup', onDragEnd);
+    };
+    header.addEventListener('mousedown', (ev) => {
+      if (ev.target === closeBtn) return;
+      const rect = panel.getBoundingClientRect();
+      startX = ev.clientX;
+      startY = ev.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      panel.style.right = 'auto';
+      panel.style.left = origLeft + 'px';
+      panel.style.top = origTop + 'px';
+      window.addEventListener('mousemove', onDragMove);
+      window.addEventListener('mouseup', onDragEnd);
+      ev.preventDefault();
     });
 
     const body = document.createElement('div');
@@ -1066,7 +1262,7 @@
     r.overlayCtrl.lbl.textContent = zh ? '叠层透明度' : 'Overlay Opacity';
     r.blurCtrl.lbl.textContent = zh ? '背景模糊度' : 'Background Blur';
     r.resetBtn.textContent = zh ? '恢复默认参数' : 'Reset Defaults';
-    r.backBtn.textContent = zh ? '返回启动器设置' : 'Back to Settings';
+    r.backBtn.textContent = zh ? '返回启动器' : 'Back to Launcher';
 
     const setSlider = (ctrl, val, vis) => {
       ctrl.item.style.display = vis ? 'flex' : 'none';
@@ -1116,7 +1312,7 @@
       skinConfig = normalizeSkinConfig(payload.config);
     }
     if (typeof payload.imageDataUrl === 'string') {
-      skinImageDataUrl = payload.imageDataUrl;
+      setSkinImageUrlFromData(payload.imageDataUrl);
     }
     if (payload.meta && typeof payload.meta === 'object') {
       skinMeta = Object.assign({}, skinMeta, payload.meta);
@@ -1151,8 +1347,9 @@
     });
 
     window.addEventListener('resize', () => {
+      if (!isSkinActive()) return;
       scheduleSyncLayerBounds();
-      if (isSkinActive() && skinConfig.mode === 'blend') {
+      if (skinConfig.mode === 'blend') {
         scheduleSurfaceScan(false);
       }
     });
@@ -1160,18 +1357,21 @@
     const checkThemeChange = () => {
       const html = document.documentElement;
       const body = document.body;
+      const cls = ((html && html.className) || '') + ' ' + ((body && body.className) || '');
       const sig = [
-        html ? html.className : '',
         html ? html.getAttribute('data-theme') : '',
+        html ? html.getAttribute('data-color-scheme') : '',
         html ? html.getAttribute('data-aglaunch-theme-polarity') : '',
-        body ? body.className : '',
-        body ? body.getAttribute('data-theme') : ''
+        body ? body.getAttribute('data-theme') : '',
+        body ? body.getAttribute('data-color-scheme') : '',
+        /\b(dark|theme-dark)\b/i.test(cls) ? '1' : '0',
+        /\b(light|theme-light)\b/i.test(cls) ? '1' : '0'
       ].join('|');
       if (sig !== lastThemeSignature) {
         lastThemeSignature = sig;
         const nextDark = detectThemeDark();
         if (nextDark !== currentIsDark) {
-          applySkinVisuals({ forceRescan: true });
+          applySkinVisuals({ forceRescan: isSkinActive(), recheckTheme: true });
         }
       }
     };
@@ -1179,7 +1379,7 @@
     const themeObs = new MutationObserver(checkThemeChange);
     themeObs.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['class', 'data-theme', 'data-color-scheme', 'data-aglaunch-theme-polarity', 'style']
+      attributeFilter: ['class', 'data-theme', 'data-color-scheme', 'data-aglaunch-theme-polarity']
     });
     if (document.body) {
       themeObs.observe(document.body, {
@@ -1188,14 +1388,31 @@
       });
     }
 
-    const domObs = new MutationObserver((mutations) => {
+    if (window.matchMedia) {
+      try {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onColorSchemeChange = () => {
+          const nextDark = detectThemeDark();
+          if (nextDark !== currentIsDark) {
+            applySkinVisuals({ forceRescan: isSkinActive(), recheckTheme: true });
+          }
+        };
+        if (typeof mq.addEventListener === 'function') {
+          mq.addEventListener('change', onColorSchemeChange);
+        } else if (typeof mq.addListener === 'function') {
+          mq.addListener(onColorSchemeChange);
+        }
+      } catch (_) {}
+    }
+
+    domObs = new MutationObserver((mutations) => {
       if (!isSkinActive()) return;
       let sawElementAdd = false;
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         if (m.type !== 'childList' || m.addedNodes.length === 0) continue;
         const target = m.target;
-        if (target && target.nodeType === 1 && target.closest && target.closest('[data-aglaunch-ui]')) continue;
+        if (target && target.nodeType === 1 && target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message')) continue;
         for (let j = 0; j < m.addedNodes.length; j++) {
           const n = m.addedNodes[j];
           if (n && n.nodeType === 1 && !n.hasAttribute('data-aglaunch-ui')) {
@@ -1214,9 +1431,7 @@
       }
     });
 
-    if (document.body) {
-      domObs.observe(document.body, { childList: true, subtree: true });
-    }
+    syncDomObserver();
 
     if (window.__AGL_I18N__ && typeof window.__AGL_I18N__.subscribe === 'function') {
       window.__AGL_I18N__.subscribe(() => syncFloatingPanelUI());
