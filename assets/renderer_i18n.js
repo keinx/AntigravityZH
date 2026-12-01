@@ -286,6 +286,7 @@
 
     const ASCII_LETTER_RE = /[A-Za-z]/;
     const MAX_LEN = 640;
+    const MAX_LONG_LEN = 4000;
 
     function lookupTable(normKey, useAttrMap) {
       if (useAttrMap) {
@@ -318,7 +319,7 @@
         for (let i = 0; i < candidates.length; i++) {
           const p = candidates[i];
           if (p.prefix !== undefined) {
-            if (current.startsWith(p.prefix)) {
+            if (current.startsWith(p.prefix) && !current.includes('\n')) {
               current = p.rep;
               changed = true;
               break;
@@ -347,9 +348,30 @@
       return hit;
     }
 
+    // Texts longer than MAX_LEN only try literal-prefix rules (e.g. long plugin descriptions).
+    const prefixPatterns = patterns.filter((p) => p.prefix !== undefined);
+
+    function translateLongPrefix(raw) {
+      if (raw.length > MAX_LONG_LEN || prefixPatterns.length === 0) return null;
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed.includes('\n')) return null;
+      const norm = normalizeKey(trimmed);
+      const hasCJK = CJK_RE.test(norm);
+      for (let i = 0; i < prefixPatterns.length; i++) {
+        const p = prefixPatterns[i];
+        if (hasCJK && !p.allowMixedCJK) continue;
+        if (norm.startsWith(p.prefix)) {
+          const startIdx = raw.indexOf(trimmed);
+          return raw.slice(0, startIdx) + p.rep + raw.slice(startIdx + trimmed.length);
+        }
+      }
+      return null;
+    }
+
     function translateString(raw, useAttrMap, allowAutoCache) {
-      if (typeof raw !== 'string' || raw.length === 0 || raw.length > MAX_LEN) return null;
+      if (typeof raw !== 'string' || raw.length === 0) return null;
       if (!ASCII_LETTER_RE.test(raw)) return null;
+      if (raw.length > MAX_LEN) return translateLongPrefix(raw);
 
       const trimmed = raw.trim();
       if (!trimmed) return null;
@@ -444,6 +466,7 @@
   const DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"], dialog';
   const ATTR_ASCII_RE = /[A-Za-z]/;
   const MAX_AUTO_REQUESTED = 2000;
+  const MAX_OBSERVED_TEXT_LEN = 4000;
 
   let lastProcessed = new WeakMap();
   let attrCache = new WeakMap();
@@ -502,8 +525,7 @@
           continue;
         }
         const orig = originalTextMap.get(node);
-        const last = lastProcessed.get(node);
-        if (orig !== undefined && (node.nodeValue === last || last === undefined)) {
+        if (orig !== undefined && node.nodeValue === lastProcessed.get(node)) {
           node.nodeValue = orig;
         }
       }
@@ -607,8 +629,8 @@
     const mainEl = document.querySelector('main') || document.body;
     const head = getHeadText(mainEl, 600);
     cachedPluginPageVal = Boolean(
-      (head.includes('插件市场') || head.includes('自定义配置') || head.includes('应用内置') || head.includes('已添加') || head.includes('添加') || head.includes('Marketplace') || head.includes('Customizations') || head.includes('Added') || head.includes('Add')) &&
-      (head.includes('概览') || head.includes('技能 (Skills)') || head.includes('命令') || head.includes('智能体') || head.includes('工具') || head.includes('权限管理') || head.includes('Overview') || head.includes('Skills') || head.includes('Tools'))
+      (head.includes('插件市场') || head.includes('自定义配置') || head.includes('应用内置') || head.includes('Marketplace') || head.includes('Customizations')) &&
+      (head.includes('概览') || head.includes('技能 (Skills)') || head.includes('命令') || head.includes('智能体') || head.includes('权限管理') || head.includes('Overview') || head.includes('Commands') || head.includes('Agents'))
     );
     return cachedPluginPageVal;
   }
@@ -634,7 +656,7 @@
       const heading = dialog.querySelector('h1, h2, h3, [role="heading"]');
       if (heading && /^\/[a-z0-9_:-]+/i.test((heading.textContent || '').trim())) {
         kind = 'plugin-item-modal';
-      } else if (isOnPluginPageCached() && dialog.querySelector('pre, code, .markdown, [class*="markdown" i], [class*="prose" i]')) {
+      } else if (isOnPluginPageCached() && dialog.querySelector('.markdown, [class*="markdown" i], [class*="prose" i]')) {
         kind = 'plugin-item-modal';
       }
     }
@@ -761,7 +783,11 @@
     if (requestedAutoTexts.has(norm)) return;
     if (requestedAutoTexts.size >= MAX_AUTO_REQUESTED) {
       const first = requestedAutoTexts.values().next().value;
-      if (first !== undefined) requestedAutoTexts.delete(first);
+      if (first !== undefined) {
+        requestedAutoTexts.delete(first);
+        pendingAutoTexts.delete(first);
+        autoNodeBindings.delete(first);
+      }
     }
     requestedAutoTexts.add(norm);
     pendingAutoTexts.add(norm);
@@ -771,17 +797,32 @@
     }
   }
 
+  const skipAncestorCache = new WeakMap(); // Element -> { pass, val }
+
+  function hasSkipAncestor(el) {
+    const cached = skipAncestorCache.get(el);
+    if (cached && cached.pass === currentPassId) return cached.val;
+    let val = false;
+    try {
+      val = Boolean(el.closest(textSkipSelector));
+    } catch (_) {
+      try { val = Boolean(el.closest(TEXT_ANCESTOR_SKIP_TAGS)); } catch (__) {}
+    }
+    if (cached) {
+      cached.pass = currentPassId;
+      cached.val = val;
+    } else {
+      skipAncestorCache.set(el, { pass: currentPassId, val });
+    }
+    return val;
+  }
+
   function shouldSkipTextContainer(el) {
     if (!el || el.nodeType !== 1) return false;
     if (SKIP_TAGS.has(el.tagName)) return true;
     if (el.isContentEditable) return true;
     if (isInsidePluginItemModal(el)) return true;
-    try {
-      if (el.closest(textSkipSelector)) return true;
-    } catch (_) {
-      try { if (el.closest(TEXT_ANCESTOR_SKIP_TAGS)) return true; } catch (__) {}
-    }
-    return false;
+    return hasSkipAncestor(el);
   }
 
   function shouldSkipSelfInWalk(el) {
@@ -801,6 +842,8 @@
     if (!val) return;
     const alreadyProcessed = lastProcessed.get(node) === val;
     if (alreadyProcessed && !(recheckAuto && i18nConfig.autoTranslate && !originalTextMap.has(node))) return;
+    // The host replaced our translation with new text: the old original no longer applies.
+    if (!alreadyProcessed) originalTextMap.delete(node);
     if (!ATTR_ASCII_RE.test(val)) {
       lastProcessed.set(node, val);
       return;
@@ -871,6 +914,8 @@
         el.setAttribute(attr, translated);
       } else {
         seen[attr] = val;
+        const origAttrs = originalAttrMap.get(el);
+        if (origAttrs) delete origAttrs[attr];
       }
     }
   }
@@ -923,11 +968,18 @@
         }
         anyTranslated = true;
       } else if (hadPrevTranslation) {
+        // Merged translation no longer applies: restore every node, then let each one translate on its own.
+        const runNodes = [];
         for (let k = runStart; k < i; k++) {
+          const n = nodes[k];
           const orig = logicalOrigs[k - runStart];
-          lastProcessed.set(nodes[k], orig);
-          if (nodes[k].nodeValue !== orig) nodes[k].nodeValue = orig;
-          originalTextMap.delete(nodes[k]);
+          originalTextMap.delete(n);
+          lastProcessed.delete(n);
+          if (n.nodeValue !== orig) n.nodeValue = orig;
+          runNodes.push(n);
+        }
+        for (let k = 0; k < runNodes.length; k++) {
+          processTextNode(runNodes[k], true);
         }
       }
     }
@@ -1034,12 +1086,7 @@
     if (!el) return false;
     if (SKIP_TAGS.has(el.tagName)) return true;
     if (el.isContentEditable) return true;
-    try {
-      if (el.closest(textSkipSelector)) return true;
-    } catch (_) {
-      try { if (el.closest(TEXT_ANCESTOR_SKIP_TAGS)) return true; } catch (__) {}
-    }
-    return false;
+    return hasSkipAncestor(el);
   }
 
   function isHotAttrSkipTarget(el) {
@@ -1061,7 +1108,7 @@
       if (m.type === 'characterData') {
         const t = m.target;
         const val = t && t.nodeValue;
-        if (!val || val.length > 640 || lastProcessed.get(t) === val) continue;
+        if (!val || val.length > MAX_OBSERVED_TEXT_LEN || lastProcessed.get(t) === val) continue;
         if (!ATTR_ASCII_RE.test(val)) {
           const prev = t.previousSibling;
           const next = t.nextSibling;
@@ -1085,7 +1132,7 @@
           if (nt === 1 && (ATTR_SKIP_TAGS.has(added.tagName) || added.tagName === 'PRE' || added.tagName === 'CODE')) continue;
           if (nt === 3) {
             const val = added.nodeValue;
-            if (!val || val.length > 640 || lastProcessed.get(added) === val) continue;
+            if (!val || val.length > MAX_OBSERVED_TEXT_LEN || lastProcessed.get(added) === val) continue;
             if (!ATTR_ASCII_RE.test(val)) {
               const prev = added.previousSibling;
               const next = added.nextSibling;
@@ -1169,6 +1216,7 @@
         if (!k || !v) continue;
         const norm = normalizeKey(k);
         failedAutoTexts.delete(norm);
+        requestedAutoTexts.delete(norm);
         tx.autoCache.set(norm, v);
         const nodes = autoNodeBindings.get(norm);
         if (nodes) {

@@ -218,6 +218,9 @@
     const panelBlur = cfg.surfaceOpacity > 0.04 ? '10px' : '0px';
     const skinFilter = cfg.blur > 0 ? `blur(${cfg.blur}px)` : 'none';
     const panelBackdropFilter = cfg.surfaceOpacity > 0.04 ? 'blur(10px)' : 'none';
+    const modalBackdropFilter = cfg.blur > 0 ? `blur(${Math.min(24, Math.max(6, cfg.blur))}px)` : 'none';
+    // The bleed only exists to push blurred (semi-transparent) edges outside the viewport.
+    const skinBleed = cfg.blur > 0 ? Math.max(12, Math.ceil(cfg.blur * 2)) + 'px' : '0px';
     return {
       '--aglaunch-skin-size': bgSize,
       '--aglaunch-skin-position': posMap[cfg.position] || 'center center',
@@ -230,6 +233,8 @@
       '--aglaunch-surface-alpha': String(cfg.surfaceOpacity),
       '--aglaunch-panel-blur': panelBlur,
       '--aglaunch-panel-backdrop-filter': panelBackdropFilter,
+      '--aglaunch-modal-backdrop-filter': modalBackdropFilter,
+      '--aglaunch-skin-bleed': skinBleed,
       '--aglaunch-modal-alpha': String(modalAlpha)
     };
   }
@@ -266,7 +271,7 @@
         parts.push(arr);
       }
       const blob = new Blob(parts, { type: parsed.mime });
-      return { url: URL.createObjectURL(blob), isBlob: true };
+      return { url: URL.createObjectURL(blob), isBlob: true, blob, mime: parsed.mime };
     } catch (_) {
       return { url: dataUrl, isBlob: false };
     }
@@ -301,6 +306,7 @@
   let skinImageDataUrl = '';
   let skinImageIsBlob = false;
   let lastImageFingerprint = '';
+  let downsampleToken = 0;
   let skinMeta = init.meta && typeof init.meta === 'object'
     ? Object.assign({ imageName: '', imageError: '' }, init.meta)
     : { imageName: '', imageError: '' };
@@ -315,12 +321,68 @@
 
   function revokeActiveSkinBlob(ev) {
     if (ev && ev.persisted) return;
+    downsampleToken++;
     if (skinImageIsBlob && skinImageDataUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
       try { URL.revokeObjectURL(skinImageDataUrl); } catch (_) {}
     }
     skinImageDataUrl = '';
     skinImageIsBlob = false;
     lastImageFingerprint = '';
+  }
+
+  // Decoded wallpapers cost width*height*4 bytes of GPU/raster memory (a 6K photo ≈ 100 MB);
+  // re-encode anything much larger than the screen down to screen size × DPR.
+  function maybeDownsampleSkinImage(blob, mime) {
+    if (!blob || typeof createImageBitmap !== 'function' || typeof URL === 'undefined') return;
+    if (/gif|svg/i.test(mime || '')) return;
+    if (skinConfig.fit === 'auto') return;
+    const token = ++downsampleToken;
+    const sourceUrl = skinImageDataUrl;
+    const stillCurrent = () => token === downsampleToken && skinImageDataUrl === sourceUrl;
+    createImageBitmap(blob).then((probe) => {
+      const iw = probe.width;
+      const ih = probe.height;
+      if (typeof probe.close === 'function') probe.close();
+      const dpr = window.devicePixelRatio || 1;
+      const scr = window.screen || {};
+      const sw = Math.max(scr.width || 0, window.innerWidth || 0) * dpr;
+      const sh = Math.max(scr.height || 0, window.innerHeight || 0) * dpr;
+      if (!iw || !ih || !sw || !sh || !stillCurrent()) return null;
+      const scale = Math.max(sw / iw, sh / ih);
+      if (scale >= 0.8) return null;
+      return createImageBitmap(blob, {
+        resizeWidth: Math.max(1, Math.round(iw * scale)),
+        resizeHeight: Math.max(1, Math.round(ih * scale)),
+        resizeQuality: 'high'
+      });
+    }).then((bmp) => {
+      if (!bmp) return null;
+      if (!stillCurrent()) {
+        if (typeof bmp.close === 'function') bmp.close();
+        return null;
+      }
+      let canvas;
+      if (typeof OffscreenCanvas === 'function') {
+        canvas = new OffscreenCanvas(bmp.width, bmp.height);
+      } else {
+        canvas = document.createElement('canvas');
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bmp, 0, 0);
+      if (typeof bmp.close === 'function') bmp.close();
+      const type = mime === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
+      if (typeof canvas.convertToBlob === 'function') return canvas.convertToBlob({ type, quality: 0.92 });
+      return new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
+    }).then((small) => {
+      if (!small || !stillCurrent()) return;
+      const prevUrl = skinImageDataUrl;
+      skinImageDataUrl = URL.createObjectURL(small);
+      skinImageIsBlob = true;
+      try { URL.revokeObjectURL(prevUrl); } catch (_) {}
+      applySkinVisuals();
+    }).catch(() => {});
   }
 
   function setSkinImageUrlFromData(rawUrl) {
@@ -332,8 +394,10 @@
     const prevUrl = skinImageDataUrl;
     const prevWasBlob = skinImageIsBlob;
     lastImageFingerprint = nextFp;
+    downsampleToken++;
+    let converted = null;
     if (nextRaw) {
-      const converted = dataUrlToBlobUrl(nextRaw);
+      converted = dataUrlToBlobUrl(nextRaw);
       skinImageDataUrl = converted.url;
       skinImageIsBlob = converted.isBlob;
     } else {
@@ -343,6 +407,7 @@
     if (prevWasBlob && prevUrl && prevUrl !== skinImageDataUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
       try { URL.revokeObjectURL(prevUrl); } catch (_) {}
     }
+    if (converted && converted.blob) maybeDownsampleSkinImage(converted.blob, converted.mime);
   }
 
   if (typeof init.imageDataUrl === 'string' && init.imageDataUrl) {
@@ -369,7 +434,10 @@
     'svg',
     'canvas',
     'img',
-    'video'
+    'video',
+    '.markdown',
+    '.markdown-body',
+    '.prose'
   ].join(',');
 
   const SKIP_SELF_SELECTOR = [
@@ -394,6 +462,9 @@
   let scopeResizeObserver = null;
   let resizeRafPending = false;
   let surfaceScanTimer = null;
+  let surfaceScanIdle = 0;
+  let pendingSurfaceForce = false;
+  let surfaceScanDirtyWhileHidden = false;
   let saveTimer = null;
   let pendingPatch = null;
   let panelEl = null;
@@ -410,12 +481,15 @@
   }
 
   const stateListeners = new Set();
+  // True while a slider drag is applying intermediate values; listeners may coalesce those updates.
+  let emittingTransient = false;
   function emitStateChange() {
     const snap = {
       config: Object.assign({}, skinConfig),
       imageDataUrl: skinImageDataUrl,
       meta: Object.assign({}, skinMeta),
-      isDark: currentIsDark
+      isDark: currentIsDark,
+      transient: emittingTransient
     };
     for (const fn of stateListeners) {
       try { fn(snap); } catch (_) {}
@@ -486,13 +560,12 @@
       }
       #${LAYER_ID} .aglaunch-skin-img {
         position: absolute;
-        inset: -28px;
+        inset: calc(var(--aglaunch-skin-bleed, 0px) * -1);
         background-repeat: no-repeat;
         background-size: var(--aglaunch-skin-size, cover);
         background-position: var(--aglaunch-skin-position, center center);
         opacity: var(--aglaunch-skin-opacity, 1);
         filter: var(--aglaunch-skin-filter, none);
-        transform: translateZ(0);
       }
       html[data-aglaunch-skin-mode="overlay"] #${LAYER_ID} .aglaunch-skin-img {
         opacity: var(--aglaunch-skin-overlay-opacity, 0.18);
@@ -527,8 +600,8 @@
       }
       html[data-aglaunch-skin-mode="blend"]:not([data-aglaunch-theme-active="1"]) [data-aglaunch-surface="modal"] {
         background-color: rgba(var(--aglaunch-orig-rgb), var(--aglaunch-modal-alpha, 0.85)) !important;
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
+        backdrop-filter: var(--aglaunch-modal-backdrop-filter, none);
+        -webkit-backdrop-filter: var(--aglaunch-modal-backdrop-filter, none);
       }
 
       /* Compact Floating Live-Preview Panel */
@@ -805,7 +878,13 @@
     });
   }
 
-  function updateScopeBinding() {
+  function resolveScopeElement() {
+    if (skinConfig.scope === 'main') return findMainContentElement() || document.body;
+    return document.body;
+  }
+
+  // `presolvedScope` lets callers measure the layout before they start writing attributes.
+  function updateScopeBinding(presolvedScope) {
     if (scopeResizeObserver) {
       scopeResizeObserver.disconnect();
       scopeResizeObserver = null;
@@ -817,12 +896,7 @@
       return;
     }
 
-    if (skinConfig.scope === 'main') {
-      const mainEl = findMainContentElement();
-      currentScopeEl = mainEl || document.body;
-    } else {
-      currentScopeEl = document.body;
-    }
+    currentScopeEl = presolvedScope || resolveScopeElement();
 
     if (currentScopeEl) {
       currentScopeEl.setAttribute('data-aglaunch-skin-scope-root', '1');
@@ -876,6 +950,10 @@
     try {
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
+      let anyModalOpen = true;
+      try {
+        anyModalOpen = document.querySelector(MODAL_SELECTOR) !== null;
+      } catch (_) {}
 
       const pendingWrites = [];
       const assignedSurface = new Map();
@@ -938,9 +1016,11 @@
         }
 
         let isModal = false;
-        try {
-          isModal = Boolean(el.closest(MODAL_SELECTOR));
-        } catch (_) {}
+        if (anyModalOpen) {
+          try {
+            isModal = Boolean(el.closest(MODAL_SELECTOR));
+          } catch (_) {}
+        }
 
         if (isModal) {
           if (hasAncestorSurface(el, (s) => s === 'modal')) {
@@ -1014,13 +1094,47 @@
     }
   }
 
+  function runScheduledSurfaceScan() {
+    surfaceScanIdle = 0;
+    if (!isSkinActive() || skinConfig.mode !== 'blend') return;
+    if (document.hidden) {
+      surfaceScanDirtyWhileHidden = true;
+      return;
+    }
+    const force = pendingSurfaceForce;
+    pendingSurfaceForce = false;
+    scanSurfaces(force);
+  }
+
+  function cancelScheduledSurfaceScan() {
+    if (surfaceScanTimer) {
+      clearTimeout(surfaceScanTimer);
+      surfaceScanTimer = null;
+    }
+    if (surfaceScanIdle && typeof cancelIdleCallback === 'function') cancelIdleCallback(surfaceScanIdle);
+    surfaceScanIdle = 0;
+    pendingSurfaceForce = false;
+    surfaceScanDirtyWhileHidden = false;
+  }
+
   function scheduleSurfaceScan(forceRefresh) {
     if (!isSkinActive() || skinConfig.mode !== 'blend') return;
+    if (forceRefresh) pendingSurfaceForce = true;
+    if (document.hidden) {
+      surfaceScanDirtyWhileHidden = true;
+      return;
+    }
     if (surfaceScanTimer) clearTimeout(surfaceScanTimer);
     surfaceScanTimer = setTimeout(() => {
       surfaceScanTimer = null;
-      scanSurfaces(Boolean(forceRefresh));
-    }, forceRefresh ? 60 : 200);
+      // Forced rescans (mode/theme flips) are user-visible, run them right away; incremental ones wait for idle time.
+      if (pendingSurfaceForce || typeof requestIdleCallback !== 'function') {
+        if (surfaceScanIdle && typeof cancelIdleCallback === 'function') cancelIdleCallback(surfaceScanIdle);
+        runScheduledSurfaceScan();
+      } else if (!surfaceScanIdle) {
+        surfaceScanIdle = requestIdleCallback(runScheduledSurfaceScan, { timeout: 400 });
+      }
+    }, pendingSurfaceForce ? 60 : 200);
   }
 
   function isSkinActive() {
@@ -1043,10 +1157,7 @@
     } else if (!shouldObserve && domObsAttached) {
       domObs.disconnect();
       domObsAttached = false;
-      if (surfaceScanTimer) {
-        clearTimeout(surfaceScanTimer);
-        surfaceScanTimer = null;
-      }
+      cancelScheduledSurfaceScan();
     }
   }
 
@@ -1065,6 +1176,10 @@
     }
 
     if (active) {
+      const needScopeRebind = activeChanged || scopeChanged ||
+        (skinConfig.scope === 'main' && (!currentScopeEl || !currentScopeEl.isConnected));
+      const presolvedScope = needScopeRebind ? resolveScopeElement() : null;
+
       ensureStyles();
       const layer = ensureLayer();
       const vars = resolveCssVars(skinConfig, currentIsDark);
@@ -1086,10 +1201,8 @@
       if (activeChanged || modeChanged) html.setAttribute('data-aglaunch-skin-mode', skinConfig.mode);
       if (activeChanged || scopeChanged) html.setAttribute('data-aglaunch-skin-scope', skinConfig.scope);
 
-      const needScopeRebind = activeChanged || scopeChanged ||
-        (skinConfig.scope === 'main' && (!currentScopeEl || !currentScopeEl.isConnected));
       if (needScopeRebind) {
-        updateScopeBinding();
+        updateScopeBinding(presolvedScope);
       }
       if (skinConfig.mode === 'blend') {
         if (opts.forceRescan || activeChanged || modeChanged || scopeChanged) {
@@ -1121,6 +1234,8 @@
         }
         lastAppliedBgUrl = '';
       }
+      // Turning the skin off frees the decoded wallpaper; re-enabling asks the main process to reload it.
+      if (activeChanged && !skinConfig.enabled && skinImageIsBlob) revokeActiveSkinBlob();
     }
 
     lastAppliedActive = active;
@@ -1142,7 +1257,12 @@
     delete safePatch.imagePath;
     skinConfig = normalizeSkinConfig(Object.assign({}, skinConfig, safePatch));
     const needsRescan = (prevMode !== skinConfig.mode || prevScope !== skinConfig.scope || prevEnabled !== skinConfig.enabled) && skinConfig.mode === 'blend';
-    applySkinVisuals({ forceRescan: needsRescan });
+    emittingTransient = Boolean(opts.debounce);
+    try {
+      applySkinVisuals({ forceRescan: needsRescan });
+    } finally {
+      emittingTransient = false;
+    }
     if (opts.debounce) {
       schedulePersistPatch(safePatch);
     } else {
@@ -1461,7 +1581,17 @@
       }
     });
 
-    window.addEventListener('pagehide', revokeActiveSkinBlob);
+    window.addEventListener('pagehide', (ev) => {
+      if (saveTimer || pendingPatch) flushPersistNow();
+      revokeActiveSkinBlob(ev);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && surfaceScanDirtyWhileHidden) {
+        surfaceScanDirtyWhileHidden = false;
+        scheduleSurfaceScan(false);
+      }
+    });
 
     window.addEventListener('resize', () => {
       if (panelEl && panelEl.getAttribute('data-open') === '1') {

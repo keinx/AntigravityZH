@@ -112,3 +112,69 @@ func TestInjectAndResumeWithNode(t *testing.T) {
 		t.Fatalf("unexpected marker content: %q", string(got))
 	}
 }
+
+func TestInjectAndResumeReportsHookError(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not found in PATH")
+	}
+
+	dir := t.TempDir()
+	hookFile := filepath.Join(dir, "hook.js")
+	appFile := filepath.Join(dir, "app.js")
+	if err := os.WriteFile(hookFile, []byte("throw new Error('HOOK_BOOM');\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(appFile, []byte("setTimeout(() => {}, 3000);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	port, err := PickFreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("node", fmt.Sprintf("--inspect-brk=127.0.0.1:%d", port), appFile)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+
+	resumed, err := InjectAndResume(port, filepath.ToSlash(hookFile), 15*time.Second)
+	if !resumed {
+		t.Fatalf("expected the process to be resumed, err=%v", err)
+	}
+	if err == nil || !strings.Contains(err.Error(), "HOOK_BOOM") {
+		t.Fatalf("expected hook load error to be reported, got %v", err)
+	}
+}
+
+func TestInjectAndResumeReportsMissingHook(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not found in PATH")
+	}
+
+	dir := t.TempDir()
+	appFile := filepath.Join(dir, "app.js")
+	if err := os.WriteFile(appFile, []byte("setTimeout(() => {}, 3000);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	port, err := PickFreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("node", fmt.Sprintf("--inspect-brk=127.0.0.1:%d", port), appFile)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+
+	_, err = InjectAndResume(port, filepath.ToSlash(filepath.Join(dir, "missing.js")), 15*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "Cannot find module") {
+		t.Fatalf("expected a missing hook to be reported, got %v", err)
+	}
+}

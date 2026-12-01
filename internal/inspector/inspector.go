@@ -265,8 +265,12 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 				if (mod && typeof mod.createRequire === 'function') req = mod.createRequire(%s);
 			}
 			if (!req) return 'NO_REQUIRE';
+			if (typeof req.resolve === 'function') req.resolve(%s);
 			var run = function() {
-				try { req(%s); } catch (err) {}
+				try { req(%s); } catch (err) {
+					try { globalThis.__AGL_HOOK_ERR__ = String((err && (err.stack || err.message)) || err).slice(0, 600); } catch (_) {}
+				}
+				try { globalThis.__AGL_HOOK_DONE__ = true; } catch (_) {}
 			};
 			if (typeof process !== 'undefined' && typeof process.nextTick === 'function') {
 				process.nextTick(run);
@@ -277,7 +281,7 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 		} catch (e) {
 			return 'ERR:' + (e && e.message ? e.message : String(e));
 		}
-	})()`, quotedPath, quotedPath)
+	})()`, quotedPath, quotedPath, quotedPath)
 
 	var evalID int
 	if pausedFrameID != "" {
@@ -317,7 +321,76 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 		_ = waitForAck(ws, resumeID, ackTimeout)
 	}
 
+	if evalErr == nil && resumed {
+		evalErr = checkHookLoaded(ws, send, overallDeadline)
+	}
 	return resumed, evalErr
+}
+
+// hookStatusExpr reports the outcome of the deferred require() scheduled via process.nextTick.
+const hookStatusExpr = `(function(){
+	try {
+		if (globalThis.__AGL_HOOK_ERR__) return 'ERR:' + globalThis.__AGL_HOOK_ERR__;
+		return globalThis.__AGL_HOOK_DONE__ ? 'OK' : 'PENDING';
+	} catch (e) { return 'PENDING'; }
+})()`
+
+// checkHookLoaded polls the resumed main process briefly so a hook that throws while loading is
+// reported instead of silently launching an un-localized app. A hook still pending when the
+// budget runs out (slow startup) is treated as success; only definite failures are returned.
+func checkHookLoaded(ws *wsConn, send func(string, *minijson.Object) (int, error), overallDeadline time.Time) error {
+	budget := time.Now().Add(1200 * time.Millisecond)
+	if budget.After(overallDeadline) {
+		budget = overallDeadline
+	}
+	for time.Now().Before(budget) {
+		_ = ws.conn.SetDeadline(budget)
+		id, err := send("Runtime.evaluate", &minijson.Object{
+			Fields: []minijson.Field{
+				{Key: "expression", Value: hookStatusExpr},
+				{Key: "returnByValue", Value: true},
+			},
+		})
+		if err != nil {
+			return nil
+		}
+		status, err := readEvalString(ws, id)
+		if err != nil {
+			return nil
+		}
+		switch {
+		case status == "OK":
+			return nil
+		case strings.HasPrefix(status, "ERR:"):
+			return fmt.Errorf("launcher hook failed to load: %s", strings.TrimPrefix(status, "ERR:"))
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+	return nil
+}
+
+func readEvalString(ws *wsConn, targetID int) (string, error) {
+	for i := 0; i < 4096; i++ {
+		frame, err := ws.ReadText()
+		if err != nil {
+			return "", err
+		}
+		msg, err := minijson.ParseObject(frame)
+		if err != nil {
+			continue
+		}
+		if id, ok := msg.GetInt64("id"); !ok || int(id) != targetID {
+			continue
+		}
+		if resObj, ok := msg.GetObject("result"); ok {
+			if inner, ok := resObj.GetObject("result"); ok {
+				val, _ := inner.GetString("value")
+				return val, nil
+			}
+		}
+		return "", errors.New("unexpected inspector eval response")
+	}
+	return "", errors.New("timed out waiting for eval response")
 }
 
 func waitForEvalResponse(ws *wsConn, targetID int) error {
@@ -375,7 +448,7 @@ func waitForAck(ws *wsConn, targetID int, timeout time.Duration) error {
 			}
 		}
 	}
-	return nil
+	return errors.New("no acknowledgement received from inspector")
 }
 
 func waitForInspectorWS(port int, deadline time.Time, totalTimeout time.Duration) (string, error) {

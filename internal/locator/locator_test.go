@@ -72,6 +72,22 @@ func TestConfigRoundTripPreservesModuleSettings(t *testing.T) {
 	}
 }
 
+func TestSaveConfigRefusesToOverwriteInvalidJSON(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "launcher_config.json")
+	broken := `{"version":1,"skin":{"enabled":true,}`
+	if err := os.WriteFile(cfg, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveConfig(cfg, `C:\A\Antigravity.exe`); err == nil {
+		t.Fatal("expected SaveConfig to fail on an unparsable config")
+	}
+	got, err := os.ReadFile(cfg)
+	if err != nil || string(got) != broken {
+		t.Fatalf("config was modified: %q (err=%v)", got, err)
+	}
+}
+
 func TestCheckInspectFuseCached(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "app.exe")

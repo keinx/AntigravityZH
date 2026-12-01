@@ -496,11 +496,21 @@ assert.strictEqual(translateMenuLabelText('1 day ago', sampleMenuMap, false), '1
 assert.strictEqual(translateMenuLabelText('2 months ago', sampleMenuMap, false), '2 个月前');
 assert.strictEqual(translateMenuLabelText('Version 2.35.2', sampleMenuMap, false), '版本 2.35.2');
 assert.strictEqual(translateMenuLabelText('View', sampleMenuMap, true), null);
+assert.strictEqual(translateMenuLabelText('version 1.2', sampleMenuMap, false), '版本 1.2');
+assert.strictEqual(translateMenuLabelText('Versions', sampleMenuMap, false), null);
+assert.strictEqual(translateMenuLabelText('Open Recent', sampleMenuMap, false), null);
+assert.strictEqual(translateMenuLabelText('12 wks ago', sampleMenuMap, false), '12 周前');
 
 // Regression: aglaunch_hook.js must not call deleted looksLikeMainAppMenu and must guard buildFromTemplate re-entrancy
 const hookSrc = fs.readFileSync(path.join(__dirname, 'aglaunch_hook.js'), 'utf8');
 assert.ok(!hookSrc.includes('looksLikeMainAppMenu('), 'must not call undefined looksLikeMainAppMenu');
 assert.ok(hookSrc.includes('menuRawTemplateMap.set('), 'must track raw templates via menuRawTemplateMap');
 assert.ok(hookSrc.includes('inBuildFromTemplateDepth'), 'must guard Menu.prototype.append/insert against buildFromTemplate re-entrancy');
+assert.ok(hookSrc.includes('translatedMenuSet'), 'popup/setApplicationMenu must skip menus that were already translated');
+assert.ok(hookSrc.includes("if (typeof cloned.label === 'string' && cloned.label)"), 'empty-label role items must fall back to MENU_ROLE_DEFAULT_LABELS');
+assert.ok(hookSrc.includes('function isFrameAlive(frame)'), 'child frame registry must skip detached/destroyed frames');
+assert.strictEqual((settingsSrc.match(/\[data-radix-popper-content-wrapper\], \[data-browser-occluder\]/g) || []).length, 3, 'Hub title-bar dropdown (data-browser-occluder, no role=menu, inside #root) must be detected as an app menu by the observer and the fallback query');
+assert.ok(settingsSrc.includes('padLeft: padLeft + outerPadL'), 'native container hints must keep outer horizontal padding above the max-width ancestor');
+assert.ok(settingsSrc.includes('paneClientW >= maxWNum + rightGutter)'), 'centered compensation threshold must use a single right gutter');
 
 console.log('ALL JS LAUNCHER SETTINGS & HOOK TESTS PASSED');

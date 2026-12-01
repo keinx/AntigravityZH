@@ -89,6 +89,17 @@ assert.strictEqual(darkVars['--aglaunch-panel-blur'], '10px');
 const clearVars = resolveCssVars({ surfaceOpacity: 0 }, true);
 assert.strictEqual(clearVars['--aglaunch-panel-blur'], '0px');
 
+// Regression: modal blur follows the user's blur setting, and the image only bleeds past the
+// viewport when blurred (otherwise `cover` would be zoomed/cropped by the hidden bleed).
+assert.strictEqual(darkVars['--aglaunch-modal-backdrop-filter'], 'blur(6px)');
+assert.strictEqual(darkVars['--aglaunch-skin-bleed'], '12px');
+const noBlurVars = resolveCssVars({ blur: 0 }, true);
+assert.strictEqual(noBlurVars['--aglaunch-modal-backdrop-filter'], 'none');
+assert.strictEqual(noBlurVars['--aglaunch-skin-bleed'], '0px');
+const heavyBlurVars = resolveCssVars({ blur: 20 }, true);
+assert.strictEqual(heavyBlurVars['--aglaunch-modal-backdrop-filter'], 'blur(20px)');
+assert.strictEqual(heavyBlurVars['--aglaunch-skin-bleed'], '40px');
+
 // Regression: never override direct body children's position/z-index (breaks fixed modal/dialog portals)
 const fs = require('fs');
 const path = require('path');
@@ -97,5 +108,9 @@ assert.ok(!/body\s*>\s*:not\([^)]+\)\s*\{[^}]*position\s*:\s*relative/i.test(ski
   'must not force position:relative on direct body children (clobbers fixed modals)');
 assert.ok(/html\[data-aglaunch-skin-mode="blend"\]\s+body\s*\{[^}]*isolation\s*:\s*isolate/i.test(skinSrc),
   'blend mode should isolate body stacking context instead of repositioning body children');
+assert.ok(!skinSrc.includes('lastRawImageDataUrl'), 'must not pin multi-MB raw image data URLs on the heap');
+assert.ok(skinSrc.includes('fingerprintImageUrl('), 'must dedupe skin images by a small fingerprint');
+assert.ok(skinSrc.includes('themeObs.takeRecords()'), 'scanSurfaces(true) must drain self-triggered theme observer records');
+assert.ok(skinSrc.includes('if (rect.width === 0 || rect.height === 0) return;'), 'zero-width or zero-height surfaces must not be permanently ignored');
 
 console.log('ALL JS SKIN ENGINE TESTS PASSED');

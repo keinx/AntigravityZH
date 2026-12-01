@@ -1,5 +1,5 @@
 {
-  "version": "2.36.0.1",
+  "version": "2.36.0.3",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1286,6 +1286,9 @@
     "Unarchive": "取消归档",
     "Duplicate": "复制副本",
     "Back": "返回",
+    "Use Light": "使用浅色",
+    "Use Dark": "使用深色",
+    "Use System": "跟随系统",
     "Next": "下一步",
     "Previous": "上一步",
     "Skip": "跳过",
@@ -1592,7 +1595,7 @@
     },
     {
       "regex": "^Your\\s+(.+?)\\s+setting$",
-      "replace": "你的「$1」默认设置",
+      "replace": "你的「$1」设置",
       "allowMixedCJK": true
     },
     {
@@ -1606,10 +1609,6 @@
     {
       "regex": "^Unmute mic\\s*\\((.+?)\\)$",
       "replace": "取消静音 ($1)"
-    },
-    {
-      "regex": "^Use\\s+([A-Z][a-z]+)$",
-      "replace": "使用 $1"
     },
     {
       "regex": "^(\\d+)%\\s+left$",
@@ -1990,7 +1989,7 @@
       "replace": "$1 秒"
     },
     {
-      "regex": "^Ran\\s+(.+)$",
+      "regex": "^Ran\\s+(?!(?:into|the|a|an|out|over|through|across|away|to|for|some|all|this|that|it|its|my|our|your|their|his|her|up|down|off|on|in|again|smoothly|fine|successfully)\\b)(\\S.*)$",
       "replace": "已运行 $1",
       "allowMixedCJK": true
     },
@@ -2000,8 +1999,48 @@
       "replace": "已更新「$1」。"
     },
     {
-      "regex": "^Updated\\s+(.+)$",
+      "regex": "^Updated\\s+just now$",
+      "flags": "i",
+      "replace": "刚刚更新"
+    },
+    {
+      "regex": "^Updated\\s+(\\d+)\\s*(?:s|secs?|seconds?)\\s+ago$",
+      "flags": "i",
+      "replace": "$1 秒前更新"
+    },
+    {
+      "regex": "^Updated\\s+(\\d+)\\s*(?:m|mins?|minutes?)\\s+ago$",
+      "flags": "i",
+      "replace": "$1 分钟前更新"
+    },
+    {
+      "regex": "^Updated\\s+(\\d+)\\s*(?:h|hrs?|hours?)\\s+ago$",
+      "flags": "i",
+      "replace": "$1 小时前更新"
+    },
+    {
+      "regex": "^Updated\\s+(\\d+)\\s*(?:d|days?)\\s+ago$",
+      "flags": "i",
+      "replace": "$1 天前更新"
+    },
+    {
+      "regex": "^Updated\\s+(\\d+)\\s*(?:w|weeks?)\\s+ago$",
+      "flags": "i",
+      "replace": "$1 周前更新"
+    },
+    {
+      "regex": "^Updated\\s+(\\d+)\\s*(?:mo|months?)\\s+ago$",
+      "flags": "i",
+      "replace": "$1 个月前更新"
+    },
+    {
+      "regex": "^Updated\\s+(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2}(?:,\\s*\\d{4})?)$",
       "replace": "更新于 $1"
+    },
+    {
+      "regex": "^Updated\\s+(\\S+\\.[A-Za-z0-9]{1,10})$",
+      "allowMixedCJK": true,
+      "replace": "已更新 $1"
     },
     {
       "regex": "^Started voice chat\\s*·\\s*(.+)$",
@@ -2366,9 +2405,9 @@
       "replace": "将 Claude、GPT、Muse、Kimi 等多款大模型接入 Antigravity。"
     },
     {
-      "regex": "^Show\\s+(\\d+)\\s+more\\.*$",
+      "regex": "^Show\\s+(\\d+)\\s+more(\\.*)$",
       "flags": "i",
-      "replace": "展开其余 $1 项..."
+      "replace": "展开其余 $1 项$2"
     },
     {
       "regex": "^(\\d+)\\s+selected$",
@@ -2387,39 +2426,48 @@
     },
     {
       "regex": "^Editing\\s+(\\S+)$",
-      "replace": "正在编辑 $1"
+      "replace": "正在编辑 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Reading\\s+(\\S+)$",
-      "replace": "正在读取 $1"
+      "replace": "正在读取 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Writing\\s+(\\S+)$",
-      "replace": "正在写入 $1"
+      "replace": "正在写入 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Creating\\s+(\\S+)$",
-      "replace": "正在创建 $1"
+      "replace": "正在创建 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Deleting\\s+(\\S+)$",
-      "replace": "正在删除 $1"
+      "replace": "正在删除 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Viewing\\s+(\\S+)$",
-      "replace": "正在查看 $1"
+      "replace": "正在查看 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Analyzing\\s+(\\S+)$",
-      "replace": "正在分析 $1"
+      "replace": "正在分析 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Searching\\s+(\\S+)$",
-      "replace": "正在搜索 $1"
+      "replace": "正在搜索 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Running\\s+(\\S+)$",
-      "replace": "正在运行 $1"
+      "replace": "正在运行 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Are you sure you want to delete\\s+(.+?)\\?\\s*This will remove it from your MCP configuration\\.$",
@@ -2548,10 +2596,6 @@
     {
       "regex": "^Run tests and rebuild\\s+(.+)$",
       "replace": "运行测试并重新编译 $1"
-    },
-    {
-      "regex": "^(.+?)\\s+finished$",
-      "replace": "$1 已完成"
     },
     {
       "regex": "^Send feedback as\\s+(.+)$",
@@ -2693,20 +2737,20 @@
       "replace": "今天下午 $1"
     },
     {
-      "regex": "^Next run tomorrow around (\\d{1,2}:\\d{2})\\s*AM\\s*(.*)$",
-      "replace": "下次运行：明天上午 $1 左右 $2"
+      "regex": "^Next run tomorrow around (\\d{1,2}:\\d{2})\\s*AM(\\s.*)?$",
+      "replace": "下次运行：明天上午 $1 左右$2"
     },
     {
-      "regex": "^Next run tomorrow around (\\d{1,2}:\\d{2})\\s*PM\\s*(.*)$",
-      "replace": "下次运行：明天下午 $1 左右 $2"
+      "regex": "^Next run tomorrow around (\\d{1,2}:\\d{2})\\s*PM(\\s.*)?$",
+      "replace": "下次运行：明天下午 $1 左右$2"
     },
     {
-      "regex": "^Next run today around (\\d{1,2}:\\d{2})\\s*AM\\s*(.*)$",
-      "replace": "下次运行：今天上午 $1 左右 $2"
+      "regex": "^Next run today around (\\d{1,2}:\\d{2})\\s*AM(\\s.*)?$",
+      "replace": "下次运行：今天上午 $1 左右$2"
     },
     {
-      "regex": "^Next run today around (\\d{1,2}:\\d{2})\\s*PM\\s*(.*)$",
-      "replace": "下次运行：今天下午 $1 左右 $2"
+      "regex": "^Next run today around (\\d{1,2}:\\d{2})\\s*PM(\\s.*)?$",
+      "replace": "下次运行：今天下午 $1 左右$2"
     },
     {
       "regex": "^(.+?)\\s*\\(Low\\)\\s*·\\s*This computer$",
@@ -2750,7 +2794,8 @@
     },
     {
       "regex": "^Running\\s+(.+)$",
-      "replace": "正在运行 $1"
+      "replace": "正在运行 $1",
+      "allowMixedCJK": true
     },
     {
       "regex": "^Yes, and always allow\\s+(.+)$",
@@ -2834,6 +2879,10 @@
     {
       "regex": "^(\\d+)\\s+subagents?\\s+(?:completed|finished)$",
       "replace": "$1 个子智能体已完成"
+    },
+    {
+      "regex": "^([A-Za-z0-9][\\w./:-]{0,80})\\s+finished$",
+      "replace": "$1 已完成"
     },
     {
       "regex": "^(\\d+)\\s+subagents?$",

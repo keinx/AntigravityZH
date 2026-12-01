@@ -2,7 +2,9 @@ package launcher
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -66,8 +68,8 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 	}
 
 	stampPath := filepath.Join(runtimeDir, "runtime_stamp.json")
-	bundleFP := assets.BundleFingerprint()
-	extSig := statFileSig(externalDictPath)
+	bundleFP := assets.BundleFingerprint() + "|merge-v" + dictMergeVersion
+	extSig := externalDictSig(externalDictPath)
 
 	if runtimeStampMatches(stampPath, bundleFP, extSig, outPaths) {
 		return paths, nil
@@ -105,6 +107,26 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 	}
 	writeRuntimeStamp(stampPath, bundleFP, extSig, outPaths)
 	return paths, nil
+}
+
+// dictMergeVersion must change whenever buildMergedDict's output for the same inputs changes,
+// so warm launches regenerate the merged dictionary instead of trusting a stale stamp.
+const dictMergeVersion = "2"
+
+// externalDictSig adds a content hash to size+mtime: editors and sync tools can rewrite a file
+// with identical size and a preserved/coarse mtime, which would otherwise skip the re-merge.
+func externalDictSig(path string) string {
+	sig := statFileSig(path)
+	if sig == "" {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return sig
+	}
+	h := fnv.New64a()
+	_, _ = h.Write(data)
+	return fmt.Sprintf("%s:%016x", sig, h.Sum64())
 }
 
 func statFileSig(path string) string {
@@ -170,10 +192,10 @@ func writeRuntimeStamp(stampPath, bundleFP, extSig string, outPaths []string) {
 	}
 }
 
-func mergeStringMap(baseObj, extObj *minijson.Object, key string) {
+func mergeStringMap(baseObj, extObj *minijson.Object, key string) error {
 	extMap, ok := extObj.GetObject(key)
 	if !ok || len(extMap.Fields) == 0 {
-		return
+		return nil
 	}
 	baseMap, ok := baseObj.GetObject(key)
 	if !ok {
@@ -185,15 +207,19 @@ func mergeStringMap(baseObj, extObj *minijson.Object, key string) {
 		idx[baseMap.Fields[i].Key] = i
 	}
 	for _, f := range extMap.Fields {
-		if s, ok := f.Value.(string); ok {
-			if pos, exists := idx[f.Key]; exists {
-				baseMap.Fields[pos].Value = s
-			} else {
-				idx[f.Key] = len(baseMap.Fields)
-				baseMap.Fields = append(baseMap.Fields, minijson.Field{Key: f.Key, Value: s})
-			}
+		s, ok := f.Value.(string)
+		if !ok {
+			// Silently dropping a typo'd entry (number/null/object) leaves users wondering why it has no effect.
+			return fmt.Errorf("%s[%q] must be a string", key, f.Key)
+		}
+		if pos, exists := idx[f.Key]; exists {
+			baseMap.Fields[pos].Value = s
+		} else {
+			idx[f.Key] = len(baseMap.Fields)
+			baseMap.Fields = append(baseMap.Fields, minijson.Field{Key: f.Key, Value: s})
 		}
 	}
+	return nil
 }
 
 func buildMergedDict(baseBytes []byte, externalDictPath string) ([]byte, error) {
@@ -219,9 +245,11 @@ func buildMergedDict(baseBytes []byte, externalDictPath string) ([]byte, error) 
 		return nil, fmt.Errorf("invalid external dict %s: %w", externalDictPath, err)
 	}
 
-	mergeStringMap(baseObj, extObj, "menus")
-	mergeStringMap(baseObj, extObj, "exact")
-	mergeStringMap(baseObj, extObj, "attributes")
+	for _, key := range []string{"menus", "exact", "attributes"} {
+		if err := mergeStringMap(baseObj, extObj, key); err != nil {
+			return nil, fmt.Errorf("invalid external dict %s: %w", externalDictPath, err)
+		}
+	}
 
 	if extPatterns, ok := extObj.GetArray("patterns"); ok && len(extPatterns) > 0 {
 		basePatterns, _ := baseObj.GetArray("patterns")
@@ -293,9 +321,29 @@ func writeIfChanged(path string, content []byte) error {
 // injects aglaunch_hook.js into Electron's main process before dist/main.js executes,
 // resumes execution, and returns immediately (0 MB resident memory).
 func Launch(exePath string, args []string, rt RuntimePaths, debug bool) error {
+	const maxAttempts = 3
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		retry, err := launchOnce(exePath, args, rt, debug)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if !retry {
+			break
+		}
+	}
+	return lastErr
+}
+
+// errExitedEarly marks a child that quit before the inspector answered (e.g. the inspector
+// port was taken between PickFreePort and Electron binding it); a fresh port may succeed.
+var errExitedEarly = errors.New("Antigravity exited before the launcher hook was injected")
+
+func launchOnce(exePath string, args []string, rt RuntimePaths, debug bool) (retry bool, err error) {
 	port, err := inspector.PickFreePort()
 	if err != nil {
-		return fmt.Errorf("allocate inspector port: %w", err)
+		return false, fmt.Errorf("allocate inspector port: %w", err)
 	}
 
 	launchArgs := make([]string, 0, len(args)+1)
@@ -330,25 +378,42 @@ func Launch(exePath string, args []string, rt RuntimePaths, debug bool) error {
 	cmd.Env = env
 
 	// Detach child process so AntigravityZH exits immediately after injection.
-	applyDetachedSysProcAttr(cmd)
-
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start Antigravity: %w", err)
+	cmd, err = startDetached(cmd)
+	if err != nil {
+		return false, fmt.Errorf("start Antigravity: %w", err)
 	}
 
-	if resumed, err := inspector.InjectAndResume(port, filepath.ToSlash(rt.HookPath), 10*time.Second); err != nil {
-		if cmd.Process != nil {
-			if !resumed {
-				_ = cmd.Process.Kill()
-				_ = cmd.Wait()
-			} else {
-				_ = cmd.Process.Release()
-			}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+
+	type injectResult struct {
+		resumed bool
+		err     error
+	}
+	injected := make(chan injectResult, 1)
+	go func() {
+		resumed, err := inspector.InjectAndResume(port, filepath.ToSlash(rt.HookPath), injectTimeout)
+		injected <- injectResult{resumed, err}
+	}()
+
+	select {
+	case waitErr := <-exited:
+		if waitErr != nil {
+			return true, fmt.Errorf("%w: %v", errExitedEarly, waitErr)
 		}
-		return fmt.Errorf("inject launcher hook: %w", err)
+		return true, errExitedEarly
+	case res := <-injected:
+		if res.err != nil {
+			if !res.resumed && cmd.Process != nil {
+				_ = cmd.Process.Kill()
+				<-exited
+			}
+			return false, fmt.Errorf("inject launcher hook: %w", res.err)
+		}
 	}
-	if cmd.Process != nil {
-		_ = cmd.Process.Release()
-	}
-	return nil
+	return false, nil
 }
+
+// injectTimeout leaves room for slow cold starts (e.g. antivirus scanning Electron) while the
+// child is alive; a child that exits is detected immediately through cmd.Wait().
+const injectTimeout = 30 * time.Second

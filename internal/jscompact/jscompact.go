@@ -35,18 +35,38 @@ func Compact(src []byte) ([]byte, error) {
 	isRegexKeyword := func(word string) bool {
 		switch word {
 		case "return", "case", "throw", "in", "of", "typeof", "void",
-			"delete", "new", "else", "do", "yield", "await":
+			"delete", "new", "else", "do", "yield", "await", "instanceof", "default":
 			return true
 		default:
 			return false
 		}
 	}
 
+	// Quote state survives line breaks so a backslash line continuation inside '...' or "..."
+	// keeps the next line verbatim (trimming it would change the string's value).
+	inSingle := false
+	inDouble := false
+	// verbatimNext is set when a line ends in a state we cannot be sure about (open string or
+	// regex); the following line is then emitted untouched instead of trimmed/comment-stripped.
+	verbatimNext := false
+
 	advanceState := func(s string) {
-		inSingle := false
-		inDouble := false
 		inRegex := false
 		inRegexClass := false
+		defer func() {
+			if inSingle || inDouble {
+				verbatimNext = true
+				if !strings.HasSuffix(s, "\\") {
+					// Not a continuation: unterminated literal (or a misparse). Don't let it leak further.
+					inSingle, inDouble = false, false
+				}
+			}
+			if inRegex {
+				// Regex literals cannot span lines, so this was a division we misread as a regex.
+				verbatimNext = true
+				regexAllowed = false
+			}
+		}()
 		for i := 0; i < len(s); i++ {
 			c := s[i]
 			if inBlockComment {
@@ -181,6 +201,16 @@ func Compact(src []byte) ([]byte, error) {
 	}
 
 	for _, line := range lines {
+		if verbatimNext || inSingle || inDouble {
+			verbatimNext = false
+			if !first {
+				out.WriteByte('\n')
+			}
+			out.WriteString(line)
+			first = false
+			advanceState(line)
+			continue
+		}
 		if inTemplateText() {
 			if !first {
 				out.WriteByte('\n')
@@ -239,9 +269,9 @@ func Compact(src []byte) ([]byte, error) {
 		first = false
 		advanceState(trimmed)
 	}
-	if len(tplStack) != 0 || inBlockComment || strippingBlockComment {
-		return nil, fmt.Errorf("unbalanced JS state after compaction (tplDepth=%d, inBlockComment=%v, strippingBlockComment=%v)",
-			len(tplStack), inBlockComment, strippingBlockComment)
+	if len(tplStack) != 0 || inBlockComment || strippingBlockComment || inSingle || inDouble {
+		return nil, fmt.Errorf("unbalanced JS state after compaction (tplDepth=%d, inBlockComment=%v, strippingBlockComment=%v, inString=%v)",
+			len(tplStack), inBlockComment, strippingBlockComment, inSingle || inDouble)
 	}
 	return []byte(out.String()), nil
 }

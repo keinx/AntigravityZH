@@ -56,9 +56,16 @@ func SaveConfig(configPath, exePath string) error {
 	raw := &minijson.Object{}
 	if existing, err := os.ReadFile(configPath); err == nil {
 		existing = bytes.TrimPrefix(existing, []byte{0xEF, 0xBB, 0xBF})
-		if parsed, pErr := minijson.ParseObject(existing); pErr == nil {
+		if len(bytes.TrimSpace(existing)) > 0 {
+			parsed, pErr := minijson.ParseObject(existing)
+			if pErr != nil {
+				// Never overwrite a hand-edited config that fails to parse; that would wipe i18n/skin/theme settings.
+				return fmt.Errorf("%s is not valid JSON, refusing to overwrite it: %w", configPath, pErr)
+			}
 			raw = parsed
 		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	raw.SetDefault("version", 1)
 	raw.Set("antigravity_exe", exePath)

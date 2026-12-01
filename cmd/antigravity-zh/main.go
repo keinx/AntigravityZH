@@ -85,7 +85,9 @@ func main() {
 			winui.MessageBoxError(appTitle, fmt.Sprintf("所选路径无效或不存在可执行文件：\n%s", exePath))
 			os.Exit(1)
 		}
-		_ = locator.SaveConfig(configPath, exePath)
+		if saveErr := locator.SaveConfig(configPath, exePath); saveErr != nil {
+			winui.MessageBoxError(appTitle, fmt.Sprintf("保存 Antigravity 路径失败（本次仍会继续启动）：%v", saveErr))
+		}
 	}
 
 	runtimeDir := getRuntimeDir()
@@ -112,7 +114,8 @@ func main() {
 		if !ok {
 			return
 		}
-		if closeErr := proc.CloseAndWait(procName, 4*time.Second); closeErr != nil {
+		// Give the IDE time to finish its own "save changes?" prompts before force-terminating.
+		if closeErr := proc.CloseAndWait(procName, 15*time.Second); closeErr != nil {
 			winui.MessageBoxError(appTitle, fmt.Sprintf("关闭正在运行的 Antigravity 失败：%v\n\n请手动退出 Antigravity 后重试。", closeErr))
 			os.Exit(1)
 		}

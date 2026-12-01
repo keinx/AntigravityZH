@@ -745,8 +745,8 @@
       ? init.skinImageDataUrl
       : ((window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.getState === 'function' && window.__AGL_SKIN__.getState().imageDataUrl) || ''),
     meta: Object.assign({
-      launcherVersion: '2.36.0.1',
-      dictVersion: '2.36.0.1',
+      launcherVersion: '2.36.0.3',
+      dictVersion: '2.36.0.3',
       cacheCount: 0,
       configPath: '',
       configBaseDir: '',
@@ -777,7 +777,22 @@
   let pendingAppearanceSyncTimer = null;
   let pendingOpenLauncherTab = false;
   let pendingOpenLauncherTimer = null;
+  const sessionTimers = new Set();
   let checkTimer = null;
+
+  function sessionTimeout(fn, ms) {
+    const id = setTimeout(() => {
+      sessionTimers.delete(id);
+      fn();
+    }, ms);
+    sessionTimers.add(id);
+    return id;
+  }
+
+  function clearSessionTimers() {
+    for (const id of sessionTimers) clearTimeout(id);
+    sessionTimers.clear();
+  }
   let noticeTimer = null;
   let currentNotice = null;
   let sampledNativeLayout = null;
@@ -1875,10 +1890,11 @@
         pendingSplashPatch = null;
         if (toSend) {
           sendLauncherMsg({ type: 'splash:update-config', patch: toSend });
+          syncSettingsPaneUI();
         }
       }, 180);
       if (patch && patch.minDuration !== undefined && activePane && activePane.__refs) {
-        const s = getStrings();
+        const s = getStrings(state.i18n.enabled);
         const sm = state.meta.splashMeta || {};
         if (state.splash.enabled && state.splash.mediaPath && sm.valid) {
           const nextSub = s.splashStatusActive(state.splash.endMode, state.splash.minDuration, state.splash.muted, sm.mediaKind || 'video');
@@ -2076,7 +2092,6 @@
   function findAppearanceCombobox(container) {
     if (!container) return null;
     const triggers = container.querySelectorAll('button[role="combobox"], button[aria-haspopup], [role="combobox"], button');
-    let fallback = null;
     for (let i = 0; i < triggers.length; i++) {
       const btn = triggers[i];
       if (btn.closest && btn.closest('[data-aglaunch-ui]')) continue;
@@ -2086,9 +2101,8 @@
         btn.hasAttribute('aria-haspopup') ||
         btn.hasAttribute('aria-expanded');
       if (hasPopup) return { trigger: btn, currentPolarity: pol };
-      if (!fallback) fallback = { trigger: btn, currentPolarity: pol };
     }
-    return fallback;
+    return null;
   }
 
   function setReactSelectValue(selectEl, value) {
@@ -2187,8 +2201,16 @@
         return true;
       }
       triggerNativeClick(combo.trigger);
-      setTimeout(() => {
-        const popOpts = document.querySelectorAll('[role="option"], [role="menuitem"], [role="menuitemradio"], [data-radix-popper-content-wrapper] button, [role="listbox"] button, [role="menu"] button');
+      sessionTimeout(() => {
+        if (!activeDialog || !activeDialog.isConnected) return;
+        const controlsId = combo.trigger.getAttribute('aria-controls');
+        let popup = controlsId ? document.getElementById(controlsId) : null;
+        if (!popup) {
+          const pops = document.querySelectorAll('[data-radix-popper-content-wrapper], [role="listbox"], [role="menu"]');
+          popup = pops.length > 0 ? pops[pops.length - 1] : null;
+        }
+        if (!popup) return;
+        const popOpts = popup.querySelectorAll('[role="option"], [role="menuitem"], [role="menuitemradio"], button');
         for (let i = 0; i < popOpts.length; i++) {
           const opt = popOpts[i];
           if (opt === combo.trigger) continue;
@@ -2241,7 +2263,7 @@
 
     // If the hidden native Appearance view is already mounted, apply immediately.
     if (tryApplyAppearanceInHost(desiredPolarity)) {
-      setTimeout(() => syncSettingsPaneUI(), 100);
+      sessionTimeout(syncSettingsPaneUI, 100);
       return;
     }
 
@@ -2261,7 +2283,7 @@
       attempts++;
       if (tryApplyAppearanceInHost(desiredPolarity)) {
         pendingAppearanceSyncTimer = null;
-        setTimeout(() => syncSettingsPaneUI(), 100);
+        sessionTimeout(syncSettingsPaneUI, 100);
         return;
       }
       if (attempts < 8) {
@@ -2757,7 +2779,7 @@
     r.i18nAutoSwitch.disabled = !state.i18n.enabled;
 
     setText(r.dictCacheRow.label, s.dictCacheLabel);
-    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || '2.36.0.1', state.meta.cacheCount || 0));
+    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || '2.36.0.3', state.meta.cacheCount || 0));
     setText(r.clearCacheBtn, s.clearCache);
     setText(r.exportDictBtn, s.exportDict);
 
@@ -2999,7 +3021,7 @@
     // Section 3: General
     setText(r.genSecTitle, s.generalSection);
     setText(r.configRow.label, s.configDirLabel);
-    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.36.0.1'));
+    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.36.0.3'));
     setText(r.openDirBtn, s.openConfigDir);
     setText(r.homepageBtn, s.homepage);
   }
@@ -3844,6 +3866,9 @@
 
   function resetSettingsSession() {
     deactivateLauncherTab();
+    clearSessionTimers();
+    clearPendingOpenLauncherTab();
+    savedNativeAppearance = null;
     if (pendingAppearanceSyncTimer) {
       clearTimeout(pendingAppearanceSyncTimer);
       pendingAppearanceSyncTimer = null;
@@ -3926,6 +3951,8 @@
   function ensureInjectedIntoSettings() {
     const ctx = findSettingsContext();
     if (!ctx) {
+      // A still-attached dialog that is momentarily too small (animation, narrow window) keeps its session.
+      if (activeDialog && activeDialog.isConnected) return false;
       if (activeDialog || isLauncherTabActive) {
         resetSettingsSession();
       }
@@ -4043,9 +4070,9 @@
       document.dispatchEvent(new KeyboardEvent('keydown', evInit));
       window.dispatchEvent(new KeyboardEvent('keydown', evInit));
     }
-    setTimeout(() => {
+    sessionTimeout(() => {
       if (!ensureInjectedIntoSettings()) {
-        setTimeout(() => ensureInjectedIntoSettings(), 260);
+        sessionTimeout(ensureInjectedIntoSettings, 260);
       }
     }, 120);
   }
@@ -4066,8 +4093,8 @@
     return null;
   }
 
-  const APP_MENU_VER_RE = /^(?:Version|版本)\s+[\d.]+$/i;
-  const APP_MENU_UPDATE_RE = /^(?:Check for Updates|检查更新)(?:\.{3}|…)?$/i;
+  // The update row's label follows the updater state (MenuUpdateStep), not just "Check for Updates".
+  const APP_MENU_UPDATE_RE = /^(?:Check(?:ing)? for Updates|Downloading Update|Restart to Update|(?:正在)?检查更新(?:中)?|正在下载更新|重启以(?:完成)?更新)(?:\.{3}|…)?$/i;
   const APP_MENU_HINT_RE = /(?:Check for Updates|检查更新)/i;
   const APP_MENU_SETTINGS_RE = /^(?:Settings|设置)(?:\s*(?:Ctrl|Cmd|⌘|Alt|Shift).*)?$/i;
   const APP_MENU_SKIP_SUBTREE_SEL = '[data-aglaunch-ui], .monaco-editor, .xterm, .cm-editor, pre, code, svg, main, [role="main"]';
@@ -4103,6 +4130,33 @@
     return null;
   }
 
+  const APP_MENU_ROW_SEL = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], button, a, li';
+  const APP_MENU_VER_ANY_RE = /(?:^|\s)(?:Version|版本)\s*v?\d+(?:\.\d+)+/i;
+
+  // The clickable row for a label: the nearest menu-item-like ancestor, otherwise the outermost
+  // single-child wrapper (a row is whatever its siblings are the other menu entries of).
+  function findAppMenuRow(el, root) {
+    if (!el) return null;
+    const semantic = el.closest ? el.closest(APP_MENU_ROW_SEL) : null;
+    let row = semantic && semantic !== root && root.contains(semantic) ? semantic : el;
+    for (let depth = 0; depth < 6 && row.parentElement && row.parentElement !== root && row.parentElement !== document.body; depth++) {
+      if (row.parentElement.childElementCount !== 1) break;
+      row = row.parentElement;
+    }
+    return row === root ? null : row;
+  }
+
+  function menuScopeHasVersion(row, root) {
+    let scope = row.parentElement;
+    for (let depth = 0; scope && depth < 4; depth++) {
+      const txt = (scope.textContent || '').slice(0, 600);
+      if (APP_MENU_VER_ANY_RE.test(txt)) return true;
+      if (scope === root) break;
+      scope = scope.parentElement;
+    }
+    return false;
+  }
+
   function injectLauncherItemIntoMenuRoot(root) {
     if (!root || !root.isConnected) return false;
     if (root.querySelector && root.querySelector('[data-aglaunch-appmenu-item="1"]')) {
@@ -4128,17 +4182,14 @@
       scannedTextNodes++;
       const raw = (tn.nodeValue || '').trim();
       if (!APP_MENU_UPDATE_RE.test(raw)) continue;
-      let updateRow = tn.parentElement;
-      for (let depth = 0; updateRow && updateRow !== document.body && depth < 5; depth++, updateRow = updateRow.parentElement) {
+      const updateRow = findAppMenuRow(tn.parentElement, root);
+      if (!updateRow) continue;
+      {
         const container = updateRow.parentElement;
-        if (!container) break;
-        let prev = updateRow.previousElementSibling;
-        while (prev && (prev.tagName === 'HR' || prev.getAttribute('role') === 'separator' || !(prev.textContent || '').trim())) {
-          prev = prev.previousElementSibling;
-        }
-        if (!prev) continue;
-        const prevTxt = (prev.textContent || '').trim();
-        if (!APP_MENU_VER_RE.test(prevTxt)) continue;
+        if (!container) continue;
+        // Only the app menu carries "Version x.y.z"; it need not be the adjacent row
+        // (groups, separators or hidden rows may sit in between).
+        if (!menuScopeHasVersion(updateRow, root)) continue;
 
         if (container.querySelector('[data-aglaunch-appmenu-item="1"]')) {
           syncAppMenuItemsLabel();
@@ -4196,9 +4247,9 @@
               pendingOpenLauncherTab = false;
             }, 2500);
             settingsItem.click();
-            setTimeout(() => {
+            sessionTimeout(() => {
               if (!ensureInjectedIntoSettings()) {
-                setTimeout(() => ensureInjectedIntoSettings(), 260);
+                sessionTimeout(ensureInjectedIntoSettings, 260);
               }
             }, 120);
           } else {
@@ -4224,7 +4275,7 @@
       }
       if (fromObserver) return false;
     }
-    const menus = document.querySelectorAll('[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper]');
+    const menus = document.querySelectorAll('[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper], [data-browser-occluder]');
     for (let i = 0; i < menus.length; i++) {
       if (injectLauncherItemIntoMenuRoot(menus[i])) return true;
     }
@@ -4303,20 +4354,42 @@
   function boot() {
     if (!document.body) return;
 
+    window.addEventListener('pagehide', () => {
+      if (splashPatchTimer) {
+        clearTimeout(splashPatchTimer);
+        splashPatchTimer = null;
+      }
+      if (pendingSplashPatch) {
+        const toSend = pendingSplashPatch;
+        pendingSplashPatch = null;
+        sendLauncherMsg({ type: 'splash:update-config', patch: toSend });
+      }
+    });
+
     let resizeResampleRaf = 0;
+    let lastResizeW = window.innerWidth;
+    let lastResizeH = window.innerHeight;
+    let lastResizeDpr = window.devicePixelRatio || 1;
     window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const dpr = window.devicePixelRatio || 1;
+      if (Math.abs(w - lastResizeW) < 1 && Math.abs(h - lastResizeH) < 1 && dpr === lastResizeDpr) return;
+      lastResizeW = w;
+      lastResizeH = h;
+      lastResizeDpr = dpr;
       if (isLauncherTabActive) {
         scheduleSyncPaneMaxHeight();
       } else if (activeContentHost && activeContentHost.isConnected) {
         lastSampledTabSig = '';
-        if (!resizeResampleRaf) {
-          resizeResampleRaf = requestAnimationFrame(() => {
-            resizeResampleRaf = 0;
-            if (!isLauncherTabActive && activeContentHost && activeContentHost.isConnected) {
-              sampleNativeSettingsStyles(activeContentHost);
-            }
-          });
-        }
+        // Trailing debounce: a window drag fires dozens of resize events; sample once it settles.
+        if (resizeResampleRaf) clearTimeout(resizeResampleRaf);
+        resizeResampleRaf = setTimeout(() => {
+          resizeResampleRaf = 0;
+          if (!isLauncherTabActive && activeContentHost && activeContentHost.isConnected) {
+            sampleNativeSettingsStyles(activeContentHost);
+          }
+        }, 140);
       }
     });
 
@@ -4330,11 +4403,34 @@
     }
 
     if (window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.subscribe === 'function') {
+      let skinImageRequested = false;
+      let skinTransientSyncTimer = null;
       window.__AGL_SKIN__.subscribe((snap) => {
+        const hadImage = Boolean(state.skinImageDataUrl);
         state.skin = Object.assign({}, snap.config);
         state.skinImageDataUrl = snap.imageDataUrl;
+        if (snap.imageDataUrl) {
+          skinImageRequested = false;
+        } else if (hadImage && !skinImageRequested && isLauncherTabActive && state.skin.imagePath) {
+          // The skin engine frees its wallpaper when disabled; keep the visible thumbnail populated.
+          skinImageRequested = true;
+          sendLauncherMsg({ type: 'skin:ensure-image' });
+        }
         state.meta.skinMeta = Object.assign({}, snap.meta);
-        if (!suppressSkinSubSync) syncSettingsPaneUI();
+        if (suppressSkinSubSync) return;
+        if (snap.transient) {
+          if (skinTransientSyncTimer) clearTimeout(skinTransientSyncTimer);
+          skinTransientSyncTimer = setTimeout(() => {
+            skinTransientSyncTimer = null;
+            syncSettingsPaneUI();
+          }, 200);
+          return;
+        }
+        if (skinTransientSyncTimer) {
+          clearTimeout(skinTransientSyncTimer);
+          skinTransientSyncTimer = null;
+        }
+        syncSettingsPaneUI();
       });
     }
 
@@ -4369,7 +4465,11 @@
       });
     }
 
-    const MO_COMBINED_MENU_DIALOG_SEL = '[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper], [role="dialog"], [aria-modal="true"], dialog';
+    const MO_COMBINED_MENU_DIALOG_SEL = '[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper], [data-browser-occluder], [role="dialog"], [aria-modal="true"], dialog';
+    const MO_MENU_SEL = '[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper], [data-browser-occluder]';
+    // Text-level tags that never host the app menu or the settings dialog (menus may be <ul>/<button>
+    // based, so list/interactive tags must NOT be listed here); skipping them keeps streamed chat cheap.
+    const MO_LEAF_TAGS = new Set(['PRE', 'CODE', 'P', 'SPAN', 'SVG', 'svg', 'B', 'I', 'EM', 'STRONG', 'IMG', 'BR', 'HR', 'KBD', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'CANVAS', 'VIDEO', 'path', 'g']);
 
     const obs = new MutationObserver((mutations) => {
       if (activeDialog && !activeDialog.isConnected) {
@@ -4400,19 +4500,19 @@
             const added = m.addedNodes[j];
             if (!added || added.nodeType !== 1) continue;
             const aTag = added.tagName;
-            if (!hasOpenSettings && (aTag === 'PRE' || aTag === 'CODE' || aTag === 'P' || aTag === 'SPAN' || aTag === 'LI' || aTag === 'SVG')) {
-              continue;
-            }
-            const isMenuEl = added.matches('[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper]');
-            const isSettingsEl = !hasOpenSettings && added.matches('[role="dialog"], [aria-modal="true"], dialog, main, [role="main"]');
+            const isMenuEl = added.matches(MO_MENU_SEL);
             if (isMenuEl) {
               scheduleAppMenuCheck(added);
-            } else if (isSettingsEl) {
+              continue;
+            }
+            if (MO_LEAF_TAGS.has(aTag)) continue;
+            const isSettingsEl = !hasOpenSettings && added.matches('[role="dialog"], [aria-modal="true"], dialog, main, [role="main"]');
+            if (isSettingsEl) {
               sawSettings = true;
             } else if (added.childElementCount > 0) {
               const hit = added.querySelector && added.querySelector(MO_COMBINED_MENU_DIALOG_SEL);
               if (hit) {
-                if (hit.matches('[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper]')) {
+                if (hit.matches(MO_MENU_SEL)) {
                   scheduleAppMenuCheck(hit);
                 } else if (!hasOpenSettings) {
                   sawSettings = true;

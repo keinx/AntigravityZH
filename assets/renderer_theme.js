@@ -467,13 +467,18 @@
     'pre',
     'code',
     'canvas',
-    'video'
+    'video',
+    '.markdown',
+    '.markdown-body',
+    '.prose'
   ].join(',');
   const STRUCTURAL_TAGS = new Set(['DIV', 'MAIN', 'ASIDE', 'NAV', 'SECTION', 'HEADER', 'FOOTER', 'ARTICLE']);
   const SKIP_SELF_SELECTOR = 'button, a, input, textarea, select, [role="button"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], [role="tooltip"]';
   const MODAL_SELECTOR = '[role="dialog"], [aria-modal="true"], dialog, [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]';
 
   let scanTimer = null;
+  let scanIdleHandle = 0;
+  let scanDirtyWhileHidden = false;
   let pendingForceRescan = false;
   let lastAppliedPolarity = '';
   let lastAppearanceSig = '';
@@ -529,7 +534,6 @@
         display: none;
         z-index: -9999;
         contain: strict;
-        transform: translateZ(0);
       }
       #${BACKDROP_ID} svg {
         width: 100%;
@@ -567,14 +571,15 @@
         background-color: rgba(var(--aglt-sidebar-rgb), max(0.32, var(--aglaunch-surface-alpha, 0.45))) !important;
       }
       /* Prevent nested neutral/sticky sidebar wrappers & headers from showing mismatched cool-gray patches */
-      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where(div, section, header, footer, nav, ul, li, a, button):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-ui]):not(:hover):not([aria-selected="true"]):not([aria-current="page"]):not([data-active="true"]):not([data-state="active"]) {
+      /* Exclusions live inside :where() so the hover/selected rules below always out-rank this reset. */
+      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where(div, section, header, footer, nav, ul, li, a, button):where(:not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-ui]):not([aria-selected="true"]):not([aria-current="page"]):not([data-active="true"]):not([data-state="active"]):not([data-selected="true"])) {
         background-color: transparent !important;
         background-image: none !important;
       }
       html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where(a, button, [role="button"], [role="treeitem"], [role="listitem"]):not([data-aglaunch-theme-cta="1"]):hover {
         background-color: var(--aglt-hover-bg) !important;
       }
-      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where([aria-selected="true"], [aria-current="page"], [data-active="true"], [data-state="active"]):not([data-aglaunch-theme-cta="1"]) {
+      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where([aria-selected="true"], [aria-current="page"], [data-active="true"], [data-state="active"], [data-selected="true"]):not([data-aglaunch-theme-cta="1"]) {
         background-color: var(--aglt-accent-soft) !important;
       }
       html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-surface="panel"] {
@@ -582,7 +587,11 @@
         border-color: var(--aglt-panel-border) !important;
         box-shadow: var(--aglt-panel-shadow, none) !important;
       }
-      html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"] [data-aglaunch-theme-surface="panel"] {
+      /* Neutral fills inside the main canvas (chat bubbles, inline cards): recolor only, no card chrome. */
+      html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-surface="inset"] {
+        background-color: var(--aglt-panel-bg) !important;
+      }
+      html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"] :is([data-aglaunch-theme-surface="panel"], [data-aglaunch-theme-surface="inset"]) {
         background-color: rgba(var(--aglt-panel-rgb), max(0.36, var(--aglaunch-surface-alpha, 0.45))) !important;
       }
       html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-surface="modal"] {
@@ -612,7 +621,7 @@
       }
 
       /* High-legibility text & input harmonization (excluding code editors & launcher overlay UI) */
-      html[data-aglaunch-theme-active="1"] :where(h1, h2, h3, button, a, input, textarea, [contenteditable="true"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-ui]):not(:is([data-aglaunch-ui], .monaco-editor, .xterm, pre) *):not(code) {
+      html[data-aglaunch-theme-active="1"] :where(h1, h2, h3, button, a, input, textarea, [contenteditable="true"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-ui]):not(:is([data-aglaunch-ui], .monaco-editor, .xterm, .cm-editor, pre) *):not(code) {
         color: var(--aglt-fg);
       }
       html[data-aglaunch-theme-active="1"] :where(input, textarea):not([data-aglaunch-ui] *)::placeholder {
@@ -929,11 +938,8 @@
   function ensureBackdrop(presetId) {
     let el = document.getElementById(BACKDROP_ID);
     if (!presetId) {
-      if (el && el.dataset.renderedPreset) {
-        el.dataset.renderedPreset = '';
-        el.innerHTML = '';
-      }
-      return el;
+      if (el) el.remove();
+      return null;
     }
     if (!el) {
       el = document.createElement('div');
@@ -1080,6 +1086,10 @@
     try {
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
+      let anyModalOpen = true;
+      try {
+        anyModalOpen = document.querySelector(MODAL_SELECTOR) !== null;
+      } catch (_) {}
 
       const queueAttr = (el, attr, val) => {
         pendingAttrs.push({ el, attr, val });
@@ -1211,7 +1221,7 @@
                 : (node.className && typeof node.className.baseVal === 'string' ? node.className.baseVal : '');
               const inTopbar = rect.top <= 54;
               const inSidebar = rect.left <= 290 && rect.top > 42;
-              const inComposer = isInsideComposer(node) || rect.top >= vh * 0.58;
+              const inComposer = isInsideComposer(node);
               const isCompactIconOnly = !cText && interactive && interactive.getBoundingClientRect().width <= 44;
               const isTopCta = Boolean(interactive && (queuedCtas.has(interactive) || interactive.hasAttribute('data-aglaunch-theme-cta'))) || (inSidebar && rect.top < 110 && cText.length > 0);
 
@@ -1233,7 +1243,10 @@
               });
 
               if (!key && isSvg && inSidebar && rect.left < 56 && cText && cText.length <= 44 && rect.top > 120 && rect.top < vh - 64) {
-                if (!/(新建对话|自动化|自定义|设置|New|Automation|Custom|Setting|项目|对话列表|Projects|Conversations)/i.test(cText)) {
+                const disclosureHint = cls + ' ' + cAria + ' ' + (node.getAttribute('data-icon') || '') + ' ' + (node.getAttribute('data-lucide') || '');
+                const isDisclosure = /(chevron|caret|arrow|expand|collapse|disclosure|toggle)/i.test(disclosureHint) ||
+                  Boolean(interactive && interactive.hasAttribute && interactive.hasAttribute('aria-expanded') && interactive.querySelectorAll('svg').length > 1);
+                if (!isDisclosure && !/(新建对话|自动化|自定义|设置|New|Automation|Custom|Setting|项目|对话列表|Projects|Conversations)/i.test(cText)) {
                   key = 'folder';
                 }
               }
@@ -1241,6 +1254,7 @@
               if (key) {
                 queueAttr(node, 'data-agl-icon', key);
               } else {
+                if (existingKey) pendingRemovals.push({ el: node, attr: 'data-agl-icon' });
                 ignoredIcons.add(node);
               }
             } else if (rect.width > 34 || rect.height > 34) {
@@ -1263,7 +1277,8 @@
 
         const skinSurf = node.getAttribute('data-aglaunch-surface');
         if (skinSurf === 'sidebar' || skinSurf === 'canvas' || skinSurf === 'panel' || skinSurf === 'modal' || skinSurf === 'clear') {
-          queueAttr(node, 'data-aglaunch-theme-surface', skinSurf);
+          const mapped = skinSurf === 'panel' && hasAncestorThemeSurface(node, (s) => s === 'canvas') ? 'inset' : skinSurf;
+          queueAttr(node, 'data-aglaunch-theme-surface', mapped);
           continue;
         }
 
@@ -1293,16 +1308,18 @@
         }
 
         let isModal = false;
-        try {
-          isModal = Boolean(node.closest(MODAL_SELECTOR));
-        } catch (_) {}
+        if (anyModalOpen) {
+          try {
+            isModal = Boolean(node.closest(MODAL_SELECTOR));
+          } catch (_) {}
+        }
 
         if (isModal) {
           queueAttr(node, 'data-aglaunch-theme-surface', hasAncestorThemeSurface(node, (s) => s === 'modal') ? 'clear' : 'modal');
           continue;
         }
 
-        if (hasAncestorThemeSurface(node, (s) => s === 'sidebar' || s === 'panel')) {
+        if (hasAncestorThemeSurface(node, (s) => s === 'sidebar' || s === 'panel' || s === 'inset')) {
           queueAttr(node, 'data-aglaunch-theme-surface', 'clear');
           continue;
         }
@@ -1314,7 +1331,7 @@
           continue;
         }
 
-        queueAttr(node, 'data-aglaunch-theme-surface', 'panel');
+        queueAttr(node, 'data-aglaunch-theme-surface', hasAncestorThemeSurface(node, (s) => s === 'canvas') ? 'inset' : 'panel');
       }
     } finally {
       if (forceRefresh && prevThemeActive !== null) {
@@ -1333,18 +1350,113 @@
         item.el.setAttribute(item.attr, item.val);
       }
     }
+    syncLayoutResizeObserver();
+  }
+
+  // Splitter drags resize the sidebar/main area without a window resize; re-classify once they settle.
+  let layoutResizeObs = null;
+  let layoutResizeTimer = null;
+  const layoutObservedSizes = new Map();
+
+  function syncLayoutResizeObserver() {
+    if (typeof ResizeObserver !== 'function' || !document.body) return;
+    if (!layoutResizeObs) {
+      layoutResizeObs = new ResizeObserver((entries) => {
+        let changed = false;
+        for (let i = 0; i < entries.length; i++) {
+          const el = entries[i].target;
+          const rect = entries[i].contentRect;
+          const prev = layoutObservedSizes.get(el);
+          if (!prev) continue;
+          if (prev.w < 0) {
+            prev.w = rect.width;
+            prev.h = rect.height;
+            continue;
+          }
+          if (Math.abs(prev.w - rect.width) >= 2 || Math.abs(prev.h - rect.height) >= 2) {
+            prev.w = rect.width;
+            prev.h = rect.height;
+            changed = true;
+          }
+        }
+        if (!changed) return;
+        if (layoutResizeTimer) clearTimeout(layoutResizeTimer);
+        layoutResizeTimer = setTimeout(() => {
+          layoutResizeTimer = null;
+          resetScanCaches();
+          scheduleScan(false);
+        }, 220);
+      });
+    }
+    layoutObservedSizes.forEach((_, el) => {
+      if (!el.isConnected) {
+        layoutResizeObs.unobserve(el);
+        layoutObservedSizes.delete(el);
+      }
+    });
+    const targets = document.querySelectorAll('[data-aglaunch-theme-surface="sidebar"], [data-aglaunch-theme-surface="canvas"]');
+    for (let i = 0; i < targets.length && layoutObservedSizes.size < 12; i++) {
+      const el = targets[i];
+      if (layoutObservedSizes.has(el)) continue;
+      layoutObservedSizes.set(el, { w: -1, h: -1 });
+      layoutResizeObs.observe(el);
+    }
+  }
+
+  function disconnectLayoutResizeObserver() {
+    if (layoutResizeObs) layoutResizeObs.disconnect();
+    layoutObservedSizes.clear();
+    if (layoutResizeTimer) {
+      clearTimeout(layoutResizeTimer);
+      layoutResizeTimer = null;
+    }
+  }
+
+  function runScheduledScan() {
+    scanIdleHandle = 0;
+    if (!getPresetById(themeConfig.preset)) return;
+    if (document.hidden) {
+      scanDirtyWhileHidden = true;
+      return;
+    }
+    const force = pendingForceRescan;
+    pendingForceRescan = false;
+    scanThemeSurfacesAndIcons(force);
+  }
+
+  function cancelScheduledScan() {
+    if (scanTimer) {
+      clearTimeout(scanTimer);
+      scanTimer = null;
+    }
+    if (scanIdleHandle && typeof cancelIdleCallback === 'function') cancelIdleCallback(scanIdleHandle);
+    scanIdleHandle = 0;
   }
 
   function scheduleScan(forceRefresh) {
     if (!getPresetById(themeConfig.preset)) return;
     if (forceRefresh) pendingForceRescan = true;
+    if (document.hidden) {
+      scanDirtyWhileHidden = true;
+      return;
+    }
     if (scanTimer) clearTimeout(scanTimer);
     scanTimer = setTimeout(() => {
       scanTimer = null;
-      const force = pendingForceRescan;
-      pendingForceRescan = false;
-      scanThemeSurfacesAndIcons(force);
+      if (scanIdleHandle) return;
+      if (typeof requestIdleCallback === 'function') {
+        scanIdleHandle = requestIdleCallback(runScheduledScan, { timeout: 300 });
+      } else {
+        runScheduledScan();
+      }
     }, 90);
+  }
+
+  function onVisibilityChange() {
+    if (!document.hidden && scanDirtyWhileHidden) {
+      scanDirtyWhileHidden = false;
+      scheduleScan(false);
+    }
   }
 
   function onWindowResize() {
@@ -1375,11 +1487,10 @@
       if (domObs) domObs.disconnect();
       if (appearanceObs) appearanceObs.disconnect();
       window.removeEventListener('resize', onWindowResize);
-      if (scanTimer) {
-        clearTimeout(scanTimer);
-        scanTimer = null;
-      }
+      cancelScheduledScan();
+      disconnectLayoutResizeObserver();
       pendingForceRescan = false;
+      scanDirtyWhileHidden = false;
       observersAttached = false;
     }
   }
@@ -1491,10 +1602,12 @@
       }
     });
 
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     applyThemeVisuals();
 
     setTimeout(() => {
-      if (getPresetById(themeConfig.preset)) scanThemeSurfacesAndIcons();
+      if (getPresetById(themeConfig.preset)) scheduleScan(false);
     }, 750);
   }
 

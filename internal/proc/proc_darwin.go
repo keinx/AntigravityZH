@@ -47,12 +47,12 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 	}
 
 	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	for wait := pollStart; time.Now().Before(deadline); wait = nextPoll(wait) {
 		remaining, findErr := FindPIDsByName(exeName)
 		if findErr == nil && len(remaining) == 0 {
 			return nil
 		}
-		time.Sleep(150 * time.Millisecond)
+		time.Sleep(wait)
 	}
 
 	remaining, findErr := FindPIDsByName(exeName)

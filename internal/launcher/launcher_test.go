@@ -143,3 +143,53 @@ func TestSyncRuntimeFilesWarmStampFastPathAndInvalidation(t *testing.T) {
 		t.Fatalf("expected deleted runtime file to be restored: %v", err)
 	}
 }
+
+func TestSyncRuntimeFilesRejectsNonStringDictValues(t *testing.T) {
+	dir := t.TempDir()
+	extDict := filepath.Join(dir, "dict_zh_cn.json")
+	if err := os.WriteFile(extDict, []byte(`{"exact":{"Settings":123}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SyncRuntimeFiles(filepath.Join(dir, "runtime"), extDict); err == nil {
+		t.Fatal("expected a non-string dictionary value to be reported")
+	}
+}
+
+func TestSyncRuntimeFilesDetectsSameSizeSameMtimeEdit(t *testing.T) {
+	dir := t.TempDir()
+	rtDir := filepath.Join(dir, "runtime")
+	extDict := filepath.Join(dir, "dict_zh_cn.json")
+	if err := os.WriteFile(extDict, []byte(`{"exact":{"Settings":"设置甲"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(extDict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SyncRuntimeFiles(rtDir, extDict); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same byte length, mtime restored: only the content hash can tell the files apart.
+	if err := os.WriteFile(extDict, []byte(`{"exact":{"Settings":"设置乙"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(extDict, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	paths, err := SyncRuntimeFiles(rtDir, extDict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dictBytes, err := os.ReadFile(paths.DictPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var merged Dictionary
+	if err := json.Unmarshal(dictBytes, &merged); err != nil {
+		t.Fatal(err)
+	}
+	if merged.Exact["Settings"] != "设置乙" {
+		t.Fatalf("expected re-merge after content change, got %q", merged.Exact["Settings"])
+	}
+}
