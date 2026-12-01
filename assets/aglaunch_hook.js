@@ -6,7 +6,7 @@
 (function initAntigravityZH() {
   const MAX_SKIN_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
   const MAX_SPLASH_MEDIA_BYTES = 200 * 1024 * 1024; // 200 MB
-  const LAUNCHER_VERSION = '2.36.0.0';
+  const LAUNCHER_VERSION = '2.36.0.1';
   const HOMEPAGE_URL = 'https://github.com/keinx/AntigravityZH';
 
   const STATIC_IMAGE_MIME_BY_EXT = {
@@ -79,6 +79,9 @@
   };
 
   function clampNum(val, min, max, fallback) {
+    if (val === null || val === undefined || (typeof val === 'string' && val.trim() === '')) {
+      return fallback;
+    }
     const n = typeof val === 'number' ? val : Number(val);
     if (!Number.isFinite(n)) return fallback;
     if (n < min) return min;
@@ -205,7 +208,8 @@
     let end;
     if (m[1] === '') {
       const suffix = Number(m[2]);
-      if (!Number.isFinite(suffix) || suffix <= 0) return null;
+      if (!Number.isFinite(suffix)) return null;
+      if (suffix <= 0) return { unsatisfiable: true };
       start = Math.max(0, totalSize - suffix);
       end = totalSize - 1;
     } else {
@@ -405,15 +409,20 @@
       media.addEventListener('playing', markReady, { once: true });
       media.addEventListener('ended', () => emit('ended'));
       media.addEventListener('error', () => {
+        if (leaving) return;
         const code = media.error ? String(media.error.code) : 'unknown';
         emit('error', 'video_error_' + code);
       });
       const playPromise = media.play();
       if (playPromise && typeof playPromise.catch === 'function') {
         playPromise.catch(() => {
+          if (leaving) return;
           if (!media.muted) {
             media.muted = true;
-            media.play().catch((err) => emit('error', String(err && err.name || 'play_failed')));
+            media.play().catch((err) => {
+              if (leaving) return;
+              emit('error', String(err && err.name || 'play_failed'));
+            });
           } else {
             emit('error', 'play_failed');
           }
@@ -424,7 +433,10 @@
         markReady();
       } else {
         media.addEventListener('load', markReady, { once: true });
-        media.addEventListener('error', () => emit('error', 'image_error'));
+        media.addEventListener('error', () => {
+          if (leaving) return;
+          emit('error', 'image_error');
+        });
       }
     }
   })();
@@ -468,8 +480,8 @@
     }
     if (isTopLevel && clean === 'View') return null;
     if (map) {
-      if (map[rawLabel]) return map[rawLabel];
-      if (map[clean]) return map[clean];
+      if (Object.prototype.hasOwnProperty.call(map, rawLabel) && map[rawLabel]) return map[rawLabel];
+      if (Object.prototype.hasOwnProperty.call(map, clean) && map[clean]) return map[clean];
     }
     const rel = /^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|mos|month|months)\s+ago$/i.exec(clean);
     if (rel) {
@@ -600,40 +612,38 @@
 
   const dictVersion = (dict && typeof dict.version === 'string' && dict.version.trim()) || LAUNCHER_VERSION;
   const dictJsonStr = JSON.stringify(dict);
-  const menuMap = Object.assign({}, dict.menus || {});
+  const menuMap = Object.assign(Object.create(null), dict.menus || {});
   dict = null; // Free parsed dict object from Electron main-process heap.
 
   // Load optional auto-translation cache in isolated try/catch.
-  let autoCache = {};
+  let autoCache = Object.create(null);
   const MAX_CACHE_ENTRIES = 2000;
   try {
     if (cachePath && fs.existsSync(cachePath)) {
       const parsed = JSON.parse(stripUtf8Bom(fs.readFileSync(cachePath, 'utf8')));
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const keys = Object.keys(parsed);
-        if (keys.length > MAX_CACHE_ENTRIES) {
-          const trimmed = {};
-          const start = keys.length - MAX_CACHE_ENTRIES;
-          for (let i = start; i < keys.length; i++) {
-            trimmed[keys[i]] = parsed[keys[i]];
-          }
-          autoCache = trimmed;
-        } else {
-          autoCache = parsed;
+        const loaded = Object.create(null);
+        const start = keys.length > MAX_CACHE_ENTRIES ? keys.length - MAX_CACHE_ENTRIES : 0;
+        for (let i = start; i < keys.length; i++) {
+          loaded[keys[i]] = parsed[keys[i]];
         }
+        autoCache = loaded;
       }
     }
   } catch (err) {
     logDebug('Auto-cache corrupted, resetting: ' + String(err));
-    autoCache = {};
+    autoCache = Object.create(null);
   }
 
   let autoCacheSize = Object.keys(autoCache).length;
   let cacheJsonStr = JSON.stringify(autoCache);
+  let cacheJsonVersion = 0;
   let cacheJsonDirty = false;
   let cacheDiskDirty = false;
   let cacheSaving = false;
   let cacheSaveEpoch = 0;
+  let cachePendingUnlink = false;
   let cacheSaveTimer = null;
 
   function setAutoCacheEntry(key, val) {
@@ -650,6 +660,7 @@
       autoCacheSize++;
     }
     autoCache[key] = val;
+    cachePendingUnlink = false;
     cacheJsonDirty = true;
     cacheDiskDirty = true;
     scheduleSaveCache();
@@ -668,7 +679,9 @@
       const serialized = JSON.stringify(autoCache);
       cacheJsonStr = serialized;
       cacheJsonDirty = false;
+      cacheJsonVersion++;
       cacheDiskDirty = false;
+      let saveFailed = false;
       const tmp = `${cachePath}.${process.pid}.tmp`;
       fs.promises.writeFile(tmp, serialized, 'utf8')
         .then(() => {
@@ -678,12 +691,19 @@
           return fs.promises.rename(tmp, cachePath);
         })
         .catch((e) => {
+          saveFailed = true;
+          if (epoch === cacheSaveEpoch) cacheDiskDirty = true;
           logDebug('Cache save failed: ' + String(e));
           fs.promises.unlink(tmp).catch(() => {});
         })
         .finally(() => {
           cacheSaving = false;
-          if (cacheDiskDirty) scheduleSaveCache();
+          if (cachePendingUnlink && !cacheDiskDirty) {
+            cachePendingUnlink = false;
+            fs.promises.unlink(cachePath).catch(() => {});
+            return;
+          }
+          if (cacheDiskDirty && !saveFailed) scheduleSaveCache();
         });
     }, 1000);
     if (cacheSaveTimer && typeof cacheSaveTimer.unref === 'function') {
@@ -704,6 +724,7 @@
       const serialized = JSON.stringify(autoCache);
       cacheJsonStr = serialized;
       cacheJsonDirty = false;
+      cacheJsonVersion++;
       fs.writeFileSync(tmp, serialized, 'utf8');
       fs.renameSync(tmp, cachePath);
     } catch (e) {
@@ -715,7 +736,7 @@
   // --- Unified Launcher Config Persistence (preserving antigravity_exe & unknown fields) ---
   let rawConfigExtra = {};
   let launcherConfig = normalizeLauncherConfig(null);
-  let skinImageDataUrl = '';
+  let hasSkinImage = false;
   let skinImageDataUrlJson = '""';
   let skinImageLoadPromise = null;
   let skinImageLoadPath = '';
@@ -731,8 +752,9 @@
   let splashDialogOpen = false;
 
   function setSkinImageDataUrl(val) {
-    skinImageDataUrl = typeof val === 'string' ? val : '';
-    skinImageDataUrlJson = JSON.stringify(skinImageDataUrl);
+    const str = typeof val === 'string' ? val : '';
+    hasSkinImage = str.length > 0;
+    skinImageDataUrlJson = hasSkinImage ? JSON.stringify(str) : '""';
   }
 
   function resolveLocalFilePath(rawPath) {
@@ -877,6 +899,132 @@
     }
   }
 
+  async function inspectSplashMediaAsync(rawPath) {
+    const resolved = resolveLocalFilePath(rawPath);
+    if (!resolved) {
+      return {
+        valid: false,
+        resolvedPath: '',
+        mime: '',
+        meta: { mediaName: '', mediaKind: '', mediaSize: 0, mediaError: '', valid: false }
+      };
+    }
+    const mediaName = path.basename(resolved);
+    const ext = path.extname(resolved).toLowerCase();
+    const byExt = SPLASH_MEDIA_BY_EXT[ext];
+    if (!byExt) {
+      return {
+        valid: false,
+        resolvedPath: '',
+        mime: '',
+        meta: {
+          mediaName,
+          mediaKind: '',
+          mediaSize: 0,
+          mediaError: launcherConfig.i18n.enabled
+            ? '仅支持 MP4 / WebM / MOV / M4V / OGV 视频或 GIF / WebP 动图。'
+            : 'Only MP4 / WebM / MOV / M4V / OGV video or GIF / WebP image is supported.',
+          valid: false
+        }
+      };
+    }
+    try {
+      const stat = await fs.promises.stat(resolved);
+      if (!stat.isFile()) {
+        return {
+          valid: false,
+          resolvedPath: '',
+          mime: '',
+          meta: {
+            mediaName,
+            mediaKind: '',
+            mediaSize: 0,
+            mediaError: launcherConfig.i18n.enabled ? '所选路径不是有效文件，请重新选择。' : 'Selected path is not a valid file.',
+            valid: false
+          }
+        };
+      }
+      if (stat.size <= 0) {
+        return {
+          valid: false,
+          resolvedPath: '',
+          mime: '',
+          meta: {
+            mediaName,
+            mediaKind: '',
+            mediaSize: 0,
+            mediaError: launcherConfig.i18n.enabled ? '媒体文件为空，请重新选择。' : 'Media file is empty.',
+            valid: false
+          }
+        };
+      }
+      if (stat.size > MAX_SPLASH_MEDIA_BYTES) {
+        return {
+          valid: false,
+          resolvedPath: '',
+          mime: '',
+          meta: {
+            mediaName,
+            mediaKind: '',
+            mediaSize: stat.size,
+            mediaError: launcherConfig.i18n.enabled ? '媒体文件超过 200 MB 限制，请压缩后再试。' : 'Media file exceeds 200 MB limit.',
+            valid: false
+          }
+        };
+      }
+      const header = Buffer.alloc(16);
+      const fh = await fs.promises.open(resolved, 'r');
+      let bytesRead = 0;
+      try {
+        const res = await fh.read(header, 0, header.length, 0);
+        bytesRead = res && typeof res.bytesRead === 'number' ? res.bytesRead : 0;
+      } finally {
+        await fh.close();
+      }
+      const detected = detectSplashMedia(header.slice(0, bytesRead), ext);
+      if (!detected) {
+        return {
+          valid: false,
+          resolvedPath: '',
+          mime: '',
+          meta: {
+            mediaName,
+            mediaKind: '',
+            mediaSize: stat.size,
+            mediaError: launcherConfig.i18n.enabled ? '文件内容不是有效的视频或动图格式，请重新选择。' : 'File content is not a valid video or animated image.',
+            valid: false
+          }
+        };
+      }
+      return {
+        valid: true,
+        resolvedPath: resolved,
+        mime: detected.mime,
+        meta: {
+          mediaName,
+          mediaKind: detected.kind,
+          mediaSize: stat.size,
+          mediaError: '',
+          valid: true
+        }
+      };
+    } catch (e) {
+      logDebug('inspectSplashMediaAsync failed: ' + String(e));
+      return {
+        valid: false,
+        resolvedPath: '',
+        mime: '',
+        meta: {
+          mediaName,
+          mediaKind: '',
+          mediaSize: 0,
+          mediaError: launcherConfig.i18n.enabled ? '媒体文件不存在或无法读取，请重新选择。' : 'Media file does not exist or cannot be read.',
+          valid: false
+        }
+      };
+    }
+  }
+
   function loadStaticSkinImageAsync(filePath) {
     const resolved = resolveSkinImagePath(filePath);
     if (!resolved) return Promise.resolve({ dataUrl: '', imageName: '', error: '' });
@@ -942,7 +1090,7 @@
 
   function ensureSkinImageLoaded() {
     const targetPath = launcherConfig.skin.imagePath;
-    if (!targetPath || skinImageDataUrl) return Promise.resolve(Boolean(skinImageDataUrl));
+    if (!targetPath || hasSkinImage) return Promise.resolve(hasSkinImage);
     if (skinImageLoadPromise && skinImageLoadPath === targetPath) {
       return skinImageLoadPromise;
     }
@@ -954,7 +1102,7 @@
         skinMeta = { imageName: loaded.imageName, imageError: loaded.error };
         broadcastSkinUpdate({
           config: launcherConfig.skin,
-          imageDataUrl: skinImageDataUrl,
+          includeImage: true,
           meta: skinMeta
         });
         return Boolean(loaded.dataUrl);
@@ -995,10 +1143,24 @@
       }
     }
     if (launcherConfig.splash.mediaPath) {
-      const inspected = inspectSplashMedia(launcherConfig.splash.mediaPath);
-      resolvedSplashMediaPath = inspected.resolvedPath;
-      splashMediaMime = inspected.mime;
-      splashMeta = inspected.meta;
+      if (launcherConfig.splash.enabled) {
+        const inspected = inspectSplashMedia(launcherConfig.splash.mediaPath);
+        resolvedSplashMediaPath = inspected.resolvedPath;
+        splashMediaMime = inspected.mime;
+        splashMeta = inspected.meta;
+      } else {
+        const targetSplashPath = launcherConfig.splash.mediaPath;
+        splashMeta = { mediaName: path.basename(targetSplashPath), mediaKind: '', mediaSize: 0, mediaError: '', valid: false };
+        inspectSplashMediaAsync(targetSplashPath)
+          .then((inspected) => {
+            if (launcherConfig.splash.mediaPath !== targetSplashPath) return;
+            resolvedSplashMediaPath = inspected.resolvedPath;
+            splashMediaMime = inspected.mime;
+            splashMeta = inspected.meta;
+            broadcastSplashUpdate(null);
+          })
+          .catch(() => {});
+      }
     }
   }
 
@@ -1028,6 +1190,7 @@
       configSaving = true;
       const epoch = configSaveEpoch;
       configDiskDirty = false;
+      let saveFailed = false;
       const serialized = buildSerializedConfig();
       const tmp = `${launcherConfigPath}.${process.pid}.tmp`;
       fs.promises.mkdir(path.dirname(launcherConfigPath), { recursive: true })
@@ -1039,12 +1202,14 @@
           return fs.promises.rename(tmp, launcherConfigPath);
         })
         .catch((e) => {
+          saveFailed = true;
+          if (epoch === configSaveEpoch) configDiskDirty = true;
           logDebug('Launcher config save failed: ' + String(e));
           fs.promises.unlink(tmp).catch(() => {});
         })
         .finally(() => {
           configSaving = false;
-          if (configDiskDirty) scheduleSaveLauncherConfig();
+          if (configDiskDirty && !saveFailed) scheduleSaveLauncherConfig();
         });
     }, 180);
     if (configSaveTimer && typeof configSaveTimer.unref === 'function') {
@@ -1078,7 +1243,6 @@
   let electronBrowserWindow = null;
   let electronBaseWindow = null;
   let electronWebContentsView = null;
-  let electronMenu = null;
   let electronNativeTheme = null;
   let antigravityGetHubWebContents = null;
   let antigravityGetHubWindows = null;
@@ -1088,10 +1252,39 @@
   let origBuildFromTemplate = null;
   let origSetApplicationMenu = null;
   let lastRawAppMenuTemplate = null;
+  let inBuildFromTemplateDepth = 0;
+  let inMenuInsertDepth = 0;
+  const menuRawTemplateMap = new WeakMap();
+  const translatedMenuSet = new WeakSet();
 
   const hubWebContents = new Set();
   const childFrameRegistry = new Map(); // wc -> Set<WebFrameMain>
   const inflight = new Map();
+
+  function isFrameAlive(frame) {
+    if (!frame) return false;
+    try {
+      if (frame.detached) return false;
+      if (typeof frame.isDestroyed === 'function' && frame.isDestroyed()) return false;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function safeExecChildFrame(frame, frames, jsCode) {
+    if (!isFrameAlive(frame)) {
+      if (frames) frames.delete(frame);
+      return;
+    }
+    try {
+      frame.executeJavaScript(jsCode, true).catch(() => {
+        if (frames && !isFrameAlive(frame)) frames.delete(frame);
+      });
+    } catch (_) {
+      if (frames) frames.delete(frame);
+    }
+  }
 
   async function translateOne(text) {
     if (autoCache[text]) return autoCache[text];
@@ -1196,19 +1389,27 @@
         continue;
       }
       for (const frame of frames) {
-        if (!frame || (typeof frame.isDestroyed === 'function' && frame.isDestroyed())) {
-          frames.delete(frame);
-          continue;
-        }
-        frame.executeJavaScript(childJs, true).catch(() => {});
+        safeExecChildFrame(frame, frames, childJs);
       }
     }
   }
 
   function broadcastSkinUpdate(payload, excludeWc) {
+    let skinPayloadJson;
+    if (payload && payload.includeImage) {
+      const rest = Object.assign({}, payload);
+      delete rest.includeImage;
+      delete rest.imageDataUrl;
+      const restJson = JSON.stringify(rest);
+      skinPayloadJson = restJson === '{}'
+        ? `{"imageDataUrl":${skinImageDataUrlJson}}`
+        : `${restJson.slice(0, -1)},"imageDataUrl":${skinImageDataUrlJson}}`;
+    } else {
+      skinPayloadJson = JSON.stringify(payload);
+    }
     // Send imageDataUrl ONLY once (to __AGL_SKIN__); __AGL_SETTINGS__ subscribes to __AGL_SKIN__
     // and receives snap.imageDataUrl automatically, avoiding 2x multi-MB serialization.
-    const js = `window.__AGL_SKIN__ && window.__AGL_SKIN__.applyFromMain(${JSON.stringify(payload)}); window.__AGL_SETTINGS__ && window.__AGL_SETTINGS__.applyState(${JSON.stringify({
+    const js = `window.__AGL_SKIN__ && window.__AGL_SKIN__.applyFromMain(${skinPayloadJson}); window.__AGL_SETTINGS__ && window.__AGL_SETTINGS__.applyState(${JSON.stringify({
       skinConfig: launcherConfig.skin,
       meta: getLauncherMeta()
     })});`;
@@ -1377,7 +1578,7 @@
                   }
                   const stream = fs.createReadStream(sess.mediaPath, { start, end });
                   const stopStream = () => { try { stream.destroy(); } catch (_) {} };
-                  stream.on('error', () => { try { res.end(); } catch (_) {} });
+                  stream.on('error', () => { try { res.destroy(); } catch (_) {} });
                   res.on('close', stopStream);
                   res.on('error', stopStream);
                   stream.pipe(res);
@@ -1397,7 +1598,7 @@
               }
               const stream = fs.createReadStream(sess.mediaPath);
               const stopStream = () => { try { stream.destroy(); } catch (_) {} };
-              stream.on('error', () => { try { res.end(); } catch (_) {} });
+              stream.on('error', () => { try { res.destroy(); } catch (_) {} });
               res.on('close', stopStream);
               res.on('error', stopStream);
               stream.pipe(res);
@@ -1416,6 +1617,8 @@
         }
       });
 
+      splashServer = srv;
+
       srv.on('error', (err) => {
         splashServerPromise = null;
         if (splashServer === srv) {
@@ -1426,8 +1629,12 @@
       });
 
       srv.listen(0, '127.0.0.1', () => {
+        if (splashServer !== srv) {
+          try { srv.close(); } catch (_) {}
+          reject(new Error('Splash server closed before listening'));
+          return;
+        }
         const addr = srv.address();
-        splashServer = srv;
         splashServerPort = addr && typeof addr === 'object' ? addr.port : 0;
         splashServerPromise = null;
         if (typeof srv.unref === 'function') srv.unref();
@@ -1444,12 +1651,21 @@
     try {
       if (typeof antigravityGetHubWebContents === 'function') {
         const wc = antigravityGetHubWebContents(win);
-        if (wc) return wc;
+        if (wc && !wc.isDestroyed()) return wc;
       }
     } catch (_) {}
     try {
       if (win.webContents && !win.webContents.isDestroyed()) {
         return win.webContents;
+      }
+    } catch (_) {}
+    try {
+      if (win.contentView && Array.isArray(win.contentView.children)) {
+        for (const child of win.contentView.children) {
+          if (child && child.webContents && !child.webContents.isDestroyed() && !splashWebContentsSet.has(child.webContents)) {
+            return child.webContents;
+          }
+        }
       }
     } catch (_) {}
     return null;
@@ -1496,7 +1712,8 @@
       ? o.backgroundColor.trim()
       : (isDark ? '#131313' : '#FAFAFA');
 
-    const hubContents = isPreview ? null : resolveHubWebContentsForWindow(win);
+    let hubContents = isPreview ? null : resolveHubWebContentsForWindow(win);
+    let hubListenersAttached = false;
 
     let view;
     try {
@@ -1644,6 +1861,7 @@
     };
 
     const handleMediaError = (reason) => {
+      if (disposed || leaving) return;
       logDebug('Splash playback error: ' + String(reason));
       const errText = launcherConfig.i18n.enabled
         ? '视频解码或播放失败，请尝试转换为 H.264 MP4 或 WebM 格式。'
@@ -1726,12 +1944,33 @@
       }
     })();`;
 
+    const attachHubContentsListeners = (target) => {
+      if (!target || target.isDestroyed() || hubListenersAttached) return;
+      hubListenersAttached = true;
+      target.on('did-finish-load', onHubDidFinishLoad);
+      target.on('did-fail-load', onHubDidFailLoad);
+      if (!isPreview && typeof target.isLoadingMainFrame === 'function' && !target.isLoadingMainFrame()) {
+        const curUrl = typeof target.getURL === 'function' ? target.getURL() : '';
+        if (curUrl && curUrl !== 'about:blank') {
+          hubLoaded = true;
+        }
+      }
+    };
+
     const pollHubReadinessOnce = () => {
       if (disposed || leaving || appReady || readinessProbeInFlight) return;
       if (!hubContents || hubContents.isDestroyed()) {
-        appReady = true;
-        evaluateDismiss();
-        return;
+        const resolved = !isPreview ? resolveHubWebContentsForWindow(win) : null;
+        if (resolved && !resolved.isDestroyed()) {
+          hubContents = resolved;
+          attachHubContentsListeners(hubContents);
+        } else {
+          if (Date.now() - startedAt >= 2000) {
+            appReady = true;
+            evaluateDismiss();
+          }
+          return;
+        }
       }
       if (typeof hubContents.isLoadingMainFrame === 'function' && hubContents.isLoadingMainFrame()) {
         readyConsecutiveHits = 0;
@@ -1791,17 +2030,13 @@
 
     win.once('closed', onWindowClosed);
     if (hubContents && !hubContents.isDestroyed()) {
-      hubContents.on('did-finish-load', onHubDidFinishLoad);
-      hubContents.on('did-fail-load', onHubDidFailLoad);
-      // If hubContents already finished loading before we attached listeners, kick off polling right away
-      // so the splash overlay never stalls until maxSafetyMs.
-      if (!isPreview && typeof hubContents.isLoadingMainFrame === 'function' && !hubContents.isLoadingMainFrame()) {
-        const curUrl = typeof hubContents.getURL === 'function' ? hubContents.getURL() : '';
-        if (curUrl && curUrl !== 'about:blank') {
-          hubLoaded = true;
-          startHubReadinessPolling();
-        }
+      attachHubContentsListeners(hubContents);
+      if (hubLoaded) {
+        startHubReadinessPolling();
       }
+    } else if (!isPreview) {
+      // Hub WebContentsView may attach right after attachLoadingOverlay(win); poll to resolve it without stalling 20-35s.
+      startHubReadinessPolling();
     }
 
     if (view.webContents && !view.webContents.isDestroyed()) {
@@ -1893,7 +2128,10 @@
 
     ensureSplashServer()
       .then((port) => {
-        if (disposed || !view.webContents || view.webContents.isDestroyed()) return;
+        if (disposed || !view.webContents || view.webContents.isDestroyed()) {
+          scheduleCloseSplashServerIfIdle();
+          return;
+        }
         const baseUrl = `http://127.0.0.1:${port}/${splashServerToken}`;
         const mediaUrl = `${baseUrl}/media/${sessionId}`;
         const splashUrl = `${baseUrl}/splash/${sessionId}`;
@@ -1914,6 +2152,7 @@
           mime: splashMediaMime
         });
         view.webContents.loadURL(splashUrl).catch((err) => {
+          if (err && (err.code === 'ERR_ABORTED' || err.errno === -3 || String(err).includes('ERR_ABORTED'))) return;
           handleMediaError('loadURL_' + String(err));
         });
       })
@@ -1988,29 +2227,26 @@
     });
   }
 
-  function looksLikeMainAppMenu(items) {
-    if (!Array.isArray(items) || items.length < 2) return false;
-    let foundTop = false;
-    let foundVersion = false;
-    const scan = (list, topLevel) => {
-      for (let i = 0; i < list.length; i++) {
-        const it = list[i];
-        if (!it || typeof it !== 'object') continue;
-        const clean = typeof it.label === 'string' ? it.label.replace(/&/g, '').trim() : '';
-        if (topLevel && (clean === 'File' || clean === 'Edit' || clean === 'Window' || clean === 'Antigravity')) {
-          foundTop = true;
-        }
-        if (/^(Version|版本)\s+[\d.]+$/i.test(clean)) {
-          foundVersion = true;
-        }
-        if (Array.isArray(it.submenu)) {
-          scan(it.submenu, false);
-        }
-      }
-    };
-    scan(items, true);
-    return foundTop || foundVersion;
-  }
+  const MENU_ROLE_DEFAULT_LABELS = Object.freeze({
+    copy: 'Copy',
+    cut: 'Cut',
+    paste: 'Paste',
+    pasteandmatchstyle: 'Paste and Match Style',
+    delete: 'Delete',
+    selectall: 'Select All',
+    undo: 'Undo',
+    redo: 'Redo',
+    reload: 'Reload',
+    forcereload: 'Force Reload',
+    toggledevtools: 'Toggle Developer Tools',
+    resetzoom: 'Actual Size',
+    zoomin: 'Zoom In',
+    zoomout: 'Zoom Out',
+    togglefullscreen: 'Toggle Full Screen',
+    minimize: 'Minimize',
+    close: 'Close',
+    quit: 'Quit'
+  });
 
   function transformMenuTemplate(items, isTopLevel, i18nEnabled) {
     if (!Array.isArray(items)) return items;
@@ -2023,11 +2259,19 @@
       }
       const cloned = Object.assign({}, item);
       let versionMatch = null;
-      if (typeof cloned.label === 'string') {
+      if (typeof cloned.label === 'string' && cloned.label) {
         const clean = cloned.label.replace(/&/g, '').trim();
         versionMatch = /^Version\s+([\d.]+)$/i.exec(clean);
         if (i18nEnabled) {
           const translated = translateMenuLabelText(cloned.label, menuMap, isTopLevel);
+          if (translated) {
+            cloned.label = translated;
+          }
+        }
+      } else if (i18nEnabled && typeof cloned.role === 'string') {
+        const fallbackLabel = MENU_ROLE_DEFAULT_LABELS[cloned.role.toLowerCase()];
+        if (fallbackLabel) {
+          const translated = translateMenuLabelText(fallbackLabel, menuMap, isTopLevel);
           if (translated) {
             cloned.label = translated;
           }
@@ -2057,29 +2301,54 @@
     return out;
   }
 
-  function translateLiveMenu(menu, isTopLevel) {
-    if (!launcherConfig.i18n.enabled) return;
-    if (!menu || !Array.isArray(menu.items)) return;
-    for (const item of menu.items) {
-      if (!item) continue;
-      if (typeof item.label === 'string') {
-        const translated = translateMenuLabelText(item.label, menuMap, isTopLevel);
+  function translateLiveMenuItem(item, isTopLevel) {
+    if (!launcherConfig.i18n.enabled || !item || typeof item !== 'object') return;
+    if (typeof item.label === 'string' && item.label) {
+      const translated = translateMenuLabelText(item.label, menuMap, isTopLevel);
+      if (translated && translated !== item.label) {
+        try { item.label = translated; } catch (_) {}
+      }
+    } else if (typeof item.role === 'string') {
+      const fallbackLabel = MENU_ROLE_DEFAULT_LABELS[item.role.toLowerCase()];
+      if (fallbackLabel) {
+        const translated = translateMenuLabelText(fallbackLabel, menuMap, isTopLevel);
         if (translated) {
           try { item.label = translated; } catch (_) {}
         }
       }
-      if (item.submenu) {
-        translateLiveMenu(item.submenu, false);
-      }
+    }
+    if (typeof item.toolTip === 'string' && menuMap[item.toolTip]) {
+      try { item.toolTip = menuMap[item.toolTip]; } catch (_) {}
+    }
+    if (item.submenu) {
+      translateLiveMenu(item.submenu, false);
+    }
+  }
+
+  function translateLiveMenu(menu, isTopLevel) {
+    if (!launcherConfig.i18n.enabled) return;
+    if (!menu || !Array.isArray(menu.items)) return;
+    for (const item of menu.items) {
+      translateLiveMenuItem(item, isTopLevel);
     }
   }
 
   function rebuildApplicationMenu() {
     if (!lastRawAppMenuTemplate || !origBuildFromTemplate || !origSetApplicationMenu) return;
     try {
-      const rebuilt = origBuildFromTemplate(
-        transformMenuTemplate(lastRawAppMenuTemplate, true, launcherConfig.i18n.enabled)
-      );
+      let rebuilt;
+      inBuildFromTemplateDepth++;
+      try {
+        rebuilt = origBuildFromTemplate(
+          transformMenuTemplate(lastRawAppMenuTemplate, true, launcherConfig.i18n.enabled)
+        );
+      } finally {
+        inBuildFromTemplateDepth--;
+      }
+      if (rebuilt) {
+        menuRawTemplateMap.set(rebuilt, lastRawAppMenuTemplate);
+        translatedMenuSet.add(rebuilt);
+      }
       origSetApplicationMenu(rebuilt);
     } catch (e) {
       logDebug('rebuildApplicationMenu failed: ' + String(e));
@@ -2124,7 +2393,7 @@
       scheduleSaveLauncherConfig();
       broadcastSkinUpdate({
         config: launcherConfig.skin,
-        imageDataUrl: skinImageDataUrl,
+        includeImage: true,
         meta: skinMeta
       });
     } catch (e) {
@@ -2156,7 +2425,7 @@
         return;
       }
       const picked = res.filePaths[0];
-      const inspected = inspectSplashMedia(picked);
+      const inspected = await inspectSplashMediaAsync(picked);
       if (!inspected.valid) {
         splashMeta = Object.assign({}, splashMeta, { mediaError: inspected.meta.mediaError });
         broadcastSplashUpdate(null);
@@ -2284,15 +2553,18 @@
   }
 
   function handleClearAutoCache(senderWc) {
-    autoCache = {};
+    autoCache = Object.create(null);
     autoCacheSize = 0;
     cacheJsonStr = '{}';
     cacheJsonDirty = false;
     cacheDiskDirty = false;
     cacheSaveEpoch++;
     cacheJsonVersion++;
-    cachedI18nPayload = '';
-    cachedI18nKey = '';
+    cachePendingUnlink = cacheSaving;
+    cachedI18nSlots[0].key = '';
+    cachedI18nSlots[0].payload = '';
+    cachedI18nSlots[1].key = '';
+    cachedI18nSlots[1].payload = '';
     if (cacheSaveTimer) {
       clearTimeout(cacheSaveTimer);
       cacheSaveTimer = null;
@@ -2307,6 +2579,16 @@
     broadcastToHubs(
       `window.__AGL_I18N__ && window.__AGL_I18N__.clearAutoCache(); window.__AGL_SETTINGS__ && window.__AGL_SETTINGS__.applyState(${JSON.stringify({ meta: getLauncherMeta() })});`
     );
+    const childClearJs = 'window.__AGL_I18N__ && window.__AGL_I18N__.clearAutoCache();';
+    for (const [wc, frames] of childFrameRegistry.entries()) {
+      if (!wc || wc.isDestroyed()) {
+        childFrameRegistry.delete(wc);
+        continue;
+      }
+      for (const frame of frames) {
+        safeExecChildFrame(frame, frames, childClearJs);
+      }
+    }
     sendToast(
       senderWc,
       launcherConfig.i18n.enabled ? '已清除自动翻译缓存' : 'Auto-translation cache cleared',
@@ -2314,7 +2596,7 @@
     );
   }
 
-  function handleLauncherMessage(senderWc, rawJson) {
+  function handleLauncherMessage(senderWc, rawJson, isMainFrameMsg) {
     let msg;
     try {
       msg = JSON.parse(rawJson);
@@ -2322,6 +2604,7 @@
       return;
     }
     if (!msg || typeof msg !== 'object') return;
+    if (isMainFrameMsg === false && msg.type !== 'i18n:translate-batch') return;
 
     switch (msg.type) {
       case 'i18n:update-config': {
@@ -2341,10 +2624,14 @@
         translateBatch(msg.texts).then(({ out, failed }) => {
           if (!senderWc || senderWc.isDestroyed()) return;
           if (Object.keys(out).length === 0 && failed.length === 0) return;
-          senderWc.executeJavaScript(
-            `window.__AGL_I18N__ && window.__AGL_I18N__.applyTranslations(${JSON.stringify(out)},${JSON.stringify(failed)});`,
-            true
-          ).catch(() => {});
+          const applyJs = `window.__AGL_I18N__ && window.__AGL_I18N__.applyTranslations(${JSON.stringify(out)},${JSON.stringify(failed)});`;
+          senderWc.executeJavaScript(applyJs, true).catch(() => {});
+          const frames = childFrameRegistry.get(senderWc);
+          if (frames) {
+            for (const frame of frames) {
+              safeExecChildFrame(frame, frames, applyJs);
+            }
+          }
           if (Object.keys(out).length > 0) {
             broadcastToHubs(
               `window.__AGL_SETTINGS__ && window.__AGL_SETTINGS__.applyState(${JSON.stringify({ meta: getLauncherMeta() })});`
@@ -2372,7 +2659,7 @@
         launcherConfig.skin = normalizeSkinConfig(Object.assign({}, launcherConfig.skin, safePatch));
         scheduleSaveLauncherConfig();
         broadcastSkinUpdate({ config: launcherConfig.skin }, senderWc);
-        if (launcherConfig.skin.enabled && launcherConfig.skin.imagePath && !skinImageDataUrl) {
+        if (launcherConfig.skin.enabled && launcherConfig.skin.imagePath && !hasSkinImage && !skinMeta.imageError) {
           ensureSkinImageLoaded();
         }
         return;
@@ -2468,9 +2755,10 @@
   }
 
   // --- Renderer Payload Builders ---
-  let cacheJsonVersion = 0;
-  let cachedI18nKey = '';
-  let cachedI18nPayload = '';
+  const cachedI18nSlots = [
+    { key: '', payload: '' }, // allowFrame = false
+    { key: '', payload: '' }  // allowFrame = true
+  ];
 
   function buildI18nPayload(allowFrame) {
     if (!i18nRendererCode) return '';
@@ -2479,14 +2767,15 @@
       cacheJsonDirty = false;
       cacheJsonVersion++;
     }
+    const slot = cachedI18nSlots[allowFrame ? 1 : 0];
     const cfgJson = JSON.stringify(launcherConfig.i18n);
-    const key = `${allowFrame ? '1' : '0'}|${cfgJson}|${cacheJsonVersion}`;
-    if (cachedI18nPayload && cachedI18nKey === key) {
-      return cachedI18nPayload;
+    const key = `${cfgJson}|${cacheJsonVersion}`;
+    if (slot.payload && slot.key === key) {
+      return slot.payload;
     }
-    cachedI18nKey = key;
-    cachedI18nPayload = `(function(){try{var __AGL_I18N_INIT__={config:${cfgJson},dict:${dictJsonStr},cache:${cacheJsonStr},debug:${debug ? 'true' : 'false'},allowFrame:${allowFrame ? 'true' : 'false'}};\n${i18nRendererCode}\n}catch(e){}})();`;
-    return cachedI18nPayload;
+    slot.key = key;
+    slot.payload = `(function(){try{var __AGL_I18N_INIT__={config:${cfgJson},dict:${dictJsonStr},cache:${cacheJsonStr},debug:${debug ? 'true' : 'false'},allowFrame:${allowFrame ? 'true' : 'false'}};\n${i18nRendererCode}\n}catch(e){}})();`;
+    return slot.payload;
   }
 
   function buildSkinPayload() {
@@ -2563,7 +2852,6 @@
     if (BrowserWindow) electronBrowserWindow = BrowserWindow;
     if (BaseWindow) electronBaseWindow = BaseWindow;
     if (WebContentsView) electronWebContentsView = WebContentsView;
-    if (Menu) electronMenu = Menu;
     if (nativeTheme) {
       electronNativeTheme = nativeTheme;
       syncNativeThemeForPreset(launcherConfig.theme.preset);
@@ -2573,11 +2861,22 @@
       origBuildFromTemplate = Menu.buildFromTemplate.bind(Menu);
       Menu.buildFromTemplate = function patchedBuildFromTemplate(template) {
         try {
-          if (looksLikeMainAppMenu(template)) {
-            lastRawAppMenuTemplate = cloneMenuTemplate(template);
+          const rawCopy = Array.isArray(template) ? cloneMenuTemplate(template) : null;
+          const transformed = transformMenuTemplate(template, true, launcherConfig.i18n.enabled);
+          let menu;
+          inBuildFromTemplateDepth++;
+          try {
+            menu = origBuildFromTemplate(transformed);
+          } finally {
+            inBuildFromTemplateDepth--;
           }
-          return origBuildFromTemplate(transformMenuTemplate(template, true, launcherConfig.i18n.enabled));
-        } catch (_) {
+          if (menu) {
+            if (rawCopy) menuRawTemplateMap.set(menu, rawCopy);
+            if (launcherConfig.i18n.enabled) translatedMenuSet.add(menu);
+          }
+          return menu;
+        } catch (err) {
+          logDebug('Menu.buildFromTemplate hook error: ' + String(err));
           return origBuildFromTemplate(template);
         }
       };
@@ -2587,14 +2886,67 @@
       origSetApplicationMenu = Menu.setApplicationMenu.bind(Menu);
       Menu.setApplicationMenu = function patchedSetApplicationMenu(menu) {
         try {
-          translateLiveMenu(menu, true);
+          if (!menu) {
+            lastRawAppMenuTemplate = null;
+          } else {
+            if (menuRawTemplateMap.has(menu)) {
+              lastRawAppMenuTemplate = menuRawTemplateMap.get(menu);
+            }
+            if (launcherConfig.i18n.enabled && !translatedMenuSet.has(menu)) {
+              translateLiveMenu(menu, true);
+              translatedMenuSet.add(menu);
+            }
+          }
         } catch (_) {}
         return origSetApplicationMenu(menu);
       };
     }
 
-    if (app && typeof app.once === 'function') {
-      app.once('before-quit', () => {
+    if (Menu && Menu.prototype) {
+      if (typeof Menu.prototype.append === 'function') {
+        const origAppend = Menu.prototype.append;
+        Menu.prototype.append = function patchedMenuAppend(menuItem) {
+          const shouldTranslate = inBuildFromTemplateDepth === 0 && inMenuInsertDepth === 0;
+          if (shouldTranslate) {
+            try {
+              translateLiveMenuItem(menuItem, false);
+            } catch (_) {}
+          }
+          inMenuInsertDepth++;
+          try {
+            return origAppend.call(this, menuItem);
+          } finally {
+            inMenuInsertDepth--;
+          }
+        };
+      }
+      if (typeof Menu.prototype.insert === 'function') {
+        const origInsert = Menu.prototype.insert;
+        Menu.prototype.insert = function patchedMenuInsert(pos, menuItem) {
+          if (inBuildFromTemplateDepth === 0 && inMenuInsertDepth === 0) {
+            try {
+              translateLiveMenuItem(menuItem, false);
+            } catch (_) {}
+          }
+          return origInsert.call(this, pos, menuItem);
+        };
+      }
+      if (typeof Menu.prototype.popup === 'function') {
+        const origPopup = Menu.prototype.popup;
+        Menu.prototype.popup = function patchedMenuPopup() {
+          try {
+            if (launcherConfig.i18n.enabled && !translatedMenuSet.has(this)) {
+              translateLiveMenu(this, false);
+              translatedMenuSet.add(this);
+            }
+          } catch (_) {}
+          return origPopup.apply(this, arguments);
+        };
+      }
+    }
+
+    if (app && typeof app.on === 'function') {
+      app.on('before-quit', () => {
         closeSplashServerNow();
         flushCacheSync();
         flushLauncherConfigSync();
@@ -2607,8 +2959,8 @@
         const wcType = typeof wc.getType === 'function' ? wc.getType() : '';
         if (wcType === 'devtools') return;
 
-        // Unified renderer -> main IPC bridge over console-message (gated strictly to local Hub URLs).
-        wc.on('console-message', (ev, _level, message) => {
+        // Unified renderer -> main IPC bridge over console-message (gated strictly to local Hub URLs & origin frame).
+        wc.on('console-message', (ev, _level, message, _line, sourceId) => {
           const msg = typeof message === 'string'
             ? message
             : (ev && typeof ev.message === 'string' ? ev.message : '');
@@ -2616,7 +2968,24 @@
           if (wc.isDestroyed()) return;
           const curUrl = typeof wc.getURL === 'function' ? wc.getURL() : '';
           if (!isAntigravityHubUrl(curUrl)) return;
-          handleLauncherMessage(wc, msg.slice('__AGL_MSG__'.length));
+          let isMainFrameMsg = true;
+          const senderFrame = ev && ev.frame;
+          if (senderFrame) {
+            if (wc.mainFrame && senderFrame !== wc.mainFrame) {
+              isMainFrameMsg = false;
+              let fUrl = '';
+              try { fUrl = senderFrame.url || ''; } catch (_) {}
+              if (!isLocalUiFrameUrl(fUrl)) return;
+            }
+          } else {
+            const src = typeof sourceId === 'string'
+              ? sourceId
+              : (ev && typeof ev.sourceId === 'string' ? ev.sourceId : '');
+            if (src && !isLocalUiFrameUrl(src) && !src.startsWith('debugger') && !src.startsWith('VM')) {
+              return;
+            }
+          }
+          handleLauncherMessage(wc, msg.slice('__AGL_MSG__'.length), isMainFrameMsg);
         });
 
         wc.once('destroyed', () => {
@@ -2628,8 +2997,9 @@
 
         const injectChildFrame = (frame) => {
           if (!i18nRendererCode) return;
-          if (!frame || (typeof frame.isDestroyed === 'function' && frame.isDestroyed())) return;
-          const fUrl = frame.url || '';
+          if (!isFrameAlive(frame)) return;
+          let fUrl = '';
+          try { fUrl = frame.url || ''; } catch (_) { return; }
           if (!isLocalUiFrameUrl(fUrl)) return;
           const frameKey = fUrl || '__empty__';
           if (injectedChildFrames.get(frame) === frameKey) return;
@@ -2641,14 +3011,22 @@
           }
           frameSet.add(frame);
           logDebug(`wc child-frame url=${fUrl.slice(0, 80)}`);
-          frame.executeJavaScript(buildI18nPayload(true), true).catch((e) => {
+          try {
+            frame.executeJavaScript(buildI18nPayload(true), true).catch((e) => {
+              injectedChildFrames.delete(frame);
+              frameSet.delete(frame);
+              logDebug('child frame executeJavaScript failed: ' + String(e));
+            });
+          } catch (e) {
             injectedChildFrames.delete(frame);
-            logDebug('child frame executeJavaScript failed: ' + String(e));
-          });
+            frameSet.delete(frame);
+            logDebug('child frame executeJavaScript threw: ' + String(e));
+          }
         };
 
         wc.on('did-frame-navigate', (ev, _url, _code, _status, isMainFrame, frameProcessId, frameRoutingId) => {
-          if (isMainFrame) return;
+          const mainFrame = typeof isMainFrame === 'boolean' ? isMainFrame : Boolean(ev && ev.isMainFrame);
+          if (mainFrame) return;
           const frame = (ev && ev.senderFrame) ||
             (webFrameMain && typeof webFrameMain.fromId === 'function'
               ? webFrameMain.fromId(frameProcessId, frameRoutingId)
@@ -2656,17 +3034,20 @@
           if (frame) injectedChildFrames.delete(frame);
         });
 
-        let lastInjectedI18nUrl = '';
-        let lastInjectedSkinUrl = '';
-        let lastInjectedThemeUrl = '';
-        let lastInjectedSettingsUrl = '';
+        let docInjectedI18n = false;
+        let docInjectedSkin = false;
+        let docInjectedTheme = false;
+        let docInjectedSettings = false;
 
-        wc.on('did-start-navigation', (_ev, _url, isInPlace, isMainFrame) => {
-          if (isMainFrame && !isInPlace) {
-            lastInjectedI18nUrl = '';
-            lastInjectedSkinUrl = '';
-            lastInjectedThemeUrl = '';
-            lastInjectedSettingsUrl = '';
+        wc.on('did-start-navigation', (ev, _url, isInPlace, isMainFrame) => {
+          const mainFrame = typeof isMainFrame === 'boolean' ? isMainFrame : Boolean(ev && ev.isMainFrame);
+          const sameDoc = typeof isInPlace === 'boolean' ? isInPlace : Boolean(ev && (ev.isSameDocument || ev.isInPlace));
+          if (mainFrame && !sameDoc) {
+            docInjectedI18n = false;
+            docInjectedSkin = false;
+            docInjectedTheme = false;
+            docInjectedSettings = false;
+            childFrameRegistry.delete(wc);
           }
         });
 
@@ -2682,33 +3063,33 @@
             syncNativeThemeForPreset(launcherConfig.theme.preset);
           }
 
-          if (i18nRendererCode && (!url || lastInjectedI18nUrl !== url)) {
-            lastInjectedI18nUrl = url || '__local__';
+          if (i18nRendererCode && !docInjectedI18n) {
+            docInjectedI18n = true;
             wc.executeJavaScript(buildI18nPayload(isLocalWebview), true).catch((e) => {
-              lastInjectedI18nUrl = '';
+              docInjectedI18n = false;
               logDebug('i18n executeJavaScript failed: ' + String(e));
             });
           }
 
           if (!isLocalWebview && isAntigravityHubUrl(url)) {
-            if (themeRendererCode && lastInjectedThemeUrl !== url) {
-              lastInjectedThemeUrl = url;
+            if (themeRendererCode && !docInjectedTheme) {
+              docInjectedTheme = true;
               wc.executeJavaScript(buildThemePayload(), true).catch((e) => {
-                lastInjectedThemeUrl = '';
+                docInjectedTheme = false;
                 logDebug('theme executeJavaScript failed: ' + String(e));
               });
             }
-            if (skinRendererCode && lastInjectedSkinUrl !== url) {
-              lastInjectedSkinUrl = url;
+            if (skinRendererCode && !docInjectedSkin) {
+              docInjectedSkin = true;
               wc.executeJavaScript(buildSkinPayload(), true).catch((e) => {
-                lastInjectedSkinUrl = '';
+                docInjectedSkin = false;
                 logDebug('skin executeJavaScript failed: ' + String(e));
               });
             }
-            if (settingsRendererCode && lastInjectedSettingsUrl !== url) {
-              lastInjectedSettingsUrl = url;
+            if (settingsRendererCode && !docInjectedSettings) {
+              docInjectedSettings = true;
               wc.executeJavaScript(buildSettingsPayload(), true).catch((e) => {
-                lastInjectedSettingsUrl = '';
+                docInjectedSettings = false;
                 logDebug('settings executeJavaScript failed: ' + String(e));
               });
             }
@@ -2743,10 +3124,13 @@
     attachElectronHooks(require('electron'));
   } catch (_) {}
 
+  let loadingOverlayHooked = false;
+
   function patchLoadingOverlayModule(exported) {
     if (!exported || typeof exported !== 'object' || exported.__AGLAUNCH_SPLASH_PATCHED__) return;
     if (typeof exported.attachLoadingOverlay !== 'function') return;
     exported.__AGLAUNCH_SPLASH_PATCHED__ = true;
+    loadingOverlayHooked = true;
     const origAttachLoadingOverlay = exported.attachLoadingOverlay;
     exported.attachLoadingOverlay = function patchedAttachLoadingOverlay(win, foregroundColor, backgroundColor) {
       try {
@@ -2771,18 +3155,28 @@
   }
 
   function inspectAndPatchLoadedModule(modId, exported) {
-    if (!exported || typeof exported !== 'object') return;
-    if (typeof exported.attachLoadingOverlay === 'function' && /loadingOverlay(?:\.js)?$/i.test(modId)) {
+    if (loadingOverlayHooked && antigravityGetHubWebContents) return;
+    if (!exported || typeof exported !== 'object' || typeof modId !== 'string') return;
+    if (!loadingOverlayHooked && /loadingOverlay(?:\.js)?$/i.test(modId)) {
       try {
-        patchLoadingOverlayModule(exported);
+        if (typeof exported.attachLoadingOverlay === 'function') {
+          patchLoadingOverlayModule(exported);
+        }
       } catch (err) {
         logDebug('loadingOverlay hook error: ' + String(err));
       }
+      return;
     }
-    if (typeof exported.getHubWebContents === 'function' && /(?:^|[\\/])utils(?:\.js)?$/i.test(modId)) {
-      antigravityGetHubWebContents = exported.getHubWebContents;
-      if (typeof exported.getHubWindows === 'function') {
-        antigravityGetHubWindows = exported.getHubWindows;
+    if (!antigravityGetHubWebContents && /(?:^|[\\/])utils(?:\.js)?$/i.test(modId)) {
+      try {
+        if (typeof exported.getHubWebContents === 'function') {
+          antigravityGetHubWebContents = exported.getHubWebContents;
+          if (typeof exported.getHubWindows === 'function') {
+            antigravityGetHubWindows = exported.getHubWindows;
+          }
+        }
+      } catch (err) {
+        logDebug('utils hook error: ' + String(err));
       }
     }
   }
@@ -2815,8 +3209,10 @@
       } catch (err) {
         logDebug('Hook error: ' + String(err));
       }
-    } else if (typeof request === 'string' && exported && typeof exported === 'object') {
-      inspectAndPatchLoadedModule(request, exported);
+    } else if ((!loadingOverlayHooked || !antigravityGetHubWebContents) && typeof request === 'string' && exported && typeof exported === 'object') {
+      try {
+        inspectAndPatchLoadedModule(request, exported);
+      } catch (_) {}
     }
     return exported;
   };

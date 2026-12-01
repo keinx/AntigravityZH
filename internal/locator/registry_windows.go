@@ -112,13 +112,27 @@ func checkUninstallEntry(parent syscall.Handle, name string) string {
 	}
 
 	if loc := regGetString(hChild, "InstallLocation"); loc != "" {
-		cand := filepath.Join(strings.Trim(loc, `"`), "Antigravity.exe")
+		cand := filepath.Join(strings.Trim(strings.TrimSpace(loc), `"`), "Antigravity.exe")
 		if isFile(cand) {
 			return cand
 		}
 	}
 	if icon := regGetString(hChild, "DisplayIcon"); icon != "" {
-		cleaned := strings.Split(icon, ",")[0]
+		cleaned := strings.TrimSpace(icon)
+		if idx := strings.LastIndex(cleaned, ","); idx > 0 {
+			suffix := strings.TrimSpace(cleaned[idx+1:])
+			isNumeric := len(suffix) > 0
+			for j := 0; j < len(suffix); j++ {
+				c := suffix[j]
+				if (c < '0' || c > '9') && !(j == 0 && c == '-') {
+					isNumeric = false
+					break
+				}
+			}
+			if isNumeric {
+				cleaned = cleaned[:idx]
+			}
+		}
 		cleaned = strings.Trim(strings.TrimSpace(cleaned), `"`)
 		if strings.HasSuffix(strings.ToLower(cleaned), "antigravity.exe") && isFile(cleaned) {
 			return cleaned
@@ -130,31 +144,44 @@ func checkUninstallEntry(parent syscall.Handle, name string) string {
 func regGetString(hKey syscall.Handle, valueName string) string {
 	valPtr, _ := syscall.UTF16PtrFromString(valueName)
 	var typ uint32
-	var size uint32
+	var stackBuf [256]uint16
+	size := uint32(len(stackBuf) * 2)
 	ret, _, _ := procRegQueryValueEx.Call(
 		uintptr(hKey),
 		uintptr(unsafe.Pointer(valPtr)),
 		0,
 		uintptr(unsafe.Pointer(&typ)),
-		0,
+		uintptr(unsafe.Pointer(&stackBuf[0])),
 		uintptr(unsafe.Pointer(&size)),
 	)
-	if ret != 0 || size == 0 || (typ != syscall.REG_SZ && typ != syscall.REG_EXPAND_SZ) {
+	var val string
+	const errorMoreData = 234
+	switch ret {
+	case 0:
+		if size == 0 || (typ != syscall.REG_SZ && typ != syscall.REG_EXPAND_SZ) {
+			return ""
+		}
+		val = syscall.UTF16ToString(stackBuf[:size/2])
+	case errorMoreData:
+		if size == 0 || (typ != syscall.REG_SZ && typ != syscall.REG_EXPAND_SZ) {
+			return ""
+		}
+		buf := make([]uint16, size/2+1)
+		ret, _, _ = procRegQueryValueEx.Call(
+			uintptr(hKey),
+			uintptr(unsafe.Pointer(valPtr)),
+			0,
+			uintptr(unsafe.Pointer(&typ)),
+			uintptr(unsafe.Pointer(&buf[0])),
+			uintptr(unsafe.Pointer(&size)),
+		)
+		if ret != 0 {
+			return ""
+		}
+		val = syscall.UTF16ToString(buf)
+	default:
 		return ""
 	}
-	buf := make([]uint16, size/2+1)
-	ret, _, _ = procRegQueryValueEx.Call(
-		uintptr(hKey),
-		uintptr(unsafe.Pointer(valPtr)),
-		0,
-		uintptr(unsafe.Pointer(&typ)),
-		uintptr(unsafe.Pointer(&buf[0])),
-		uintptr(unsafe.Pointer(&size)),
-	)
-	if ret != 0 {
-		return ""
-	}
-	val := syscall.UTF16ToString(buf)
 	if typ == syscall.REG_EXPAND_SZ {
 		return expandWinEnv(val)
 	}

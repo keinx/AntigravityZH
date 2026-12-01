@@ -490,6 +490,15 @@ func writeQuotedString(b *bytes.Buffer, s string) {
 			continue
 		}
 		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			if start < i {
+				b.WriteString(s[start:i])
+			}
+			b.WriteString(`\ufffd`)
+			i += size
+			start = i
+			continue
+		}
 		if r == '\u2028' || r == '\u2029' {
 			if start < i {
 				b.WriteString(s[start:i])
@@ -513,7 +522,15 @@ func writeQuotedString(b *bytes.Buffer, s string) {
 
 // Marshal serializes a JSON value compactly without reflection.
 func Marshal(v any) ([]byte, error) {
+	return MarshalHint(v, 0)
+}
+
+// MarshalHint serializes a JSON value compactly with an initial buffer capacity hint.
+func MarshalHint(v any, capHint int) ([]byte, error) {
 	var b bytes.Buffer
+	if capHint > 0 {
+		b.Grow(capHint)
+	}
 	if err := writeValue(&b, v, "", 0); err != nil {
 		return nil, err
 	}
@@ -535,7 +552,12 @@ func Indent(src []byte, indent string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return MarshalIndent(v, indent)
+	var b bytes.Buffer
+	b.Grow(len(src) + len(src)/4)
+	if err := writeValue(&b, v, indent, 0); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
 
 func writeIndent(b *bytes.Buffer, indent string, depth int) {
@@ -632,11 +654,27 @@ func writeValue(b *bytes.Buffer, v any, indent string, depth int) error {
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
-		fields := make([]Field, len(keys))
+		b.WriteByte('{')
 		for i, k := range keys {
-			fields[i] = Field{Key: k, Value: x[k]}
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			if indent != "" {
+				writeIndent(b, indent, depth+1)
+			}
+			writeQuotedString(b, k)
+			if indent != "" {
+				b.WriteString(": ")
+			} else {
+				b.WriteByte(':')
+			}
+			writeQuotedString(b, x[k])
 		}
-		return writeObject(b, fields, indent, depth)
+		if indent != "" {
+			writeIndent(b, indent, depth)
+		}
+		b.WriteByte('}')
+		return nil
 	default:
 		return fmt.Errorf("unsupported json value type %T", v)
 	}

@@ -9,7 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"antigravity-zh/internal/jscompact"
 )
 
 var runtimeFiles = []string{
@@ -32,129 +33,8 @@ func main() {
 	}
 }
 
-// safeCompactJS strips CRLF, leading/trailing line indentation, blank lines,
-// standalone /* ... */ block comments (single or multi-line, including CSS blocks),
-// and pure // comment lines outside template literals without altering strings,
-// regexes, identifiers, or template-literal content.
-func safeCompactJS(src []byte) []byte {
-	normalized := strings.ReplaceAll(string(src), "\r\n", "\n")
-	lines := strings.Split(normalized, "\n")
-	var out strings.Builder
-	out.Grow(len(src))
-	first := true
-	inBlockComment := false
-	// Stack of template literal nesting: -1 means inside template literal text;
-	// >= 0 means inside a ${...} expression at that brace depth.
-	var tplStack []int
-
-	inTemplateText := func() bool {
-		return len(tplStack) > 0 && tplStack[len(tplStack)-1] == -1
-	}
-
-	advanceState := func(s string) {
-		inSingle := false
-		inDouble := false
-		for i := 0; i < len(s); i++ {
-			c := s[i]
-			if inTemplateText() {
-				if c == '\\' {
-					i++
-					continue
-				}
-				if c == '`' {
-					tplStack = tplStack[:len(tplStack)-1]
-					continue
-				}
-				if c == '$' && i+1 < len(s) && s[i+1] == '{' {
-					tplStack[len(tplStack)-1] = 0
-					i++
-					continue
-				}
-				continue
-			}
-			if inSingle {
-				if c == '\\' {
-					i++
-				} else if c == '\'' {
-					inSingle = false
-				}
-				continue
-			}
-			if inDouble {
-				if c == '\\' {
-					i++
-				} else if c == '"' {
-					inDouble = false
-				}
-				continue
-			}
-			// Outside quotes and template text:
-			if c == '/' && i+1 < len(s) && s[i+1] == '/' {
-				// Rest of line is a JS line comment.
-				return
-			}
-			switch c {
-			case '\'':
-				inSingle = true
-			case '"':
-				inDouble = true
-			case '`':
-				tplStack = append(tplStack, -1)
-			case '{':
-				if len(tplStack) > 0 && tplStack[len(tplStack)-1] >= 0 {
-					tplStack[len(tplStack)-1]++
-				}
-			case '}':
-				if len(tplStack) > 0 && tplStack[len(tplStack)-1] >= 0 {
-					if tplStack[len(tplStack)-1] == 0 {
-						tplStack[len(tplStack)-1] = -1
-					} else {
-						tplStack[len(tplStack)-1]--
-					}
-				}
-			}
-		}
-	}
-
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if inBlockComment {
-			endIdx := strings.Index(trimmed, "*/")
-			if endIdx < 0 {
-				continue
-			}
-			inBlockComment = false
-			trimmed = strings.TrimSpace(trimmed[endIdx+2:])
-			if trimmed == "" {
-				continue
-			}
-		}
-		if trimmed == "" {
-			continue
-		}
-		if !inTemplateText() && strings.HasPrefix(trimmed, "//") {
-			continue
-		}
-		for strings.HasPrefix(trimmed, "/*") {
-			endIdx := strings.Index(trimmed[2:], "*/")
-			if endIdx < 0 {
-				inBlockComment = true
-				trimmed = ""
-				break
-			}
-			trimmed = strings.TrimSpace(trimmed[2+endIdx+2:])
-		}
-		if trimmed == "" {
-			continue
-		}
-		if !first {
-			out.WriteByte('\n')
-		}
-		out.WriteString(trimmed)
-		first = false
-		advanceState(trimmed)
-	}
-	return []byte(out.String())
+func safeCompactJS(src []byte) ([]byte, error) {
+	return jscompact.Compact(src)
 }
 
 func pack(dir, outPath string) error {
@@ -179,7 +59,11 @@ func pack(dir, outPath string) error {
 			}
 			data = compact.Bytes()
 		case ".js":
-			data = safeCompactJS(data)
+			compacted, err := safeCompactJS(data)
+			if err != nil {
+				return fmt.Errorf("compact js %s: %w", srcPath, err)
+			}
+			data = compacted
 		}
 		packedRawTotal += len(data)
 		_ = binary.Write(&raw, binary.BigEndian, uint16(len(name)))

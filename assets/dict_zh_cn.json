@@ -1,5 +1,5 @@
 {
-  "version": "2.36.0.0",
+  "version": "2.36.0.1",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1414,7 +1414,43 @@
     "Default Width": "默认宽度",
     "Reset Width": "重置宽度",
     "Copy code": "复制代码",
-    "Conversation History": "对话历史"
+    "Conversation History": "对话历史",
+    "Switch to RTL text direction": "切换为从右到左（RTL）文本方向",
+    "Switch to LTR text direction": "切换为从左到右（LTR）文本方向",
+    "Stop Subagent": "停止子智能体",
+    "Stop subagent": "停止子智能体",
+    "Stop Subagents": "停止所有子智能体",
+    "Open Subagent": "打开子智能体",
+    "Open subagent": "打开子智能体",
+    "Waiting for subagent": "等待子智能体",
+    "Waiting for subagents": "等待子智能体",
+    "Upgrade to AI Ultra": "升级到 AI Ultra",
+    "Upgrade to AI Pro": "升级到 AI Pro",
+    "Upgrade to Google AI Ultra": "升级到 Google AI Ultra",
+    "Upgrade to Google AI Pro": "升级到 Google AI Pro",
+    "Other Customizations": "其他自定义配置",
+    "Other customizations": "其他自定义配置",
+    "Discard unstaged changes": "放弃未暂存的更改",
+    "Discard changes": "放弃更改",
+    "Discard change": "放弃更改",
+    "Discard all changes": "放弃所有更改",
+    "Stage change": "暂存更改",
+    "Stage changes": "暂存更改",
+    "Stage all changes": "暂存所有更改",
+    "Unstage change": "取消暂存更改",
+    "Unstage changes": "取消暂存更改",
+    "Unstage all changes": "取消暂存所有更改",
+    "Modified": "已修改",
+    "Untracked": "未跟踪",
+    "Renamed": "已重命名",
+    "Staged": "已暂存",
+    "Unstaged": "未暂存",
+    "Conflicted": "有冲突",
+    "Copy File Path": "复制文件路径",
+    "Copy File Name": "复制文件名",
+    "Add to Chat": "添加到对话",
+    "Forward": "前进",
+    "Open in External Browser": "在外部浏览器中打开"
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",
@@ -1430,7 +1466,18 @@
     "Upload image or file": "上传图片或文件",
     "Close panel": "关闭面板",
     "Copy to clipboard": "复制到剪贴板",
-    "Stop generating": "停止生成"
+    "Stop generating": "停止生成",
+    "Switch to RTL text direction": "切换为从右到左（RTL）文本方向",
+    "Switch to LTR text direction": "切换为从左到右（LTR）文本方向",
+    "Stop Subagent": "停止子智能体",
+    "Open Subagent": "打开子智能体",
+    "Copy": "复制",
+    "Discard unstaged changes": "放弃未暂存的更改",
+    "Discard changes": "放弃更改",
+    "Stage change": "暂存更改",
+    "Stage changes": "暂存更改",
+    "Unstage change": "取消暂存更改",
+    "Modified": "已修改"
   },
   "patterns": [
     {
@@ -1946,6 +1993,11 @@
       "regex": "^Ran\\s+(.+)$",
       "replace": "已运行 $1",
       "allowMixedCJK": true
+    },
+    {
+      "regex": "^Updated \"(.+)\"\\.?$",
+      "allowMixedCJK": true,
+      "replace": "已更新「$1」。"
     },
     {
       "regex": "^Updated\\s+(.+)$",
@@ -2490,10 +2542,6 @@
       "replace": "思考了 $1 分 $2 秒"
     },
     {
-      "regex": "^Thought for (\\d+)s$",
-      "replace": "思考了 $1 秒"
-    },
-    {
       "regex": "^Run tests and rebuild\\s+(.+?)\\s+finished$",
       "replace": "运行测试并重新编译 $1 已完成"
     },
@@ -2526,24 +2574,12 @@
       "replace": "构建、打包和调试 Antigravity MCP 应用：使 MCP 服务工具结果在对话、侧边栏或全页中以交互式界面呈现。"
     },
     {
-      "regex": "^Migrates the user's MCP servers, skills, slash commands,.*$",
-      "replace": "将用户在其他编程智能体（Claude Code、Codex、Cursor、Gemini CLI）中的 MCP 服务、技能、斜杠命令、子智能体与指令文件迁移为新的 Antigravity 插件。"
-    },
-    {
       "regex": "^Automatically migrate legacy workflows to modern skills.*$",
       "replace": "自动将全局和工作区配置中的旧版工作流迁移为新版技能（SKILL.md），并安全归档旧工作流文件。"
     },
     {
       "regex": "^Guidelines for interacting with GitHub and request permissions.*$",
       "replace": "与 GitHub 交互的指南，并在命令因环境权限受限失败时向用户请求授权。"
-    },
-    {
-      "regex": "^How to manage and create plugins — namespaced bundles.*$",
-      "replace": "管理与创建插件的指南——将技能、智能体、规则、MCP 服务与钩子打包为统一安装与启停的命名空间扩展包。"
-    },
-    {
-      "regex": "^How to write and run a dynamic workflow script with.*$",
-      "replace": "使用 run_workflow 工具编写和运行 Python 动态工作流脚本，通过 agent、parallel、pipeline 与 phase 编排多个智能体。"
     },
     {
       "regex": "^ONLY for the native-swarm worker whose brief says it is the monitor\\..*$",
@@ -2609,11 +2645,6 @@
       "regex": "^Created \"(.+)\"\\.?$",
       "allowMixedCJK": true,
       "replace": "已创建「$1」。"
-    },
-    {
-      "regex": "^Updated \"(.+)\"\\.?$",
-      "allowMixedCJK": true,
-      "replace": "已更新「$1」。"
     },
     {
       "regex": "^已运行\\s+in the sandbox$",
@@ -2787,6 +2818,30 @@
     {
       "regex": "^All changes since\\s+(.+)$",
       "replace": "自 $1 以来的所有更改"
+    },
+    {
+      "regex": "^(\\d+)\\s+subagents?\\s+running$",
+      "replace": "$1 个子智能体运行中"
+    },
+    {
+      "regex": "^Started\\s+(\\d+)\\s+subagents?$",
+      "replace": "已启动 $1 个子智能体"
+    },
+    {
+      "regex": "^Waiting for\\s+(\\d+)\\s+subagents?$",
+      "replace": "等待 $1 个子智能体"
+    },
+    {
+      "regex": "^(\\d+)\\s+subagents?\\s+(?:completed|finished)$",
+      "replace": "$1 个子智能体已完成"
+    },
+    {
+      "regex": "^(\\d+)\\s+subagents?$",
+      "replace": "$1 个子智能体"
+    },
+    {
+      "regex": "^(\\d+)\\s*/\\s*(\\d+)\\s+steps?$",
+      "replace": "$1/$2 步"
     }
   ],
   "skipSelectors": [

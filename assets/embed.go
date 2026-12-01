@@ -1,11 +1,12 @@
 package assets
 
 import (
+	"bytes"
 	"compress/flate"
 	_ "embed"
 	"errors"
 	"fmt"
-	"io"
+	"hash/fnv"
 	"strings"
 )
 
@@ -23,15 +24,24 @@ const (
 	FileDefaultDictJSON    = "dict_zh_cn.json"
 )
 
+// BundleFingerprint returns a lightweight content fingerprint of the embedded bundle.
+func BundleFingerprint() string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(runtimeBundleFlate))
+	return fmt.Sprintf("%d:%016x", len(runtimeBundleFlate), h.Sum64())
+}
+
 // ExtractRuntimeAssets decompresses the embedded runtime bundle into a filename -> content map.
 func ExtractRuntimeAssets() (map[string][]byte, error) {
 	zr := flate.NewReader(strings.NewReader(runtimeBundleFlate))
 	defer zr.Close()
 
-	raw, err := io.ReadAll(zr)
-	if err != nil {
+	var buf bytes.Buffer
+	buf.Grow(len(runtimeBundleFlate) * 4)
+	if _, err := buf.ReadFrom(zr); err != nil {
 		return nil, fmt.Errorf("inflate runtime bundle: %w", err)
 	}
+	raw := buf.Bytes()
 	if len(raw) < 6 || string(raw[:4]) != "AGB1" {
 		return nil, errors.New("invalid runtime bundle header")
 	}
@@ -51,13 +61,11 @@ func ExtractRuntimeAssets() (map[string][]byte, error) {
 		pos += nameLen
 		dataLen := int(uint32(raw[pos])<<24 | uint32(raw[pos+1])<<16 | uint32(raw[pos+2])<<8 | uint32(raw[pos+3]))
 		pos += 4
-		if pos+dataLen > len(raw) {
+		if dataLen < 0 || dataLen > len(raw)-pos {
 			return nil, errors.New("truncated bundle entry payload")
 		}
-		data := make([]byte, dataLen)
-		copy(data, raw[pos:pos+dataLen])
+		out[name] = raw[pos : pos+dataLen : pos+dataLen]
 		pos += dataLen
-		out[name] = data
 	}
 	return out, nil
 }

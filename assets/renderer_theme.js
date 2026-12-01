@@ -290,10 +290,10 @@
   });
 
   const THEME_BACKDROPS = Object.freeze({
-    aurora: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_au1" cx="22%" cy="18%" r="58%"><stop offset="0%" stop-color="#7C3AED" stop-opacity="0.58"/><stop offset="48%" stop-color="#3B82F6" stop-opacity="0.22"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au2" cx="82%" cy="28%" r="52%"><stop offset="0%" stop-color="#06B6D4" stop-opacity="0.5"/><stop offset="50%" stop-color="#6366F1" stop-opacity="0.18"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au3" cx="54%" cy="84%" r="50%"><stop offset="0%" stop-color="#EC4899" stop-opacity="0.34"/><stop offset="55%" stop-color="#7C3AED" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><linearGradient id="ag_r1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0"/><stop offset="35%" stop-color="#38BDF8" stop-opacity="0.32"/><stop offset="68%" stop-color="#A78BFA" stop-opacity="0.36"/><stop offset="100%" stop-color="#F472B6" stop-opacity="0"/></linearGradient><linearGradient id="ag_r2" x1="1" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F472B6" stop-opacity="0"/><stop offset="45%" stop-color="#8B5CF6" stop-opacity="0.26"/><stop offset="80%" stop-color="#22D3EE" stop-opacity="0.22"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></linearGradient><filter id="ag_ba"><feGaussianBlur stdDeviation="28"/></filter></defs><rect width="1280" height="800" fill="#080A14"/><rect width="1280" height="800" fill="url(#ag_au1)"/><rect width="1280" height="800" fill="url(#ag_au2)"/><rect width="1280" height="800" fill="url(#ag_au3)"/><path d="M-80 310 C 220 120, 540 430, 880 190 C 1060 80, 1210 170, 1360 120 L 1360 350 C 1100 440, 850 320, 600 490 C 340 620, 80 460, -80 520 Z" fill="url(#ag_r1)" filter="url(#ag_ba)"/><path d="M-60 500 C 280 290, 640 520, 1020 290 C 1170 210, 1280 265, 1360 240 L 1360 470 C 1060 550, 720 550, 420 630 C 190 680, 30 600, -60 650 Z" fill="url(#ag_r2)" filter="url(#ag_ba)"/><circle cx="940" cy="230" r="165" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2"/><circle cx="940" cy="230" r="225" fill="none" stroke="rgba(167,139,250,0.09)" stroke-width="1"/><g fill="#FFFFFF" opacity="0.5"><circle cx="220" cy="120" r="1.2"/><circle cx="420" cy="84" r="1.6"/><circle cx="640" cy="142" r="1.1"/><circle cx="840" cy="96" r="1.5"/><circle cx="1080" cy="138" r="1.2"/><circle cx="1140" cy="310" r="1.4"/><circle cx="260" cy="340" r="1.1"/><circle cx="1010" cy="450" r="1.2"/><circle cx="480" cy="230" r="1"/><circle cx="720" cy="275" r="1.3"/></g></svg>',
-    washi: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_ws" cx="76%" cy="22%" r="28%"><stop offset="0%" stop-color="#D96B52" stop-opacity="0.22"/><stop offset="55%" stop-color="#E5B98A" stop-opacity="0.1"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></radialGradient><linearGradient id="ag_m1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4A4A46" stop-opacity="0.18"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></linearGradient><linearGradient id="ag_m2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2D2D29" stop-opacity="0.25"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0.02"/></linearGradient><linearGradient id="ag_m3" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1E1D1A" stop-opacity="0.19"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></linearGradient><filter id="ag_ib"><feGaussianBlur stdDeviation="5"/></filter></defs><rect width="1280" height="800" fill="#F6F1E7"/><rect width="1280" height="800" fill="url(#ag_ws)"/><circle cx="965" cy="175" r="64" fill="#C83E2B" fill-opacity="0.11"/><circle cx="965" cy="175" r="42" fill="#C83E2B" fill-opacity="0.09"/><path d="M-20 475 Q 190 320, 360 405 T 710 345 T 1050 400 T 1300 325 L 1300 800 L -20 800 Z" fill="url(#ag_m1)" filter="url(#ag_ib)"/><path d="M-20 550 Q 240 395, 445 480 T 860 415 T 1300 485 L 1300 800 L -20 800 Z" fill="url(#ag_m2)"/><path d="M-20 635 Q 290 530, 560 590 T 1100 520 T 1300 580 L 1300 800 L -20 800 Z" fill="url(#ag_m3)"/><g stroke="#2B2722" stroke-opacity="0.22" fill="none" stroke-linecap="round"><path d="M210 125 C 295 118, 365 86, 445 102 C 490 112, 535 88, 575 72" stroke-width="2.4"/><path d="M365 96 C 388 68, 422 48, 460 40" stroke-width="1.5"/><path d="M425 100 C 455 124, 480 138, 512 142" stroke-width="1.2"/></g><g fill="#C83E2B" fill-opacity="0.34"><circle cx="448" cy="44" r="3.8"/><circle cx="468" cy="38" r="2.8"/><circle cx="505" cy="92" r="3.5"/><circle cx="560" cy="75" r="3.1"/><circle cx="490" cy="136" r="2.9"/></g><g stroke="#2C2924" stroke-opacity="0.32" stroke-width="1.6" fill="none" stroke-linecap="round"><path d="M815 182 q 8 -7 16 0 q 8 -7 16 0"/><path d="M862 206 q 6 -5 12 0 q 6 -5 12 0"/><path d="M780 214 q 5 -4 10 0 q 5 -4 10 0"/></g></svg>',
+    aurora: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_au1" cx="22%" cy="18%" r="58%"><stop offset="0%" stop-color="#7C3AED" stop-opacity="0.58"/><stop offset="48%" stop-color="#3B82F6" stop-opacity="0.22"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au2" cx="82%" cy="28%" r="52%"><stop offset="0%" stop-color="#06B6D4" stop-opacity="0.5"/><stop offset="50%" stop-color="#6366F1" stop-opacity="0.18"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au3" cx="54%" cy="84%" r="50%"><stop offset="0%" stop-color="#EC4899" stop-opacity="0.34"/><stop offset="55%" stop-color="#7C3AED" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au4" cx="38%" cy="44%" r="44%"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/><stop offset="52%" stop-color="#A78BFA" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au5" cx="72%" cy="56%" r="42%"><stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.2"/><stop offset="56%" stop-color="#22D3EE" stop-opacity="0.12"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><linearGradient id="ag_r1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0"/><stop offset="35%" stop-color="#38BDF8" stop-opacity="0.18"/><stop offset="68%" stop-color="#A78BFA" stop-opacity="0.22"/><stop offset="100%" stop-color="#F472B6" stop-opacity="0"/></linearGradient><linearGradient id="ag_r2" x1="1" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F472B6" stop-opacity="0"/><stop offset="45%" stop-color="#8B5CF6" stop-opacity="0.16"/><stop offset="80%" stop-color="#22D3EE" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></linearGradient></defs><rect width="1280" height="800" fill="#080A14"/><rect width="1280" height="800" fill="url(#ag_au1)"/><rect width="1280" height="800" fill="url(#ag_au2)"/><rect width="1280" height="800" fill="url(#ag_au3)"/><rect width="1280" height="800" fill="url(#ag_au4)"/><rect width="1280" height="800" fill="url(#ag_au5)"/><path d="M-80 310 C 220 120, 540 430, 880 190 C 1060 80, 1210 170, 1360 120 L 1360 350 C 1100 440, 850 320, 600 490 C 340 620, 80 460, -80 520 Z" fill="url(#ag_r1)"/><path d="M-60 500 C 280 290, 640 520, 1020 290 C 1170 210, 1280 265, 1360 240 L 1360 470 C 1060 550, 720 550, 420 630 C 190 680, 30 600, -60 650 Z" fill="url(#ag_r2)"/><circle cx="940" cy="230" r="165" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2"/><circle cx="940" cy="230" r="225" fill="none" stroke="rgba(167,139,250,0.09)" stroke-width="1"/><g fill="#FFFFFF" opacity="0.5"><circle cx="220" cy="120" r="1.2"/><circle cx="420" cy="84" r="1.6"/><circle cx="640" cy="142" r="1.1"/><circle cx="840" cy="96" r="1.5"/><circle cx="1080" cy="138" r="1.2"/><circle cx="1140" cy="310" r="1.4"/><circle cx="260" cy="340" r="1.1"/><circle cx="1010" cy="450" r="1.2"/><circle cx="480" cy="230" r="1"/><circle cx="720" cy="275" r="1.3"/></g></svg>',
+    washi: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_ws" cx="76%" cy="22%" r="28%"><stop offset="0%" stop-color="#D96B52" stop-opacity="0.22"/><stop offset="55%" stop-color="#E5B98A" stop-opacity="0.1"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></radialGradient><linearGradient id="ag_m1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4A4A46" stop-opacity="0.14"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></linearGradient><linearGradient id="ag_m2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2D2D29" stop-opacity="0.24"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0.02"/></linearGradient><linearGradient id="ag_m3" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1E1D1A" stop-opacity="0.19"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></linearGradient></defs><rect width="1280" height="800" fill="#F6F1E7"/><rect width="1280" height="800" fill="url(#ag_ws)"/><circle cx="965" cy="175" r="64" fill="#C83E2B" fill-opacity="0.11"/><circle cx="965" cy="175" r="42" fill="#C83E2B" fill-opacity="0.09"/><path d="M-20 475 Q 190 320, 360 405 T 710 345 T 1050 400 T 1300 325 L 1300 800 L -20 800 Z" fill="url(#ag_m1)"/><path d="M-20 550 Q 240 395, 445 480 T 860 415 T 1300 485 L 1300 800 L -20 800 Z" fill="url(#ag_m2)"/><path d="M-20 635 Q 290 530, 560 590 T 1100 520 T 1300 580 L 1300 800 L -20 800 Z" fill="url(#ag_m3)"/><g stroke="#2B2722" stroke-opacity="0.22" fill="none" stroke-linecap="round"><path d="M210 125 C 295 118, 365 86, 445 102 C 490 112, 535 88, 575 72" stroke-width="2.4"/><path d="M365 96 C 388 68, 422 48, 460 40" stroke-width="1.5"/><path d="M425 100 C 455 124, 480 138, 512 142" stroke-width="1.2"/></g><g fill="#C83E2B" fill-opacity="0.34"><circle cx="448" cy="44" r="3.8"/><circle cx="468" cy="38" r="2.8"/><circle cx="505" cy="92" r="3.5"/><circle cx="560" cy="75" r="3.1"/><circle cx="490" cy="136" r="2.9"/></g><g stroke="#2C2924" stroke-opacity="0.32" stroke-width="1.6" fill="none" stroke-linecap="round"><path d="M815 182 q 8 -7 16 0 q 8 -7 16 0"/><path d="M862 206 q 6 -5 12 0 q 6 -5 12 0"/><path d="M780 214 q 5 -4 10 0 q 5 -4 10 0"/></g></svg>',
     cyber: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="ag_cs" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#050814"/><stop offset="56%" stop-color="#0C1129"/><stop offset="100%" stop-color="#190B26"/></linearGradient><radialGradient id="ag_cg" cx="56%" cy="54%" r="46%"><stop offset="0%" stop-color="#FF2A85" stop-opacity="0.24"/><stop offset="55%" stop-color="#00F0FF" stop-opacity="0.1"/><stop offset="100%" stop-color="#050814" stop-opacity="0"/></radialGradient><linearGradient id="ag_gf" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#00F0FF" stop-opacity="0.02"/><stop offset="40%" stop-color="#00F0FF" stop-opacity="0.24"/><stop offset="100%" stop-color="#FF2A85" stop-opacity="0.32"/></linearGradient></defs><rect width="1280" height="800" fill="url(#ag_cs)"/><rect width="1280" height="800" fill="url(#ag_cg)"/><g fill="#080D1D" stroke="rgba(0,240,255,0.14)" stroke-width="1"><rect x="260" y="270" width="76" height="235"/><rect x="348" y="205" width="64" height="300"/><rect x="424" y="305" width="90" height="200"/><rect x="965" y="230" width="74" height="275"/><rect x="1052" y="170" width="86" height="335"/><rect x="1152" y="260" width="96" height="245"/></g><g fill="#00F0FF" opacity="0.35"><rect x="364" y="230" width="32" height="2.5"/><rect x="364" y="244" width="22" height="2.5"/><rect x="1068" y="198" width="50" height="2.5"/><rect x="1068" y="214" width="34" height="2.5"/><rect x="1172" y="288" width="48" height="2.5"/></g><g fill="#FF2A85" opacity="0.45"><rect x="278" y="296" width="38" height="2.5"/><rect x="984" y="260" width="36" height="2.5"/><rect x="1068" y="232" width="52" height="2.5"/></g><g stroke="url(#ag_gf)" stroke-width="1"><line x1="0" y1="505" x2="1280" y2="505"/><line x1="0" y1="540" x2="1280" y2="540"/><line x1="0" y1="585" x2="1280" y2="585"/><line x1="0" y1="645" x2="1280" y2="645"/><line x1="0" y1="720" x2="1280" y2="720"/><line x1="720" y1="505" x2="720" y2="800"/><line x1="720" y1="505" x2="500" y2="800"/><line x1="720" y1="505" x2="260" y2="800"/><line x1="720" y1="505" x2="-40" y2="800"/><line x1="720" y1="505" x2="940" y2="800"/><line x1="720" y1="505" x2="1180" y2="800"/><line x1="720" y1="505" x2="1460" y2="800"/></g><circle cx="720" cy="300" r="185" fill="none" stroke="rgba(0,240,255,0.12)" stroke-width="1" stroke-dasharray="6 8"/><circle cx="720" cy="300" r="245" fill="none" stroke="rgba(255,42,133,0.1)" stroke-width="1" stroke-dasharray="2 10"/></svg>',
-    botanical: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_bs" cx="82%" cy="16%" r="55%"><stop offset="0%" stop-color="#F6DFB7" stop-opacity="0.56"/><stop offset="55%" stop-color="#E7F0DF" stop-opacity="0.24"/><stop offset="100%" stop-color="#FAF6EE" stop-opacity="0"/></radialGradient><radialGradient id="ag_bg" cx="20%" cy="84%" r="48%"><stop offset="0%" stop-color="#CBE0C8" stop-opacity="0.45"/><stop offset="100%" stop-color="#FAF6EE" stop-opacity="0"/></radialGradient><pattern id="ag_dg" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#6F8C74" fill-opacity="0.16"/></pattern><filter id="ag_lb"><feGaussianBlur stdDeviation="6"/></filter></defs><rect width="1280" height="800" fill="#FAF6EE"/><rect width="1280" height="800" fill="url(#ag_bs)"/><rect width="1280" height="800" fill="url(#ag_bg)"/><rect width="1280" height="800" fill="url(#ag_dg)"/><g fill="#538462" fill-opacity="0.09" filter="url(#ag_lb)"><path d="M1040 -20 C 950 95, 1005 215, 1150 250 C 1185 135, 1155 35, 1040 -20 Z"/><path d="M1230 45 C 1085 112, 1040 245, 1155 340 C 1245 258, 1285 148, 1230 45 Z"/><path d="M880 35 C 835 122, 885 205, 995 218 C 1008 135, 962 68, 880 35 Z"/></g><g stroke="#538462" stroke-opacity="0.26" stroke-width="1.7" fill="none" stroke-linecap="round"><path d="M1260 18 C 1170 86, 1105 160, 1055 268"/><path d="M1165 92 C 1120 74, 1082 84, 1066 112 C 1106 122, 1142 114, 1165 92 Z" fill="#A9CCA9" fill-opacity="0.24"/><path d="M1122 148 C 1158 158, 1192 178, 1198 208 C 1156 202, 1128 182, 1122 148 Z" fill="#EBB896" fill-opacity="0.22"/><path d="M1088 204 C 1042 192, 1008 202, 996 228 C 1032 238, 1068 228, 1088 204 Z" fill="#A9CCA9" fill-opacity="0.24"/></g><ellipse cx="320" cy="680" rx="140" ry="80" fill="#E39B6D" fill-opacity="0.1"/></svg>',
+    botanical: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_bs" cx="82%" cy="16%" r="55%"><stop offset="0%" stop-color="#F6DFB7" stop-opacity="0.56"/><stop offset="55%" stop-color="#E7F0DF" stop-opacity="0.24"/><stop offset="100%" stop-color="#FAF6EE" stop-opacity="0"/></radialGradient><radialGradient id="ag_bg" cx="20%" cy="84%" r="48%"><stop offset="0%" stop-color="#CBE0C8" stop-opacity="0.45"/><stop offset="100%" stop-color="#FAF6EE" stop-opacity="0"/></radialGradient><pattern id="ag_dg" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#6F8C74" fill-opacity="0.16"/></pattern></defs><rect width="1280" height="800" fill="#FAF6EE"/><rect width="1280" height="800" fill="url(#ag_bs)"/><rect width="1280" height="800" fill="url(#ag_bg)"/><rect width="1280" height="800" fill="url(#ag_dg)"/><g fill="#538462" fill-opacity="0.07"><path d="M1040 -20 C 950 95, 1005 215, 1150 250 C 1185 135, 1155 35, 1040 -20 Z"/><path d="M1230 45 C 1085 112, 1040 245, 1155 340 C 1245 258, 1285 148, 1230 45 Z"/><path d="M880 35 C 835 122, 885 205, 995 218 C 1008 135, 962 68, 880 35 Z"/></g><g stroke="#538462" stroke-opacity="0.26" stroke-width="1.7" fill="none" stroke-linecap="round"><path d="M1260 18 C 1170 86, 1105 160, 1055 268"/><path d="M1165 92 C 1120 74, 1082 84, 1066 112 C 1106 122, 1142 114, 1165 92 Z" fill="#A9CCA9" fill-opacity="0.24"/><path d="M1122 148 C 1158 158, 1192 178, 1198 208 C 1156 202, 1128 182, 1122 148 Z" fill="#EBB896" fill-opacity="0.22"/><path d="M1088 204 C 1042 192, 1008 202, 996 228 C 1032 238, 1068 228, 1088 204 Z" fill="#A9CCA9" fill-opacity="0.24"/></g><ellipse cx="320" cy="680" rx="140" ry="80" fill="#E39B6D" fill-opacity="0.1"/></svg>',
     pixel: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges"><defs><pattern id="ag_pd" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#EFE9D8"/><rect x="0" y="0" width="2" height="2" fill="#E1D8C1"/><rect x="4" y="4" width="2" height="2" fill="#E1D8C1"/></pattern></defs><rect width="1280" height="800" fill="url(#ag_pd)"/><rect x="1028" y="96" width="64" height="64" fill="#FFD43B"/><rect x="1038" y="86" width="44" height="84" fill="#FFD43B"/><rect x="1018" y="106" width="84" height="44" fill="#FFD43B"/><rect x="1042" y="106" width="36" height="36" fill="#FFF3B0"/><g fill="#FFFDF7"><rect x="340" y="120" width="112" height="18"/><rect x="358" y="102" width="76" height="18"/><rect x="376" y="88" width="40" height="14"/><rect x="780" y="156" width="92" height="16"/><rect x="798" y="140" width="56" height="16"/></g><g fill="#D7CEB7"><rect x="340" y="138" width="112" height="6"/><rect x="780" y="172" width="92" height="6"/></g><g fill="#DCD3BC"><rect x="0" y="540" width="1280" height="260"/><rect x="290" y="502" width="180" height="38"/><rect x="326" y="466" width="108" height="36"/><rect x="362" y="438" width="36" height="28"/><rect x="890" y="484" width="250" height="56"/><rect x="944" y="444" width="144" height="40"/><rect x="990" y="412" width="54" height="32"/></g></svg>'
   });
 
@@ -529,19 +529,20 @@
         display: none;
         z-index: -9999;
         contain: strict;
+        transform: translateZ(0);
       }
       #${BACKDROP_ID} svg {
         width: 100%;
         height: 100%;
         display: block;
       }
-      html[data-aglaunch-theme-active="1"][data-aglaunch-theme-backdrop="1"]:not([data-aglaunch-skin-active="1"]) #${BACKDROP_ID} {
+      html[data-aglaunch-theme-active="1"][data-aglaunch-theme-backdrop="1"]:not([data-aglaunch-skin-mode="blend"][data-aglaunch-skin-scope="full"]) #${BACKDROP_ID} {
         display: block;
       }
 
-      /* Reveal backdrop cleanly behind neutral app surfaces (when no custom skin image overrides it) */
-      html[data-aglaunch-theme-active="1"][data-aglaunch-theme-backdrop="1"]:not([data-aglaunch-skin-active="1"]),
-      html[data-aglaunch-theme-active="1"][data-aglaunch-theme-backdrop="1"]:not([data-aglaunch-skin-active="1"]) body {
+      /* Reveal backdrop cleanly behind neutral app surfaces (when no full-window blend skin overrides it) */
+      html[data-aglaunch-theme-active="1"]:not([data-aglaunch-skin-mode="blend"][data-aglaunch-skin-scope="full"]),
+      html[data-aglaunch-theme-active="1"]:not([data-aglaunch-skin-mode="blend"][data-aglaunch-skin-scope="full"]) body {
         background-color: var(--aglt-bg) !important;
         background-image: none !important;
       }
@@ -557,8 +558,8 @@
       html[data-aglaunch-theme-active="1"] [data-aglaunch-surface="sidebar"] {
         background-color: var(--aglt-sidebar-bg) !important;
         border-color: var(--aglt-sidebar-border) !important;
-        backdrop-filter: blur(var(--aglt-sidebar-blur, 18px)) !important;
-        -webkit-backdrop-filter: blur(var(--aglt-sidebar-blur, 18px)) !important;
+        backdrop-filter: var(--aglt-sidebar-backdrop-filter, none) !important;
+        -webkit-backdrop-filter: var(--aglt-sidebar-backdrop-filter, none) !important;
       }
       /* When custom wallpaper skin is also active, blend the theme's sidebar hue with user's surfaceOpacity slider */
       html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"] [data-aglaunch-theme-surface="sidebar"],
@@ -566,7 +567,7 @@
         background-color: rgba(var(--aglt-sidebar-rgb), max(0.32, var(--aglaunch-surface-alpha, 0.45))) !important;
       }
       /* Prevent nested neutral/sticky sidebar wrappers & headers from showing mismatched cool-gray patches */
-      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where(div, section, header, footer, nav, ul, li, a, button):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-ui]):not([data-aglaunch-ui] *):not(:hover):not([aria-selected="true"]):not([aria-current="page"]):not([data-active="true"]):not([data-state="active"]) {
+      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where(div, section, header, footer, nav, ul, li, a, button):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-ui]):not(:hover):not([aria-selected="true"]):not([aria-current="page"]):not([data-active="true"]):not([data-state="active"]) {
         background-color: transparent !important;
         background-image: none !important;
       }
@@ -580,8 +581,6 @@
         background-color: var(--aglt-panel-bg) !important;
         border-color: var(--aglt-panel-border) !important;
         box-shadow: var(--aglt-panel-shadow, none) !important;
-        backdrop-filter: blur(var(--aglt-panel-blur, 16px)) !important;
-        -webkit-backdrop-filter: blur(var(--aglt-panel-blur, 16px)) !important;
       }
       html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"] [data-aglaunch-theme-surface="panel"] {
         background-color: rgba(var(--aglt-panel-rgb), max(0.36, var(--aglaunch-surface-alpha, 0.45))) !important;
@@ -589,8 +588,8 @@
       html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-surface="modal"] {
         background-color: var(--aglt-modal-bg) !important;
         border-color: var(--aglt-panel-border) !important;
-        backdrop-filter: blur(18px) !important;
-        -webkit-backdrop-filter: blur(18px) !important;
+        backdrop-filter: var(--aglt-panel-backdrop-filter, none) !important;
+        -webkit-backdrop-filter: var(--aglt-panel-backdrop-filter, none) !important;
       }
 
       /* Shared theme semantic token overrides */
@@ -613,10 +612,7 @@
       }
 
       /* High-legibility text & input harmonization (excluding code editors & launcher overlay UI) */
-      html[data-aglaunch-theme-active="1"][data-aglaunch-theme-polarity="light"] :where(body, main, aside, nav, header, footer, h1, h2, h3, button, a, input, textarea, [contenteditable="true"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-ui]):not([data-aglaunch-ui] *):not(.monaco-editor *):not(.xterm *):not(pre *):not(code) {
-        color: var(--aglt-fg);
-      }
-      html[data-aglaunch-theme-active="1"][data-aglaunch-theme-polarity="dark"] :where(body, main, aside, nav, header, footer, h1, h2, h3, button, a, input, textarea, [contenteditable="true"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-ui]):not([data-aglaunch-ui] *):not(.monaco-editor *):not(.xterm *):not(pre *):not(code) {
+      html[data-aglaunch-theme-active="1"] :where(h1, h2, h3, button, a, input, textarea, [contenteditable="true"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-ui]):not(:is([data-aglaunch-ui], .monaco-editor, .xterm, pre) *):not(code) {
         color: var(--aglt-fg);
       }
       html[data-aglaunch-theme-active="1"] :where(input, textarea):not([data-aglaunch-ui] *)::placeholder {
@@ -634,8 +630,8 @@
         border: var(--aglt-composer-border) !important;
         border-radius: var(--aglt-composer-radius) !important;
         box-shadow: var(--aglt-composer-shadow) !important;
-        backdrop-filter: blur(var(--aglt-panel-blur, 20px)) !important;
-        -webkit-backdrop-filter: blur(var(--aglt-panel-blur, 20px)) !important;
+        backdrop-filter: var(--aglt-panel-backdrop-filter, blur(20px)) !important;
+        -webkit-backdrop-filter: var(--aglt-panel-backdrop-filter, blur(20px)) !important;
       }
       html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-composer="1"] [data-aglaunch-theme-send="1"] {
         background: var(--aglt-send-bg) !important;
@@ -687,11 +683,11 @@
         --aglt-sidebar-rgb: 13, 16, 30;
         --aglt-sidebar-bg: rgba(13, 16, 30, 0.58);
         --aglt-sidebar-border: rgba(255, 255, 255, 0.1);
-        --aglt-sidebar-blur: 24px;
+        --aglt-sidebar-backdrop-filter: blur(14px);
         --aglt-panel-rgb: 16, 20, 38;
         --aglt-panel-bg: rgba(16, 20, 38, 0.58);
         --aglt-panel-border: rgba(255, 255, 255, 0.16);
-        --aglt-panel-blur: 24px;
+        --aglt-panel-backdrop-filter: blur(14px);
         --aglt-panel-shadow: 0 12px 32px rgba(4, 6, 18, 0.42);
         --aglt-modal-bg: rgba(14, 18, 34, 0.9);
         --aglt-composer-bg: rgba(16, 20, 38, 0.62);
@@ -731,11 +727,11 @@
         --aglt-sidebar-rgb: 238, 231, 218;
         --aglt-sidebar-bg: rgba(238, 231, 218, 0.88);
         --aglt-sidebar-border: rgba(58, 48, 36, 0.15);
-        --aglt-sidebar-blur: 10px;
+        --aglt-sidebar-backdrop-filter: none;
         --aglt-panel-rgb: 252, 249, 243;
         --aglt-panel-bg: rgba(252, 249, 243, 0.9);
         --aglt-panel-border: rgba(45, 38, 28, 0.18);
-        --aglt-panel-blur: 12px;
+        --aglt-panel-backdrop-filter: none;
         --aglt-panel-shadow: 0 8px 24px rgba(42, 34, 22, 0.08);
         --aglt-modal-bg: rgba(248, 243, 234, 0.96);
         --aglt-composer-bg: rgba(252, 249, 243, 0.92);
@@ -775,11 +771,11 @@
         --aglt-sidebar-rgb: 7, 11, 22;
         --aglt-sidebar-bg: rgba(7, 11, 22, 0.88);
         --aglt-sidebar-border: rgba(0, 240, 255, 0.26);
-        --aglt-sidebar-blur: 14px;
+        --aglt-sidebar-backdrop-filter: blur(14px);
         --aglt-panel-rgb: 8, 13, 27;
         --aglt-panel-bg: rgba(8, 13, 27, 0.86);
         --aglt-panel-border: rgba(0, 240, 255, 0.36);
-        --aglt-panel-blur: 14px;
+        --aglt-panel-backdrop-filter: blur(14px);
         --aglt-panel-shadow: 0 0 22px rgba(0, 240, 255, 0.12);
         --aglt-modal-bg: rgba(8, 12, 24, 0.94);
         --aglt-composer-bg: rgba(8, 13, 27, 0.88);
@@ -819,11 +815,11 @@
         --aglt-sidebar-rgb: 238, 243, 233;
         --aglt-sidebar-bg: rgba(238, 243, 233, 0.92);
         --aglt-sidebar-border: rgba(71, 100, 77, 0.16);
-        --aglt-sidebar-blur: 10px;
+        --aglt-sidebar-backdrop-filter: none;
         --aglt-panel-rgb: 255, 254, 250;
         --aglt-panel-bg: rgba(255, 254, 250, 0.94);
         --aglt-panel-border: rgba(83, 132, 98, 0.22);
-        --aglt-panel-blur: 12px;
+        --aglt-panel-backdrop-filter: none;
         --aglt-panel-shadow: 0 8px 24px rgba(48, 70, 52, 0.08);
         --aglt-modal-bg: rgba(251, 249, 243, 0.96);
         --aglt-composer-bg: rgba(255, 254, 250, 0.95);
@@ -863,11 +859,11 @@
         --aglt-sidebar-rgb: 226, 218, 198;
         --aglt-sidebar-bg: #E2DAC6;
         --aglt-sidebar-border: #1A1A1A;
-        --aglt-sidebar-blur: 0px;
+        --aglt-sidebar-backdrop-filter: none;
         --aglt-panel-rgb: 255, 253, 247;
         --aglt-panel-bg: #FFFDF7;
         --aglt-panel-border: #1A1A1A;
-        --aglt-panel-blur: 0px;
+        --aglt-panel-backdrop-filter: none;
         --aglt-panel-shadow: 4px 4px 0px #1A1A1A;
         --aglt-modal-bg: #F5EFE0;
         --aglt-composer-bg: #FFFDF7;
@@ -907,8 +903,12 @@
   }
 
   function ensureIconStyleForPreset(presetId) {
-    if (!presetId || !themeConfig.replaceIcons) return;
     let style = document.getElementById(ICON_STYLE_ID);
+    if (!presetId || !themeConfig.replaceIcons) {
+      if (style && style.textContent) style.textContent = '';
+      renderedIconPreset = '';
+      return;
+    }
     if (!style) {
       style = document.createElement('style');
       style.id = ICON_STYLE_ID;
@@ -969,253 +969,364 @@
     }
   }
 
+  const themeColorCache = new Map();
+  const STREAM_LEAF_SKIP_TAGS = new Set(['SPAN', 'P', 'STRONG', 'EM', 'B', 'I', 'LI', 'BR', 'HR', 'SMALL', 'SUB', 'SUP']);
+
+  function linearToSrgbByte(x) {
+    const c = Math.max(0, Math.min(1, x));
+    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+    return Math.round(srgb * 255);
+  }
+
+  function oklabToSrgb(L, a, b, alpha) {
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+    const r = linearToSrgbByte(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+    const g = linearToSrgbByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+    const bl = linearToSrgbByte(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
+    return { r, g, b: bl, a: Math.max(0, Math.min(1, alpha)) };
+  }
+
+  function parseThemeAlpha(tok) {
+    if (tok === undefined || tok === null || tok === '') return 1;
+    const s = String(tok).trim();
+    const n = s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+  }
+
   function parseAlphaAndNeutral(bgStr) {
     if (!bgStr || bgStr === 'transparent' || bgStr === 'rgba(0, 0, 0, 0)') return null;
-    const m = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(bgStr.trim());
-    if (!m) return null;
-    const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
-    let a = 1;
-    if (m[4] !== undefined) a = m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
-    if (!Number.isFinite(a) || a < 0.5) return null;
-    const spread = Math.max(r, g, b) - Math.min(r, g, b);
-    return { r, g, b, a, neutral: spread <= 38 };
+    const trimmed = bgStr.trim();
+    if (themeColorCache.has(trimmed)) return themeColorCache.get(trimmed);
+    let parsed = null;
+    const m = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
+    if (m) {
+      parsed = { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: parseThemeAlpha(m[4]) };
+    } else {
+      const srgb = /^color\(\s*srgb\s+([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
+      if (srgb) {
+        const ch = (v) => {
+          const num = v.endsWith('%') ? Number(v.slice(0, -1)) / 100 : Number(v);
+          return Math.max(0, Math.min(255, Math.round(num * 255)));
+        };
+        parsed = { r: ch(srgb[1]), g: ch(srgb[2]), b: ch(srgb[3]), a: parseThemeAlpha(srgb[4]) };
+      } else {
+        const oklabM = /^oklab\(\s*([^)]+)\s*\)$/i.exec(trimmed);
+        if (oklabM) {
+          const parts = oklabM[1].split(/[\s/]+/).filter(Boolean);
+          if (parts.length >= 3) {
+            const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
+            const a = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
+            const b = parts[2] === 'none' ? 0 : (parts[2].endsWith('%') ? parseFloat(parts[2]) * 0.004 : parseFloat(parts[2]));
+            if (Number.isFinite(L) && Number.isFinite(a) && Number.isFinite(b)) {
+              parsed = oklabToSrgb(L, a, b, parseThemeAlpha(parts[3]));
+            }
+          }
+        } else {
+          const oklchM = /^oklch\(\s*([^)]+)\s*\)$/i.exec(trimmed);
+          if (oklchM) {
+            const parts = oklchM[1].split(/[\s/]+/).filter(Boolean);
+            if (parts.length >= 3) {
+              const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
+              const C = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
+              let hRad = 0;
+              if (parts[2] !== 'none') {
+                if (parts[2].endsWith('rad')) hRad = parseFloat(parts[2]);
+                else if (parts[2].endsWith('turn')) hRad = parseFloat(parts[2]) * Math.PI * 2;
+                else hRad = parseFloat(parts[2]) * (Math.PI / 180);
+              }
+              if (Number.isFinite(L) && Number.isFinite(C) && Number.isFinite(hRad)) {
+                parsed = oklabToSrgb(L, C * Math.cos(hRad), C * Math.sin(hRad), parseThemeAlpha(parts[3]));
+              }
+            }
+          }
+        }
+      }
+    }
+    let out = null;
+    if (parsed && Number.isFinite(parsed.a) && parsed.a >= 0.5) {
+      const spread = Math.max(parsed.r, parsed.g, parsed.b) - Math.min(parsed.r, parsed.g, parsed.b);
+      out = { r: parsed.r, g: parsed.g, b: parsed.b, a: parsed.a, neutral: spread <= 38 };
+    }
+    if (themeColorCache.size < 256) themeColorCache.set(trimmed, out);
+    return out;
   }
 
   function scanThemeSurfacesAndIcons(forceRefresh) {
     const preset = getPresetById(themeConfig.preset);
     if (!preset || !document.body) return;
 
+    const html = document.documentElement;
+    let prevThemeActive = null;
     if (forceRefresh) {
+      prevThemeActive = html.getAttribute('data-aglaunch-theme-active');
+      if (prevThemeActive !== null) html.removeAttribute('data-aglaunch-theme-active');
       clearThemeMarkers(false);
       resetScanCaches();
     }
 
-    const vw = window.innerWidth || 1280;
-    const vh = window.innerHeight || 720;
-
-    // Two-phase Read-then-Write traversal: collect all DOM reads first and apply attribute writes at the end
-    // to completely eliminate interleaved layout thrashing.
     const pendingAttrs = [];
+    const pendingRemovals = [];
     const queuedSurfaces = new Map();
     const queuedComposers = new Set();
     const queuedCtas = new Set();
+    const queuedIcons = new Set();
+    const staleSendSvgs = new Set();
 
-    const queueAttr = (el, attr, val) => {
-      pendingAttrs.push({ el, attr, val });
-      if (attr === 'data-aglaunch-theme-surface') queuedSurfaces.set(el, val);
-      else if (attr === 'data-aglaunch-theme-composer') queuedComposers.add(el);
-      else if (attr === 'data-aglaunch-theme-cta') queuedCtas.add(el);
-    };
+    try {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
 
-    const hasAncestorThemeSurface = (el, matchFn) => {
-      let p = el.parentElement;
-      while (p && p !== document.documentElement) {
-        const s = queuedSurfaces.get(p) || (p.getAttribute && (p.getAttribute('data-aglaunch-theme-surface') || p.getAttribute('data-aglaunch-surface'))) || '';
-        if (s && matchFn(s)) return true;
-        p = p.parentElement;
-      }
-      return false;
-    };
+      const queueAttr = (el, attr, val) => {
+        pendingAttrs.push({ el, attr, val });
+        if (attr === 'data-aglaunch-theme-surface') queuedSurfaces.set(el, val);
+        else if (attr === 'data-aglaunch-theme-composer') queuedComposers.add(el);
+        else if (attr === 'data-aglaunch-theme-cta') queuedCtas.add(el);
+        else if (attr === 'data-agl-icon') queuedIcons.add(el);
+      };
 
-    const isInsideComposer = (el) => {
-      let p = el;
-      while (p && p !== document.body) {
-        if (queuedComposers.has(p) || (p.getAttribute && p.getAttribute('data-aglaunch-theme-composer') === '1')) return true;
-        p = p.parentElement;
-      }
-      return false;
-    };
-
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
-      acceptNode(n) {
-        try {
-          if (n.matches(SKIP_SUBTREE_SELECTOR)) return NodeFilter.FILTER_REJECT;
-        } catch (_) {}
-        return NodeFilter.FILTER_ACCEPT;
-      }
-    });
-
-    let visited = 0;
-    let node;
-    while (visited < 2200 && (node = walker.nextNode())) {
-      visited++;
-      const tag = node.tagName;
-
-      // Tag Composer container around main textarea/contenteditable
-      if ((tag === 'TEXTAREA' || node.getAttribute('contenteditable') === 'true') && !node.closest('[role="dialog"]')) {
-        let p = node.parentElement;
-        for (let d = 0; d < 5 && p && p !== document.body; d++) {
-          const pr = p.getBoundingClientRect();
-          if (pr.width >= 320 && pr.width <= vw * 0.78 && pr.height >= 64 && pr.height <= 280) {
-            queueAttr(p, 'data-aglaunch-theme-composer', '1');
-            const cBtns = p.querySelectorAll('button, [role="button"]');
-            let rightmost = null;
-            let maxRight = -1;
-            for (let b = 0; b < cBtns.length; b++) {
-              const br = cBtns[b].getBoundingClientRect();
-              if (br.width >= 22 && br.width <= 46 && br.height >= 22 && br.height <= 46 && br.top >= pr.top + pr.height * 0.45 && br.right > maxRight) {
-                maxRight = br.right;
-                rightmost = cBtns[b];
-              }
-            }
-            if (rightmost) {
-              queueAttr(rightmost, 'data-aglaunch-theme-send', '1');
-              const sSvg = rightmost.querySelector('svg');
-              if (sSvg && themeConfig.replaceIcons) queueAttr(sSvg, 'data-agl-icon', 'sendVoice');
-            }
-            break;
-          }
+      const hasAncestorThemeSurface = (el, matchFn) => {
+        let p = el.parentElement;
+        while (p && p !== document.documentElement) {
+          const s = queuedSurfaces.get(p) || (p.getAttribute && (p.getAttribute('data-aglaunch-theme-surface') || p.getAttribute('data-aglaunch-surface'))) || '';
+          if (s && matchFn(s)) return true;
           p = p.parentElement;
         }
-      }
+        return false;
+      };
 
-      // Tag interactive CTA / quick suggestion controls (supports button, a, div[role="button"], div[tabindex])
-      if (tag === 'BUTTON' || tag === 'A' || node.getAttribute('role') === 'button' || node.getAttribute('tabindex') === '0') {
-        const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
-        if (txt.length > 0 && txt.length <= 48) {
-          if (/^(新建对话|新对话|New conversation|New chat)(\s|$)/i.test(txt)) {
-            const nr = node.getBoundingClientRect();
-            if (nr.top < 140 && nr.left < 280 && nr.width >= 100 && nr.height >= 26 && nr.height <= 52) {
-              queueAttr(node, 'data-aglaunch-theme-cta', '1');
+      const isInsideComposer = (el) => {
+        let p = el;
+        while (p && p !== document.body) {
+          if (queuedComposers.has(p) || (p.getAttribute && p.getAttribute('data-aglaunch-theme-composer') === '1')) return true;
+          p = p.parentElement;
+        }
+        return false;
+      };
+
+      const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
+        acceptNode(n) {
+          if (n.namespaceURI === 'http://www.w3.org/2000/svg' && n.tagName.toLowerCase() !== 'svg') {
+            return NodeFilter.FILTER_REJECT;
+          }
+          try {
+            if (n.matches(SKIP_SUBTREE_SELECTOR)) return NodeFilter.FILTER_REJECT;
+          } catch (_) {}
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+
+      let visited = 0;
+      let node;
+      while (visited < 2200 && (node = walker.nextNode())) {
+        visited++;
+        const tag = node.tagName;
+
+        // Tag Composer container around main textarea/contenteditable
+        if ((tag === 'TEXTAREA' || node.getAttribute('contenteditable') === 'true') && !node.closest('[role="dialog"]')) {
+          let p = node.parentElement;
+          for (let d = 0; d < 5 && p && p !== document.body; d++) {
+            const pr = p.getBoundingClientRect();
+            if (pr.width >= 320 && pr.width <= vw * 0.78 && pr.height >= 64 && pr.height <= 280) {
+              queueAttr(p, 'data-aglaunch-theme-composer', '1');
+              const cBtns = p.querySelectorAll('button, [role="button"]');
+              let rightmost = null;
+              let maxRight = -1;
+              for (let b = 0; b < cBtns.length; b++) {
+                const br = cBtns[b].getBoundingClientRect();
+                if (br.width >= 22 && br.width <= 46 && br.height >= 22 && br.height <= 46 && br.top >= pr.top + pr.height * 0.45 && br.right > maxRight) {
+                  maxRight = br.right;
+                  rightmost = cBtns[b];
+                }
+              }
+              if (rightmost) {
+                for (let b = 0; b < cBtns.length; b++) {
+                  if (cBtns[b] !== rightmost && cBtns[b].hasAttribute('data-aglaunch-theme-send')) {
+                    pendingRemovals.push({ el: cBtns[b], attr: 'data-aglaunch-theme-send' });
+                    const oldSvg = cBtns[b].querySelector('svg[data-agl-icon="sendVoice"]');
+                    if (oldSvg) {
+                      staleSendSvgs.add(oldSvg);
+                      pendingRemovals.push({ el: oldSvg, attr: 'data-agl-icon' });
+                    }
+                  }
+                }
+                queueAttr(rightmost, 'data-aglaunch-theme-send', '1');
+                const sSvg = rightmost.querySelector('svg');
+                if (sSvg && themeConfig.replaceIcons) queueAttr(sSvg, 'data-agl-icon', 'sendVoice');
+              }
+              break;
             }
-          } else if (/(帮我构建一个\s*Web|Build a web app|添加\s*Gemini|Add Gemini|迁移我的配置|Migrate)/i.test(txt)) {
-            queueAttr(node, 'data-aglaunch-theme-sugg', '1');
+            p = p.parentElement;
           }
         }
-      }
 
-      // Tag Icons (SVG & small IMG) without mutating DOM children
-      if (themeConfig.replaceIcons && (tag === 'svg' || tag === 'SVG' || tag === 'IMG')) {
-        const existingKey = node.getAttribute('data-agl-icon');
-        const isDynamicModeIcon = existingKey === 'speed' || existingKey === 'permReview' || existingKey === 'permDefault' || existingKey === 'permAuto';
-        if ((!existingKey && !ignoredIcons.has(node)) || isDynamicModeIcon) {
-          const rect = node.getBoundingClientRect();
-          if (rect.width >= 10 && rect.width <= 34 && rect.height >= 10 && rect.height <= 34) {
-            const interactive = node.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], li') || node.parentElement;
+        // Tag interactive CTA / quick suggestion controls (supports button, a, div[role="button"], div[tabindex])
+        if (tag === 'BUTTON' || tag === 'A' || node.getAttribute('role') === 'button' || node.getAttribute('tabindex') === '0') {
+          const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
+          if (txt.length > 0 && txt.length <= 48) {
+            if (/^(新建对话|新对话|New conversation|New chat)(\s|$)/i.test(txt)) {
+              const nr = node.getBoundingClientRect();
+              if (nr.top < 140 && nr.left < 280 && nr.width >= 100 && nr.height >= 26 && nr.height <= 52) {
+                queueAttr(node, 'data-aglaunch-theme-cta', '1');
+              }
+            } else if (/(帮我构建一个\s*Web|Build a web app|添加\s*Gemini|Add Gemini|迁移我的配置|Migrate)/i.test(txt)) {
+              queueAttr(node, 'data-aglaunch-theme-sugg', '1');
+            }
+          }
+        }
 
-            if (interactive && (tag === 'svg' || tag === 'SVG')) {
-              const sibSvgs = interactive.querySelectorAll('svg');
-              if (sibSvgs.length > 1 && sibSvgs[0] !== node && (interactive.textContent || '').trim().length > 0) {
+        // Tag Icons (SVG & small IMG) without mutating DOM children
+        if (themeConfig.replaceIcons && (tag === 'svg' || tag === 'SVG' || tag === 'IMG')) {
+          if (queuedIcons.has(node)) continue;
+          const existingKey = node.getAttribute('data-agl-icon');
+          const isDynamicModeIcon = existingKey === 'speed' || existingKey === 'permReview' || existingKey === 'permDefault' || existingKey === 'permAuto' || staleSendSvgs.has(node);
+          if ((!existingKey && !ignoredIcons.has(node)) || isDynamicModeIcon) {
+            const rect = node.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            if (rect.width >= 10 && rect.width <= 34 && rect.height >= 10 && rect.height <= 34) {
+              const interactive = node.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], li') || node.parentElement;
+
+              if (interactive && (tag === 'svg' || tag === 'SVG')) {
+                const sibSvgs = interactive.querySelectorAll('svg');
+                if (sibSvgs.length > 1 && sibSvgs[0] !== node && (interactive.textContent || '').trim().length > 0) {
+                  ignoredIcons.add(node);
+                  continue;
+                }
+              }
+
+              const cText = interactive ? (interactive.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+              const cAria = [
+                interactive && interactive.getAttribute('aria-label'),
+                interactive && interactive.getAttribute('title'),
+                node.getAttribute('aria-label'),
+                node.getAttribute('title'),
+                node.getAttribute('alt')
+              ].filter(Boolean).join(' ');
+              const cls = typeof node.className === 'string'
+                ? node.className
+                : (node.className && typeof node.className.baseVal === 'string' ? node.className.baseVal : '');
+              const inTopbar = rect.top <= 54;
+              const inSidebar = rect.left <= 290 && rect.top > 42;
+              const inComposer = isInsideComposer(node) || rect.top >= vh * 0.58;
+              const isCompactIconOnly = !cText && interactive && interactive.getBoundingClientRect().width <= 44;
+              const isTopCta = Boolean(interactive && (queuedCtas.has(interactive) || interactive.hasAttribute('data-aglaunch-theme-cta'))) || (inSidebar && rect.top < 110 && cText.length > 0);
+
+              const isSvg = tag === 'svg' || tag === 'SVG';
+              const imgSrc = !isSvg ? (node.getAttribute('src') || node.currentSrc || '') : '';
+
+              let key = classifyIconDescriptor({
+                tagName: isSvg ? 'svg' : 'img',
+                src: imgSrc,
+                ownText: node.getAttribute('data-icon') || node.getAttribute('data-lucide') || '',
+                className: cls,
+                containerText: cText,
+                containerAria: cAria,
+                inTopbar,
+                inSidebar,
+                inComposer,
+                isCompactIconOnly,
+                isTopCta
+              });
+
+              if (!key && isSvg && inSidebar && rect.left < 56 && cText && cText.length <= 44 && rect.top > 120 && rect.top < vh - 64) {
+                if (!/(新建对话|自动化|自定义|设置|New|Automation|Custom|Setting|项目|对话列表|Projects|Conversations)/i.test(cText)) {
+                  key = 'folder';
+                }
+              }
+
+              if (key) {
+                queueAttr(node, 'data-agl-icon', key);
+              } else {
                 ignoredIcons.add(node);
-                continue;
               }
-            }
-
-            const cText = interactive ? (interactive.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80) : '';
-            const cAria = [
-              interactive && interactive.getAttribute('aria-label'),
-              interactive && interactive.getAttribute('title'),
-              node.getAttribute('aria-label'),
-              node.getAttribute('title'),
-              node.getAttribute('alt')
-            ].filter(Boolean).join(' ');
-            const cls = typeof node.className === 'string'
-              ? node.className
-              : (node.className && typeof node.className.baseVal === 'string' ? node.className.baseVal : '');
-            const inTopbar = rect.top <= 54;
-            const inSidebar = rect.left <= 290 && rect.top > 42;
-            const inComposer = isInsideComposer(node) || rect.top >= vh * 0.58;
-            const isCompactIconOnly = !cText && interactive && interactive.getBoundingClientRect().width <= 44;
-            const isTopCta = Boolean(interactive && (queuedCtas.has(interactive) || interactive.hasAttribute('data-aglaunch-theme-cta'))) || (inSidebar && rect.top < 110 && cText.length > 0);
-
-            const isSvg = tag === 'svg' || tag === 'SVG';
-            const imgSrc = !isSvg ? (node.getAttribute('src') || node.currentSrc || '') : '';
-
-            let key = classifyIconDescriptor({
-              tagName: isSvg ? 'svg' : 'img',
-              src: imgSrc,
-              ownText: node.getAttribute('data-icon') || node.getAttribute('data-lucide') || '',
-              className: cls,
-              containerText: cText,
-              containerAria: cAria,
-              inTopbar,
-              inSidebar,
-              inComposer,
-              isCompactIconOnly,
-              isTopCta
-            });
-
-            if (!key && isSvg && inSidebar && rect.left < 56 && cText && cText.length <= 44 && rect.top > 120 && rect.top < vh - 64) {
-              if (!/(新建对话|自动化|自定义|设置|New|Automation|Custom|Setting|项目|对话列表|Projects|Conversations)/i.test(cText)) {
-                key = 'folder';
-              }
-            }
-
-            if (key) {
-              queueAttr(node, 'data-agl-icon', key);
-            } else {
+            } else if (rect.width > 34 || rect.height > 34) {
               ignoredIcons.add(node);
             }
-          } else {
-            ignoredIcons.add(node);
           }
+          continue;
         }
-        continue;
-      }
 
-      // Tag structural surfaces for backdrop transparency & themed sidebar/cards
-      if (!STRUCTURAL_TAGS.has(tag)) continue;
-      if (node.id === BACKDROP_ID || node.id === 'aglaunch-skin-layer' || node.id === 'aglaunch-skin-floating-panel') continue;
-      if (node.hasAttribute('data-aglaunch-theme-surface') || ignoredSurfaces.has(node)) continue;
-      try {
-        if (node.matches(SKIP_SELF_SELECTOR)) {
+        // Tag structural surfaces for backdrop transparency & themed sidebar/cards
+        if (!STRUCTURAL_TAGS.has(tag)) continue;
+        if (node.id === BACKDROP_ID || node.id === 'aglaunch-skin-layer' || node.id === 'aglaunch-skin-floating-panel') continue;
+        if (node.hasAttribute('data-aglaunch-theme-surface') || ignoredSurfaces.has(node)) continue;
+        try {
+          if (node.matches(SKIP_SELF_SELECTOR)) {
+            ignoredSurfaces.add(node);
+            continue;
+          }
+        } catch (_) {}
+
+        const skinSurf = node.getAttribute('data-aglaunch-surface');
+        if (skinSurf === 'sidebar' || skinSurf === 'canvas' || skinSurf === 'panel' || skinSurf === 'modal' || skinSurf === 'clear') {
+          queueAttr(node, 'data-aglaunch-theme-surface', skinSurf);
+          continue;
+        }
+
+        const cs = getComputedStyle(node);
+        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+        const parsed = parseAlphaAndNeutral(cs.backgroundColor);
+        if (!parsed && tag !== 'ASIDE' && tag !== 'NAV') {
           ignoredSurfaces.add(node);
           continue;
         }
-      } catch (_) {}
+        const rect = node.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (rect.width < 110 || rect.height < 36) {
+          ignoredSurfaces.add(node);
+          continue;
+        }
 
-      const skinSurf = node.getAttribute('data-aglaunch-surface');
-      if (skinSurf === 'sidebar' || skinSurf === 'canvas' || skinSurf === 'panel' || skinSurf === 'modal' || skinSurf === 'clear') {
-        queueAttr(node, 'data-aglaunch-theme-surface', skinSurf);
-        continue;
+        const isSidebar = rect.left <= 24 && rect.width >= 140 && rect.width <= Math.min(380, vw * 0.36) && rect.height >= vh * 0.55;
+        if (isSidebar && (tag === 'ASIDE' || tag === 'NAV' || (parsed && parsed.neutral))) {
+          queueAttr(node, 'data-aglaunch-theme-surface', hasAncestorThemeSurface(node, (s) => s === 'sidebar') ? 'clear' : 'sidebar');
+          continue;
+        }
+
+        if (!parsed || !parsed.neutral) {
+          ignoredSurfaces.add(node);
+          continue;
+        }
+
+        let isModal = false;
+        try {
+          isModal = Boolean(node.closest(MODAL_SELECTOR));
+        } catch (_) {}
+
+        if (isModal) {
+          queueAttr(node, 'data-aglaunch-theme-surface', hasAncestorThemeSurface(node, (s) => s === 'modal') ? 'clear' : 'modal');
+          continue;
+        }
+
+        if (hasAncestorThemeSurface(node, (s) => s === 'sidebar' || s === 'panel')) {
+          queueAttr(node, 'data-aglaunch-theme-surface', 'clear');
+          continue;
+        }
+
+        const isLargeCanvas = rect.width >= vw * 0.32 && rect.height >= vh * 0.42;
+        const isTopOrBottomBar = rect.width >= vw * 0.38 && rect.height <= 68;
+        if (isLargeCanvas || isTopOrBottomBar) {
+          queueAttr(node, 'data-aglaunch-theme-surface', 'canvas');
+          continue;
+        }
+
+        queueAttr(node, 'data-aglaunch-theme-surface', 'panel');
       }
-
-      const cs = getComputedStyle(node);
-      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-      const parsed = parseAlphaAndNeutral(cs.backgroundColor);
-      const rect = node.getBoundingClientRect();
-      if (rect.width < 110 || rect.height < 36) {
-        ignoredSurfaces.add(node);
-        continue;
+    } finally {
+      if (forceRefresh && prevThemeActive !== null) {
+        html.setAttribute('data-aglaunch-theme-active', prevThemeActive);
       }
-
-      const isSidebar = rect.left <= 24 && rect.width >= 140 && rect.width <= Math.min(380, vw * 0.36) && rect.height >= vh * 0.55;
-      if (isSidebar && (tag === 'ASIDE' || tag === 'NAV' || (parsed && parsed.neutral))) {
-        queueAttr(node, 'data-aglaunch-theme-surface', hasAncestorThemeSurface(node, (s) => s === 'sidebar') ? 'clear' : 'sidebar');
-        continue;
-      }
-
-      if (!parsed || !parsed.neutral) {
-        ignoredSurfaces.add(node);
-        continue;
-      }
-
-      let isModal = false;
-      try {
-        isModal = Boolean(node.closest(MODAL_SELECTOR));
-      } catch (_) {}
-
-      if (isModal) {
-        queueAttr(node, 'data-aglaunch-theme-surface', hasAncestorThemeSurface(node, (s) => s === 'modal') ? 'clear' : 'modal');
-        continue;
-      }
-
-      if (hasAncestorThemeSurface(node, (s) => s === 'sidebar' || s === 'panel')) {
-        queueAttr(node, 'data-aglaunch-theme-surface', 'clear');
-        continue;
-      }
-
-      const isLargeCanvas = rect.width >= vw * 0.32 && rect.height >= vh * 0.42;
-      const isTopOrBottomBar = rect.width >= vw * 0.38 && rect.height <= 68;
-      if (isLargeCanvas || isTopOrBottomBar) {
-        queueAttr(node, 'data-aglaunch-theme-surface', 'canvas');
-        continue;
-      }
-
-      queueAttr(node, 'data-aglaunch-theme-surface', 'panel');
     }
 
     // Phase 2: Batch all attribute writes
+    for (let i = 0; i < pendingRemovals.length; i++) {
+      const rem = pendingRemovals[i];
+      rem.el.removeAttribute(rem.attr);
+    }
     for (let i = 0; i < pendingAttrs.length; i++) {
       const item = pendingAttrs[i];
       if (item.el.getAttribute(item.attr) !== item.val) {
@@ -1247,22 +1358,17 @@
 
   function syncThemeObservers(active) {
     if (active && !observersAttached) {
-      if (domObs && document.body) {
-        domObs.observe(document.body, { childList: true, subtree: true });
-      }
-      if (appearanceObs) {
-        lastAppearanceSig = detectNativeAppearanceSig();
-        appearanceObs.observe(document.documentElement, {
-          attributes: true,
-          attributeFilter: ['class', 'data-theme', 'data-color-scheme']
-        });
-        if (document.body) {
-          appearanceObs.observe(document.body, {
-            attributes: true,
-            attributeFilter: ['class', 'data-theme', 'data-color-scheme']
-          });
-        }
-      }
+      if (!domObs || !appearanceObs || !document.body) return;
+      domObs.observe(document.body, { childList: true, subtree: true });
+      lastAppearanceSig = detectNativeAppearanceSig();
+      appearanceObs.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'data-theme', 'data-color-scheme']
+      });
+      appearanceObs.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class', 'data-theme', 'data-color-scheme']
+      });
       window.addEventListener('resize', onWindowResize);
       observersAttached = true;
     } else if (!active && observersAttached) {
@@ -1304,6 +1410,7 @@
       html.removeAttribute('data-aglaunch-theme-icons');
       html.removeAttribute('data-aglaunch-theme-backdrop');
       ensureBackdrop('');
+      ensureIconStyleForPreset('');
       clearThemeMarkers(true);
       resetScanCaches();
     }
@@ -1350,17 +1457,25 @@
 
     domObs = new MutationObserver((mutations) => {
       if (!getPresetById(themeConfig.preset)) return;
+      let lastTarget = null;
+      let lastSkipped = false;
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         if (m.type !== 'childList' || m.addedNodes.length === 0) continue;
         const target = m.target;
-        if (target && target.nodeType === 1 && target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message')) continue;
+        if (target && target.nodeType === 1) {
+          if (target !== lastTarget) {
+            lastTarget = target;
+            lastSkipped = Boolean(target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message, .monaco-editor, .xterm, .cm-editor, pre, code, svg'));
+          }
+          if (lastSkipped) continue;
+        }
         for (let j = 0; j < m.addedNodes.length; j++) {
           const added = m.addedNodes[j];
-          if (added && added.nodeType === 1 && !added.hasAttribute('data-aglaunch-ui')) {
-            scheduleScan(false);
-            return;
-          }
+          if (!added || added.nodeType !== 1 || added.hasAttribute('data-aglaunch-ui')) continue;
+          if (added.childElementCount === 0 && STREAM_LEAF_SKIP_TAGS.has(added.tagName)) continue;
+          scheduleScan(false);
+          return;
         }
       }
     });

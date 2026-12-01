@@ -127,18 +127,28 @@ func CheckInspectFuse(exePath string) (FuseStatus, error) {
 		total := carry + n
 		if total > 0 {
 			window := buf[:total]
-			if idx := bytes.Index(window, fuseSentinel); idx != -1 {
+			searchFrom := 0
+			for searchFrom < len(window) {
+				rel := bytes.Index(window[searchFrom:], fuseSentinel)
+				if rel == -1 {
+					break
+				}
+				idx := searchFrom + rel
 				pos := idx + len(fuseSentinel)
 				if pos+2+fuseIdxInspectArgs < len(window) {
+					wireVer := window[pos]
 					count := int(window[pos+1])
-					if fuseIdxInspectArgs < count {
+					if wireVer == 1 && fuseIdxInspectArgs < count {
 						val := window[pos+2+fuseIdxInspectArgs]
 						if val == '1' {
 							return FuseEnabled, nil
 						}
-						return FuseDisabled, nil
+						if val == '0' {
+							return FuseDisabled, nil
+						}
 					}
 				}
+				searchFrom = idx + 1
 			}
 		}
 		if readErr == io.EOF {

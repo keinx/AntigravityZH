@@ -155,6 +155,38 @@ assert.strictEqual(
   null
 );
 
+// CSS-constraint-driven fluid layout must not freeze rendered pixel width across zoom/resize
+const fluidMetrics = computeNativeLayoutMetrics(
+  { left: 260, right: 980, top: 80, width: 720, height: 600 },
+  { left: 292, right: 948, top: 140, width: 656, height: 220 },
+  { left: 292, right: 440, top: 104, width: 148, height: 26 },
+  { maxWidth: null, padLeft: 32, padRight: 32, centered: false, fluid: true }
+);
+assert.deepStrictEqual(fluidMetrics, {
+  maxWidth: 'none',
+  marginLeft: '0px',
+  marginRight: '0px',
+  paddingLeft: '32px',
+  paddingRight: '32px',
+  paddingTop: '24px'
+});
+
+// CSS max-width ancestor sampled on narrow viewport must preserve true CSS max-width + horizontal padding
+const constrainedNarrowMetrics = computeNativeLayoutMetrics(
+  { left: 200, right: 700, top: 80, width: 500, height: 600 },
+  { left: 224, right: 676, top: 140, width: 452, height: 220 },
+  { left: 224, right: 380, top: 104, width: 156, height: 26 },
+  { maxWidth: 672, padLeft: 24, padRight: 24, centered: true, fluid: false }
+);
+assert.deepStrictEqual(constrainedNarrowMetrics, {
+  maxWidth: '720px',
+  marginLeft: 'auto',
+  marginRight: 'auto',
+  paddingLeft: '24px',
+  paddingRight: '24px',
+  paddingTop: '24px'
+});
+
 const twV4Shadow = 'rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(47, 117, 195, 0.25) 0px 0px 0px 1px, rgba(0, 0, 0, 0) 0px 0px 0px 0px';
 const sanitized = sanitizeNativeStyleTokens({
   fontFamily: '"Google Sans", system-ui, sans-serif',
@@ -464,5 +496,11 @@ assert.strictEqual(translateMenuLabelText('1 day ago', sampleMenuMap, false), '1
 assert.strictEqual(translateMenuLabelText('2 months ago', sampleMenuMap, false), '2 个月前');
 assert.strictEqual(translateMenuLabelText('Version 2.35.2', sampleMenuMap, false), '版本 2.35.2');
 assert.strictEqual(translateMenuLabelText('View', sampleMenuMap, true), null);
+
+// Regression: aglaunch_hook.js must not call deleted looksLikeMainAppMenu and must guard buildFromTemplate re-entrancy
+const hookSrc = fs.readFileSync(path.join(__dirname, 'aglaunch_hook.js'), 'utf8');
+assert.ok(!hookSrc.includes('looksLikeMainAppMenu('), 'must not call undefined looksLikeMainAppMenu');
+assert.ok(hookSrc.includes('menuRawTemplateMap.set('), 'must track raw templates via menuRawTemplateMap');
+assert.ok(hookSrc.includes('inBuildFromTemplateDepth'), 'must guard Menu.prototype.append/insert against buildFromTemplate re-entrancy');
 
 console.log('ALL JS LAUNCHER SETTINGS & HOOK TESTS PASSED');

@@ -269,7 +269,7 @@
     return m ? parseFloat(m[1]) : null;
   }
 
-  function computeNativeLayoutMetrics(hostInnerRect, contentRect, titleRect) {
+  function computeNativeLayoutMetrics(hostInnerRect, contentRect, titleRect, cssHints) {
     if (!hostInnerRect || !contentRect) return null;
     if (hostInnerRect.width < 260 || contentRect.width < 220) return null;
 
@@ -283,8 +283,61 @@
       const rawTop = Math.round(titleRect.top - hostInnerRect.top);
       if (rawTop >= 0 && rawTop <= 88) padTop = rawTop;
     }
+    const resolvedPadTop = (padTop !== null ? padTop : 24) + 'px';
+    const hints = cssHints && typeof cssHints === 'object' ? cssHints : null;
+    const isCentered = (hints && hints.centered === true) || Math.abs(offsetLeft - offsetRight) <= 16;
 
-    const isCentered = Math.abs(offsetLeft - offsetRight) <= 16;
+    // Prefer real CSS layout constraints over one-time rendered pixel snapshots so
+    // window resizing and DPI/zoom changes stay pixel-aligned with native Settings tabs.
+    if (hints) {
+      const hintMaxW = typeof hints.maxWidth === 'number' && Number.isFinite(hints.maxWidth) && hints.maxWidth >= 240 && hints.maxWidth <= 1600
+        ? Math.round(hints.maxWidth * 10) / 10
+        : null;
+      const hintPadL = typeof hints.padLeft === 'number' && Number.isFinite(hints.padLeft) && hints.padLeft >= 0 && hints.padLeft <= 120
+        ? Math.round(hints.padLeft * 10) / 10
+        : 0;
+      const hintPadR = typeof hints.padRight === 'number' && Number.isFinite(hints.padRight) && hints.padRight >= 0 && hints.padRight <= 120
+        ? Math.round(hints.padRight * 10) / 10
+        : 0;
+
+      if (hintMaxW !== null) {
+        const boxMaxW = Math.round((hintMaxW + hintPadL + hintPadR) * 10) / 10;
+        if (isCentered) {
+          return {
+            maxWidth: boxMaxW + 'px',
+            marginLeft: 'auto',
+            marginRight: 'auto',
+            paddingLeft: hintPadL + 'px',
+            paddingRight: hintPadR + 'px',
+            paddingTop: resolvedPadTop
+          };
+        }
+        return {
+          maxWidth: boxMaxW + 'px',
+          marginLeft: Math.max(0, offsetLeft - hintPadL) + 'px',
+          marginRight: 'auto',
+          paddingLeft: hintPadL + 'px',
+          paddingRight: hintPadR + 'px',
+          paddingTop: resolvedPadTop
+        };
+      }
+
+      // Fluid full-width native layout (no CSS max-width ancestor): track horizontal padding
+      // so the Launcher column stretches identically across resolutions & zoom factors.
+      if (hints.fluid === true && isCentered && offsetLeft >= 0 && offsetLeft <= 96 && offsetRight >= 0 && offsetRight <= 96) {
+        const pl = hintPadL > 0 ? hintPadL : Math.max(0, offsetLeft);
+        const pr = hintPadR > 0 ? hintPadR : Math.max(0, offsetRight);
+        return {
+          maxWidth: 'none',
+          marginLeft: '0px',
+          marginRight: '0px',
+          paddingLeft: pl + 'px',
+          paddingRight: pr + 'px',
+          paddingTop: resolvedPadTop
+        };
+      }
+    }
+
     if (isCentered) {
       return {
         maxWidth: contentWidth + 'px',
@@ -292,7 +345,7 @@
         marginRight: 'auto',
         paddingLeft: '0px',
         paddingRight: '0px',
-        paddingTop: (padTop !== null ? padTop : 24) + 'px'
+        paddingTop: resolvedPadTop
       };
     }
 
@@ -302,7 +355,7 @@
       marginRight: 'auto',
       paddingLeft: '0px',
       paddingRight: '0px',
-      paddingTop: (padTop !== null ? padTop : 24) + 'px'
+      paddingTop: resolvedPadTop
     };
   }
 
@@ -692,8 +745,8 @@
       ? init.skinImageDataUrl
       : ((window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.getState === 'function' && window.__AGL_SKIN__.getState().imageDataUrl) || ''),
     meta: Object.assign({
-      launcherVersion: '2.36.0.0',
-      dictVersion: '2.36.0.0',
+      launcherVersion: '2.36.0.1',
+      dictVersion: '2.36.0.1',
       cacheCount: 0,
       configPath: '',
       configBaseDir: '',
@@ -788,6 +841,7 @@
         height: calc(100% - var(--agl-pane-tr-radius, 18px) - var(--agl-pane-br-radius, 18px));
         width: calc(100% - 3px);
         margin: var(--agl-pane-tr-radius, 18px) 3px var(--agl-pane-br-radius, 18px) 0;
+        padding-left: var(--agl-pane-center-comp, 0px);
         overflow-y: auto;
         overflow-x: hidden;
         overscroll-behavior: contain;
@@ -904,7 +958,7 @@
         max-width: var(--agl-inner-max-w, none);
         margin-left: var(--agl-inner-ml, 0px);
         margin-right: var(--agl-inner-mr, 0px);
-        padding: max(0px, calc(var(--agl-inner-pt, 28px) - var(--agl-pane-tr-radius, 18px))) var(--agl-inner-pr, 32px) max(16px, calc(var(--agl-inner-pb, 48px) - var(--agl-pane-br-radius, 18px))) var(--agl-inner-pl, 32px);
+        padding: max(0px, calc(var(--agl-inner-pt, 28px) - var(--agl-pane-tr-radius, 18px))) max(0px, calc(var(--agl-inner-pr, 32px) - var(--agl-pane-sb-pr-comp, 0px))) max(16px, calc(var(--agl-inner-pb, 48px) - var(--agl-pane-br-radius, 18px))) var(--agl-inner-pl, 32px);
         box-sizing: border-box;
         display: flex;
         flex-direction: column;
@@ -1512,6 +1566,16 @@
     }
   }
 
+  let paneHeightRaf = 0;
+
+  function scheduleSyncPaneMaxHeight() {
+    if (paneHeightRaf) return;
+    paneHeightRaf = requestAnimationFrame(() => {
+      paneHeightRaf = 0;
+      syncPaneMaxHeight();
+    });
+  }
+
   function syncPaneMaxHeight() {
     if (!activePane || !activePane.isConnected) return;
     let maxTr = 0;
@@ -1547,20 +1611,56 @@
     const hostClientH = activeContentHost && activeContentHost.isConnected
       ? activeContentHost.clientHeight
       : 0;
+    const hostClientW = activeContentHost && activeContentHost.isConnected
+      ? activeContentHost.clientWidth
+      : 0;
+    let hostPadX = 0;
+    let hostPadY = 0;
+    if (activeContentHost && activeContentHost.isConnected) {
+      try {
+        const hCs = getComputedStyle(activeContentHost);
+        hostPadX = (parsePxNumber(hCs.paddingLeft) || 0) + (parsePxNumber(hCs.paddingRight) || 0);
+        hostPadY = (parsePxNumber(hCs.paddingTop) || 0) + (parsePxNumber(hCs.paddingBottom) || 0);
+      } catch (_) {}
+    }
     const hostRect = activeContentHost && activeContentHost.isConnected
       ? activeContentHost.getBoundingClientRect()
       : null;
     const dlgRect = activeDialog && activeDialog.isConnected
       ? activeDialog.getBoundingClientRect()
       : null;
-    const h = hostClientH > 120
-      ? hostClientH
+    const paneClientW = activePane.clientWidth || 0;
+    const paneOffsetW = activePane.offsetWidth || 0;
+    const hostInnerW = hostClientW > 0 ? Math.max(0, hostClientW - hostPadX) : 0;
+    const hostInnerH = hostClientH > 0 ? Math.max(0, hostClientH - hostPadY) : 0;
+    const rightGutter = hostInnerW > 0 && paneClientW > 0
+      ? Math.max(0, Math.round(hostInnerW - paneClientW))
+      : (paneOffsetW > paneClientW ? Math.round(paneOffsetW - paneClientW) : 0);
+    const h = hostInnerH > 120
+      ? hostInnerH
       : ((hostRect && hostRect.height > 120)
-        ? hostRect.height
+        ? Math.max(120, hostRect.height - hostPadY)
         : (dlgRect && dlgRect.height > 120 ? dlgRect.height : window.innerHeight * 0.85));
+
+    // Compensate for the right-side inset (3px margin + 6px scrollbar) so centered & fluid columns
+    // match native Settings tabs to the exact pixel across resolutions and DPI zoom levels.
+    let centerComp = 0;
+    let prComp = 0;
+    if (rightGutter > 0) {
+      const lay = sampledNativeLayout || {};
+      const isCenteredLay = lay.marginLeft === 'auto' && lay.marginRight === 'auto';
+      const maxWNum = parsePxNumber(lay.maxWidth);
+      if (isCenteredLay && maxWNum !== null && paneClientW >= maxWNum + rightGutter) {
+        centerComp = rightGutter;
+      } else {
+        prComp = rightGutter;
+      }
+    }
 
     activePane.style.setProperty('--agl-pane-tr-radius', radii.topRight);
     activePane.style.setProperty('--agl-pane-br-radius', radii.bottomRight);
+    activePane.style.setProperty('--agl-pane-center-comp', centerComp + 'px');
+    activePane.style.setProperty('--agl-pane-sb-pr-comp', prComp + 'px');
     if (activeContentHost && activeContentHost.isConnected) {
       activeContentHost.style.setProperty('--agl-pane-tr-radius', radii.topRight);
       activeContentHost.style.setProperty('--agl-pane-br-radius', radii.bottomRight);
@@ -1720,8 +1820,11 @@
 
   function setSliderVisualRatio(input, value) {
     if (!input || !input.style) return;
-    const ratio = computeSliderRatio(value, input.min, input.max);
-    input.style.setProperty('--agl-slider-ratio', String(ratio));
+    const ratio = String(computeSliderRatio(value, input.min, input.max));
+    if (input.__lastSliderRatio !== ratio) {
+      input.__lastSliderRatio = ratio;
+      input.style.setProperty('--agl-slider-ratio', ratio);
+    }
   }
 
   function createSliderRow(min, max, step, formatter, onInput) {
@@ -1759,6 +1862,8 @@
     return (n / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
+  let suppressSkinSubSync = false;
+
   function updateSplashPatch(patch, debounce) {
     state.splash = Object.assign({}, state.splash, patch);
     if (debounce) {
@@ -1772,26 +1877,41 @@
           sendLauncherMsg({ type: 'splash:update-config', patch: toSend });
         }
       }, 180);
-    } else {
-      if (splashPatchTimer) {
-        clearTimeout(splashPatchTimer);
-        splashPatchTimer = null;
+      if (patch && patch.minDuration !== undefined && activePane && activePane.__refs) {
+        const s = getStrings();
+        const sm = state.meta.splashMeta || {};
+        if (state.splash.enabled && state.splash.mediaPath && sm.valid) {
+          const nextSub = s.splashStatusActive(state.splash.endMode, state.splash.minDuration, state.splash.muted, sm.mediaKind || 'video');
+          if (activePane.__refs.splashEnableRow.sub.textContent !== nextSub) {
+            activePane.__refs.splashEnableRow.sub.textContent = nextSub;
+          }
+        }
       }
-      const merged = Object.assign(pendingSplashPatch || {}, patch);
-      pendingSplashPatch = null;
-      sendLauncherMsg({ type: 'splash:update-config', patch: merged });
+      return;
     }
+    if (splashPatchTimer) {
+      clearTimeout(splashPatchTimer);
+      splashPatchTimer = null;
+    }
+    const merged = Object.assign(pendingSplashPatch || {}, patch);
+    pendingSplashPatch = null;
+    sendLauncherMsg({ type: 'splash:update-config', patch: merged });
     syncSettingsPaneUI();
   }
 
   function updateSkinPatch(patch, debounce) {
     state.skin = Object.assign({}, state.skin, patch);
     if (window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.updateConfig === 'function') {
-      // __AGL_SKIN__.updateConfig notifies our subscriber which updates the Settings pane once.
-      window.__AGL_SKIN__.updateConfig(patch, { debounce: Boolean(debounce) });
+      // During 60Hz debounced slider drags, createSliderRow already updated the slider readout & track ratio.
+      suppressSkinSubSync = Boolean(debounce);
+      try {
+        window.__AGL_SKIN__.updateConfig(patch, { debounce: Boolean(debounce) });
+      } finally {
+        suppressSkinSubSync = false;
+      }
     } else {
       sendLauncherMsg({ type: 'skin:update-config', patch });
-      syncSettingsPaneUI();
+      if (!debounce) syncSettingsPaneUI();
     }
   }
 
@@ -2609,11 +2729,16 @@
     }
     applyNativeSettingsTokens(activePane, polarity);
 
-    r.titleEl.textContent = s.pageTitle;
-    r.subtitleEl.textContent = s.pageSubtitle;
+    const setText = (el, val) => {
+      const next = val == null ? '' : String(val);
+      if (el && el.textContent !== next) el.textContent = next;
+    };
+
+    setText(r.titleEl, s.pageTitle);
+    setText(r.subtitleEl, s.pageSubtitle);
 
     if (currentNotice) {
-      r.noticeEl.textContent = currentNotice.text;
+      setText(r.noticeEl, currentNotice.text);
       r.noticeEl.setAttribute('data-kind', currentNotice.kind || 'info');
       r.noticeEl.setAttribute('data-visible', '1');
     } else {
@@ -2621,128 +2746,136 @@
     }
 
     // Section 1: I18n
-    r.i18nSecTitle.textContent = s.i18nSection;
-    r.i18nEnableRow.label.textContent = s.i18nEnableLabel;
-    r.i18nEnableRow.sub.textContent = s.i18nEnableSub;
+    setText(r.i18nSecTitle, s.i18nSection);
+    setText(r.i18nEnableRow.label, s.i18nEnableLabel);
+    setText(r.i18nEnableRow.sub, s.i18nEnableSub);
     r.i18nEnableSwitch.setAttribute('aria-checked', state.i18n.enabled ? 'true' : 'false');
 
-    r.i18nAutoRow.label.textContent = s.i18nAutoLabel;
-    r.i18nAutoRow.sub.textContent = s.i18nAutoSub;
+    setText(r.i18nAutoRow.label, s.i18nAutoLabel);
+    setText(r.i18nAutoRow.sub, s.i18nAutoSub);
     r.i18nAutoSwitch.setAttribute('aria-checked', state.i18n.autoTranslate ? 'true' : 'false');
     r.i18nAutoSwitch.disabled = !state.i18n.enabled;
 
-    r.dictCacheRow.label.textContent = s.dictCacheLabel;
-    r.dictCacheRow.sub.textContent = s.dictCacheSub(state.meta.dictVersion || '2.36.0.0', state.meta.cacheCount || 0);
-    r.clearCacheBtn.textContent = s.clearCache;
-    r.exportDictBtn.textContent = s.exportDict;
+    setText(r.dictCacheRow.label, s.dictCacheLabel);
+    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || '2.36.0.1', state.meta.cacheCount || 0));
+    setText(r.clearCacheBtn, s.clearCache);
+    setText(r.exportDictBtn, s.exportDict);
 
     // Section 1.5: Preset Themes
-    r.themeSecTitle.textContent = s.themeSection;
+    setText(r.themeSecTitle, s.themeSection);
     const isPresetActive = state.theme.preset && state.theme.preset !== 'none';
     Object.keys(r.themeCards).forEach((id) => {
       const entry = r.themeCards[id];
       entry.card.dataset.active = (state.theme.preset || 'none') === id ? '1' : '0';
       if (entry.item.isDefault) {
-        entry.nameEl.textContent = s.themeDefaultName;
-        entry.tagEl.textContent = s.themeDefaultTag;
+        setText(entry.nameEl, s.themeDefaultName);
+        setText(entry.tagEl, s.themeDefaultTag);
       } else {
-        entry.nameEl.textContent = state.i18n.enabled ? entry.item.nameZh : entry.item.nameEn;
-        entry.tagEl.textContent = state.i18n.enabled ? entry.item.tagZh : entry.item.tagEn;
+        setText(entry.nameEl, state.i18n.enabled ? entry.item.nameZh : entry.item.nameEn);
+        setText(entry.tagEl, state.i18n.enabled ? entry.item.tagZh : entry.item.tagEn);
       }
     });
-    r.themeIconsRow.label.textContent = s.themeIconsLabel;
-    r.themeIconsRow.sub.textContent = s.themeIconsSub;
+    setText(r.themeIconsRow.label, s.themeIconsLabel);
+    setText(r.themeIconsRow.sub, s.themeIconsSub);
     r.themeIconsSwitch.setAttribute('aria-checked', state.theme.replaceIcons ? 'true' : 'false');
     r.themeIconsSwitch.disabled = !isPresetActive;
 
-    r.themeBackdropRow.label.textContent = s.themeBackdropLabel;
+    setText(r.themeBackdropRow.label, s.themeBackdropLabel);
     const customSkinBlocking = Boolean(state.skin.enabled && state.skinImageDataUrl);
-    r.themeBackdropRow.sub.textContent = customSkinBlocking ? s.themeBackdropOverridden : s.themeBackdropSub;
+    setText(r.themeBackdropRow.sub, customSkinBlocking ? s.themeBackdropOverridden : s.themeBackdropSub);
     r.themeBackdropSwitch.setAttribute('aria-checked', state.theme.useBackdrop ? 'true' : 'false');
     r.themeBackdropSwitch.disabled = !isPresetActive;
 
     // Section 2: Custom Skin
     const hasSkinImage = Boolean(state.skin.imagePath || state.skinImageDataUrl);
-    r.skinSecTitle.textContent = s.skinSection;
-    r.skinEnableRow.label.textContent = s.skinEnableLabel;
+    setText(r.skinSecTitle, s.skinSection);
+    setText(r.skinEnableRow.label, s.skinEnableLabel);
     r.skinEnableSwitch.setAttribute('aria-checked', state.skin.enabled ? 'true' : 'false');
     if (!hasSkinImage) {
-      r.skinEnableRow.sub.textContent = s.skinStatusEmpty;
+      setText(r.skinEnableRow.sub, s.skinStatusEmpty);
     } else if (!state.skin.enabled) {
-      r.skinEnableRow.sub.textContent = s.skinStatusPaused;
+      setText(r.skinEnableRow.sub, s.skinStatusPaused);
     } else {
-      r.skinEnableRow.sub.textContent = s.skinStatusActive(state.skin.mode, state.skin.scope);
+      setText(r.skinEnableRow.sub, s.skinStatusActive(state.skin.mode, state.skin.scope));
     }
 
-    r.skinImgRow.label.textContent = s.skinImageLabel;
+    setText(r.skinImgRow.label, s.skinImageLabel);
     const imgErr = state.meta.skinMeta && state.meta.skinMeta.imageError;
     const imgName = state.meta.skinMeta && state.meta.skinMeta.imageName;
     if (imgErr) {
-      r.skinImgRow.sub.textContent = imgErr;
+      setText(r.skinImgRow.sub, imgErr);
       r.skinImgRow.sub.className = 'agl-sub error';
     } else {
-      r.skinImgRow.sub.textContent = imgName || s.skinImageEmpty;
+      setText(r.skinImgRow.sub, imgName || s.skinImageEmpty);
       r.skinImgRow.sub.title = state.skin.imagePath || imgName || '';
       r.skinImgRow.sub.className = 'agl-sub';
     }
 
-    const nextThumbKey = state.skinImageDataUrl ? ('img|' + state.skinImageDataUrl) : ('empty|' + s.skinThumbEmpty);
-    if (r.thumbEl.__renderedThumbKey !== nextThumbKey) {
-      r.thumbEl.__renderedThumbKey = nextThumbKey;
+    const curImgUrl = state.skinImageDataUrl || '';
+    const curEmptyLabel = curImgUrl ? '' : s.skinThumbEmpty;
+    if (r.thumbEl.__renderedImgUrl !== curImgUrl || r.thumbEl.__renderedEmptyLabel !== curEmptyLabel) {
+      r.thumbEl.__renderedImgUrl = curImgUrl;
+      r.thumbEl.__renderedEmptyLabel = curEmptyLabel;
       r.thumbEl.textContent = '';
-      if (state.skinImageDataUrl) {
+      if (curImgUrl) {
         const img = document.createElement('img');
-        img.src = state.skinImageDataUrl;
+        img.src = curImgUrl;
         img.alt = imgName || 'skin';
         r.thumbEl.appendChild(img);
       } else {
-        r.thumbEl.textContent = s.skinThumbEmpty;
+        r.thumbEl.textContent = curEmptyLabel;
       }
     }
 
-    r.pickImgBtn.textContent = s.skinPickBtn;
-    r.clearImgBtn.textContent = s.skinClearBtn;
+    setText(r.pickImgBtn, s.skinPickBtn);
+    setText(r.clearImgBtn, s.skinClearBtn);
     r.clearImgBtn.disabled = !hasSkinImage;
-    r.floatPreviewBtn.textContent = s.skinFloatBtn;
+    setText(r.floatPreviewBtn, s.skinFloatBtn);
     r.floatPreviewBtn.disabled = !hasSkinImage;
 
-    r.modeRow.label.textContent = s.skinModeLabel;
-    r.modeSeg.buttons.blend.textContent = s.skinModeBlend;
-    r.modeSeg.buttons.overlay.textContent = s.skinModeOverlay;
+    setText(r.modeRow.label, s.skinModeLabel);
+    setText(r.modeSeg.buttons.blend, s.skinModeBlend);
+    setText(r.modeSeg.buttons.overlay, s.skinModeOverlay);
     r.modeSeg.buttons.blend.dataset.active = state.skin.mode === 'blend' ? '1' : '0';
     r.modeSeg.buttons.overlay.dataset.active = state.skin.mode === 'overlay' ? '1' : '0';
 
-    r.scopeRow.label.textContent = s.skinScopeLabel;
-    r.scopeSeg.buttons.full.textContent = s.skinScopeFull;
-    r.scopeSeg.buttons.main.textContent = s.skinScopeMain;
+    setText(r.scopeRow.label, s.skinScopeLabel);
+    setText(r.scopeSeg.buttons.full, s.skinScopeFull);
+    setText(r.scopeSeg.buttons.main, s.skinScopeMain);
     r.scopeSeg.buttons.full.dataset.active = state.skin.scope === 'full' ? '1' : '0';
     r.scopeSeg.buttons.main.dataset.active = state.skin.scope === 'main' ? '1' : '0';
 
-    r.fitRow.label.textContent = s.skinFitLabel;
-    r.fitSeg.buttons.cover.textContent = s.skinFitCover;
-    r.fitSeg.buttons.contain.textContent = s.skinFitContain;
-    r.fitSeg.buttons.fill.textContent = s.skinFitFill;
+    setText(r.fitRow.label, s.skinFitLabel);
+    setText(r.fitSeg.buttons.cover, s.skinFitCover);
+    setText(r.fitSeg.buttons.contain, s.skinFitContain);
+    setText(r.fitSeg.buttons.fill, s.skinFitFill);
     ['cover', 'contain', 'fill'].forEach((k) => {
       r.fitSeg.buttons[k].dataset.active = state.skin.fit === k ? '1' : '0';
     });
 
-    r.posRow.label.textContent = s.skinPosLabel;
-    r.posSeg.buttons.center.textContent = s.skinPosCenter;
-    r.posSeg.buttons.top.textContent = s.skinPosTop;
-    r.posSeg.buttons.bottom.textContent = s.skinPosBottom;
-    r.posSeg.buttons.left.textContent = s.skinPosLeft;
-    r.posSeg.buttons.right.textContent = s.skinPosRight;
+    setText(r.posRow.label, s.skinPosLabel);
+    setText(r.posSeg.buttons.center, s.skinPosCenter);
+    setText(r.posSeg.buttons.top, s.skinPosTop);
+    setText(r.posSeg.buttons.bottom, s.skinPosBottom);
+    setText(r.posSeg.buttons.left, s.skinPosLeft);
+    setText(r.posSeg.buttons.right, s.skinPosRight);
     ['center', 'top', 'bottom', 'left', 'right'].forEach((k) => {
       r.posSeg.buttons[k].dataset.active = state.skin.position === k ? '1' : '0';
     });
 
     const isBlend = state.skin.mode === 'blend';
     const syncSlider = (ctrl, labelText, val, vis) => {
-      ctrl.row.setAttribute('data-hidden', vis ? '0' : '1');
-      ctrl.label.textContent = labelText;
-      ctrl.input.value = String(val);
+      const hiddenVal = vis ? '0' : '1';
+      if (ctrl.row.getAttribute('data-hidden') !== hiddenVal) {
+        ctrl.row.setAttribute('data-hidden', hiddenVal);
+      }
+      setText(ctrl.label, labelText);
+      const valStr = String(val);
+      if (ctrl.input.value !== valStr) {
+        ctrl.input.value = valStr;
+      }
       setSliderVisualRatio(ctrl.input, val);
-      ctrl.valSpan.textContent = ctrl.formatter(val);
+      setText(ctrl.valSpan, ctrl.formatter(val));
     };
     syncSlider(r.opacityCtrl, s.skinOpacity, state.skin.opacity, isBlend);
     syncSlider(r.scrimCtrl, s.skinScrim, state.skin.scrimOpacity, isBlend);
@@ -2750,8 +2883,8 @@
     syncSlider(r.overlayCtrl, s.skinOverlayOpacity, state.skin.overlayOpacity, !isBlend);
     syncSlider(r.blurCtrl, s.skinBlur, state.skin.blur, true);
 
-    r.resetSkinRow.label.textContent = s.skinResetLabel;
-    r.resetSkinBtn.textContent = s.skinResetBtn;
+    setText(r.resetSkinRow.label, s.skinResetLabel);
+    setText(r.resetSkinBtn, s.skinResetBtn);
 
     // Section 2.5: Startup Animation
     const sm = state.meta.splashMeta || {};
@@ -2759,33 +2892,33 @@
     const hasValidSplash = Boolean(hasSplashFile && sm.valid);
     const isSplashVideo = !sm.mediaKind || sm.mediaKind === 'video';
 
-    r.splashSecTitle.textContent = s.splashSection;
-    r.splashEnableRow.label.textContent = s.splashEnableLabel;
+    setText(r.splashSecTitle, s.splashSection);
+    setText(r.splashEnableRow.label, s.splashEnableLabel);
     r.splashEnableSwitch.setAttribute('aria-checked', state.splash.enabled ? 'true' : 'false');
     if (!hasValidSplash) {
-      r.splashEnableRow.sub.textContent = s.splashStatusEmpty;
+      setText(r.splashEnableRow.sub, s.splashStatusEmpty);
     } else if (!state.splash.enabled) {
-      r.splashEnableRow.sub.textContent = s.splashStatusPaused;
+      setText(r.splashEnableRow.sub, s.splashStatusPaused);
     } else {
-      r.splashEnableRow.sub.textContent = s.splashStatusActive(
+      setText(r.splashEnableRow.sub, s.splashStatusActive(
         state.splash.endMode,
         state.splash.minDuration,
         state.splash.muted,
         sm.mediaKind || 'video'
-      );
+      ));
     }
 
-    r.splashMediaRow.label.textContent = s.splashMediaLabel;
+    setText(r.splashMediaRow.label, s.splashMediaLabel);
     if (sm.mediaError) {
-      r.splashMediaRow.sub.textContent = sm.mediaError;
+      setText(r.splashMediaRow.sub, sm.mediaError);
       r.splashMediaRow.sub.className = 'agl-sub error';
     } else if (sm.mediaName) {
       const sz = formatMediaSize(sm.mediaSize);
-      r.splashMediaRow.sub.textContent = sz ? `${sm.mediaName} · ${sz}` : sm.mediaName;
+      setText(r.splashMediaRow.sub, sz ? `${sm.mediaName} · ${sz}` : sm.mediaName);
       r.splashMediaRow.sub.title = state.splash.mediaPath || sm.mediaName;
       r.splashMediaRow.sub.className = 'agl-sub';
     } else {
-      r.splashMediaRow.sub.textContent = s.splashMediaEmpty;
+      setText(r.splashMediaRow.sub, s.splashMediaEmpty);
       r.splashMediaRow.sub.title = '';
       r.splashMediaRow.sub.className = 'agl-sub';
     }
@@ -2831,22 +2964,22 @@
       }
     }
 
-    r.pickSplashBtn.textContent = s.splashPickBtn;
-    r.clearSplashBtn.textContent = s.splashClearBtn;
+    setText(r.pickSplashBtn, s.splashPickBtn);
+    setText(r.clearSplashBtn, s.splashClearBtn);
     r.clearSplashBtn.disabled = !hasSplashFile;
-    r.previewSplashBtn.textContent = s.splashPreviewBtn;
+    setText(r.previewSplashBtn, s.splashPreviewBtn);
     r.previewSplashBtn.disabled = !hasValidSplash;
 
-    r.splashFitRow.label.textContent = s.splashFitLabel;
-    r.splashFitSeg.buttons.cover.textContent = s.splashFitCover;
-    r.splashFitSeg.buttons.contain.textContent = s.splashFitContain;
+    setText(r.splashFitRow.label, s.splashFitLabel);
+    setText(r.splashFitSeg.buttons.cover, s.splashFitCover);
+    setText(r.splashFitSeg.buttons.contain, s.splashFitContain);
     r.splashFitSeg.buttons.cover.dataset.active = state.splash.fit === 'cover' ? '1' : '0';
     r.splashFitSeg.buttons.contain.dataset.active = state.splash.fit === 'contain' ? '1' : '0';
 
     r.splashEndRow.row.setAttribute('data-hidden', isSplashVideo ? '0' : '1');
-    r.splashEndRow.label.textContent = s.splashEndModeLabel;
-    r.splashEndSeg.buttons.loaded.textContent = s.splashEndLoaded;
-    r.splashEndSeg.buttons.complete.textContent = s.splashEndComplete;
+    setText(r.splashEndRow.label, s.splashEndModeLabel);
+    setText(r.splashEndSeg.buttons.loaded, s.splashEndLoaded);
+    setText(r.splashEndSeg.buttons.complete, s.splashEndComplete);
     r.splashEndSeg.buttons.loaded.dataset.active = state.splash.endMode === 'loaded' ? '1' : '0';
     r.splashEndSeg.buttons.complete.dataset.active = state.splash.endMode === 'complete' ? '1' : '0';
 
@@ -2854,35 +2987,96 @@
     syncSlider(r.splashMinDurCtrl, s.splashMinDurationLabel, state.splash.minDuration, showMinDur);
 
     r.splashMutedRow.row.setAttribute('data-hidden', isSplashVideo ? '0' : '1');
-    r.splashMutedRow.label.textContent = s.splashMutedLabel;
-    r.splashMutedRow.sub.textContent = s.splashMutedSub;
+    setText(r.splashMutedRow.label, s.splashMutedLabel);
+    setText(r.splashMutedRow.sub, s.splashMutedSub);
     r.splashMutedSwitch.setAttribute('aria-checked', state.splash.muted ? 'true' : 'false');
 
     syncSlider(r.splashVolumeCtrl, s.splashVolumeLabel, state.splash.volume, isSplashVideo && !state.splash.muted);
 
-    r.resetSplashRow.label.textContent = s.splashResetLabel;
-    r.resetSplashBtn.textContent = s.splashResetBtn;
+    setText(r.resetSplashRow.label, s.splashResetLabel);
+    setText(r.resetSplashBtn, s.splashResetBtn);
 
     // Section 3: General
-    r.genSecTitle.textContent = s.generalSection;
-    r.configRow.label.textContent = s.configDirLabel;
-    r.configRow.sub.textContent = 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.36.0.0');
-    r.openDirBtn.textContent = s.openConfigDir;
-    r.homepageBtn.textContent = s.homepage;
+    setText(r.genSecTitle, s.generalSection);
+    setText(r.configRow.label, s.configDirLabel);
+    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.36.0.1'));
+    setText(r.openDirBtn, s.openConfigDir);
+    setText(r.homepageBtn, s.homepage);
   }
 
   function isVisibleNativeNode(el) {
-    if (!el || !el.isConnected) return false;
-    if (el.id === PANE_ID || (el.closest && el.closest(`[data-aglaunch-ui], #${PANE_ID}`))) return false;
-    if (el.getAttribute && el.getAttribute('data-aglaunch-keep') === '1') return false;
-    const r = el.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return false;
+    if (!el || !el.isConnected) return null;
+    if (el.id === PANE_ID || (el.closest && el.closest(`[data-aglaunch-ui], #${PANE_ID}`))) return null;
+    if (el.getAttribute && el.getAttribute('data-aglaunch-keep') === '1') return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
     try {
       const cs = getComputedStyle(el);
-      return cs.display !== 'none' && cs.visibility !== 'hidden';
+      if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+      return { rect, cs };
     } catch (_) {
-      return false;
+      return null;
     }
+  }
+
+  function extractNativeContainerCssHints(targetEl, contentHost) {
+    if (!targetEl || !contentHost) return null;
+    let tightMaxW = null;
+    let padLeft = 0;
+    let padRight = 0;
+    let outerPadL = 0;
+    let outerPadR = 0;
+    let centered = false;
+    let cumPadLBelow = 0;
+    let cumPadRBelow = 0;
+    let cur = targetEl;
+    for (let depth = 0; depth < 8 && cur && cur !== contentHost && cur !== document.body; depth++) {
+      let cs;
+      try {
+        cs = getComputedStyle(cur);
+      } catch (_) {
+        break;
+      }
+      const pl = parsePxNumber(cs.paddingLeft) || 0;
+      const pr = parsePxNumber(cs.paddingRight) || 0;
+      const ml = parsePxNumber(cs.marginLeft) || 0;
+      const mr = parsePxNumber(cs.marginRight) || 0;
+      const rawMaxW = parsePxNumber(cs.maxWidth);
+      let updatedTight = false;
+      if (rawMaxW !== null && rawMaxW >= 240 && rawMaxW <= 1600) {
+        const innerCap = cs.boxSizing === 'border-box'
+          ? rawMaxW - (cur === targetEl ? 0 : pl + pr) - cumPadLBelow - cumPadRBelow
+          : rawMaxW - cumPadLBelow - cumPadRBelow;
+        if (innerCap >= 240 && (tightMaxW === null || innerCap < tightMaxW)) {
+          tightMaxW = innerCap;
+          padLeft = (cur === targetEl ? 0 : pl) + cumPadLBelow;
+          padRight = (cur === targetEl ? 0 : pr) + cumPadRBelow;
+          outerPadL = 0;
+          outerPadR = 0;
+          centered = ml > 0 && mr > 0 && Math.abs(ml - mr) <= 4;
+          updatedTight = true;
+        }
+      }
+      if (!updatedTight && tightMaxW !== null && cur !== targetEl) {
+        outerPadL += pl;
+        outerPadR += pr;
+      }
+      if (cur !== targetEl) {
+        cumPadLBelow += pl;
+        cumPadRBelow += pr;
+      }
+      cur = cur.parentElement;
+    }
+    if (tightMaxW !== null) {
+      return {
+        maxWidth: tightMaxW,
+        padLeft: padLeft + outerPadL,
+        padRight: padRight + outerPadR,
+        centered,
+        fluid: false
+      };
+    }
+    return { maxWidth: null, padLeft: cumPadLBelow, padRight: cumPadRBelow, centered: false, fluid: true };
   }
 
   function sampleNativeSettingsStyles(contentHost) {
@@ -2894,12 +3088,18 @@
     const hostPadL = parsePxNumber(hostCs.paddingLeft) || 0;
     const hostPadR = parsePxNumber(hostCs.paddingRight) || 0;
     const hostPadT = parsePxNumber(hostCs.paddingTop) || 0;
+    const hostBorderL = parsePxNumber(hostCs.borderLeftWidth) || 0;
+    const hostBorderT = parsePxNumber(hostCs.borderTopWidth) || 0;
+    const hostClientW = contentHost.clientWidth || hostRect.width;
+    const hostClientH = contentHost.clientHeight || hostRect.height;
+    const hostInnerLeft = hostRect.left + hostBorderL + hostPadL;
+    const hostInnerW = Math.max(0, hostClientW - hostPadL - hostPadR);
     const hostInnerRect = {
-      left: hostRect.left + hostPadL,
-      right: hostRect.right - hostPadR,
-      top: hostRect.top + hostPadT,
-      width: Math.max(0, hostRect.width - hostPadL - hostPadR),
-      height: Math.max(0, hostRect.height - hostPadT)
+      left: hostInnerLeft,
+      right: hostInnerLeft + hostInnerW,
+      top: hostRect.top + hostBorderT + hostPadT,
+      width: hostInnerW,
+      height: Math.max(0, hostClientH - hostPadT)
     };
 
     const polarity = detectThemeDark() ? 'dark' : 'light';
@@ -2911,14 +3111,15 @@
     const headings = contentHost.querySelectorAll('h1, h2');
     for (let i = 0; i < headings.length; i++) {
       const h = headings[i];
-      if (!isVisibleNativeNode(h)) continue;
+      const vis = isVisibleNativeNode(h);
+      if (!vis) continue;
       const txt = normalizeLabelText(h.textContent);
       if (!txt || txt.length > 48) continue;
-      const cs = getComputedStyle(h);
+      const cs = vis.cs;
       const fs = parsePxNumber(cs.fontSize);
       if (fs !== null && fs >= 15 && fs <= 28) {
         titleEl = h;
-        titleRect = h.getBoundingClientRect();
+        titleRect = vis.rect;
         raw.fontFamily = cs.fontFamily;
         raw.titleSize = cs.fontSize;
         raw.titleWeight = cs.fontWeight;
@@ -2928,11 +3129,12 @@
       }
     }
 
-    if (titleEl && titleEl.nextElementSibling && isVisibleNativeNode(titleEl.nextElementSibling)) {
+    const nextSibVis = titleEl && titleEl.nextElementSibling ? isVisibleNativeNode(titleEl.nextElementSibling) : null;
+    if (nextSibVis) {
       const subEl = titleEl.nextElementSibling;
       const subTxt = normalizeLabelText(subEl.textContent);
       if (subTxt && subTxt.length <= 160 && !subEl.querySelector('button, input, select')) {
-        const scs = getComputedStyle(subEl);
+        const scs = nextSibVis.cs;
         const sfs = parsePxNumber(scs.fontSize);
         const tfs = parsePxNumber(raw.titleSize) || 18;
         if (sfs !== null && sfs < tfs && sfs >= 11 && sfs <= 15) {
@@ -2945,15 +3147,17 @@
     // 2. Sample native grouped settings card box (bordered / tinted rounded container holding rows)
     const hostBg = hostCs.backgroundColor;
     let groupEl = null;
+    let groupVis = null;
     let bestGroupScore = 0;
     const candidates = contentHost.querySelectorAll('div, section');
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
-      if (!isVisibleNativeNode(el)) continue;
-      const r = el.getBoundingClientRect();
+      const vis = isVisibleNativeNode(el);
+      if (!vis) continue;
+      const r = vis.rect;
       if (r.width < Math.max(240, hostInnerRect.width * 0.42) || r.width > hostInnerRect.width + 2) continue;
       if (r.height < 42 || r.height > hostRect.height * 0.92) continue;
-      const cs = getComputedStyle(el);
+      const cs = vis.cs;
       const radius = parsePxNumber(cs.borderTopLeftRadius) || 0;
       const bw = parsePxNumber(cs.borderTopWidth) || 0;
       const hasBorder = bw >= 0.5 && cs.borderTopStyle !== 'none' && cs.borderTopColor !== 'rgba(0, 0, 0, 0)' && cs.borderTopColor !== 'transparent';
@@ -2966,34 +3170,46 @@
       if (score > bestGroupScore) {
         bestGroupScore = score;
         groupEl = el;
+        groupVis = vis;
       }
     }
 
-    if (groupEl) {
-      const gRect = groupEl.getBoundingClientRect();
-      const gCs = getComputedStyle(groupEl);
+    let layoutChanged = false;
+    if (groupEl && groupVis) {
+      const gRect = groupVis.rect;
+      const gCs = groupVis.cs;
       raw.groupBg = gCs.backgroundColor;
       if ((parsePxNumber(gCs.borderTopWidth) || 0) >= 0.5 && gCs.borderTopStyle !== 'none') {
         raw.border = gCs.borderTopColor;
       }
       raw.groupRadius = gCs.borderTopLeftRadius;
 
-      const layout = computeNativeLayoutMetrics(hostInnerRect, gRect, titleRect);
+      const cssHints = extractNativeContainerCssHints(groupEl, contentHost);
+      const layout = computeNativeLayoutMetrics(hostInnerRect, gRect, titleRect, cssHints);
       if (layout) {
+        const prevLay = sampledNativeLayout || {};
+        for (const k of Object.keys(layout)) {
+          if (prevLay[k] !== layout[k]) {
+            layoutChanged = true;
+            break;
+          }
+        }
         sampledNativeLayout = layout;
       }
 
       // Sample section title above groupEl (handles direct sibling, parent sibling, heading tags, or header above card)
       const findSectionHeading = () => {
-        const isGoodHeading = (el) => {
-          if (!el || !isVisibleNativeNode(el) || el === titleEl) return false;
-          if (titleEl && (el.contains(titleEl) || titleEl.contains(el))) return false;
-          if (el.contains(groupEl) || groupEl.contains(el)) return false;
-          if (el.querySelector('button, input, select, [role="switch"]')) return false;
+        const inspectHeading = (el) => {
+          if (!el || el === titleEl) return null;
+          const vis = isVisibleNativeNode(el);
+          if (!vis) return null;
+          if (titleEl && (el.contains(titleEl) || titleEl.contains(el))) return null;
+          if (el.contains(groupEl) || groupEl.contains(el)) return null;
+          if (el.querySelector('button, input, select, [role="switch"]')) return null;
           const txt = normalizeLabelText(el.textContent);
-          if (!txt || txt.length > 42) return false;
-          const r = el.getBoundingClientRect();
-          return r.height > 0 && r.height <= 36;
+          if (!txt || txt.length > 42) return null;
+          if (vis.rect.height <= 0 || vis.rect.height > 36) return null;
+          return { el, vis };
         };
 
         const directChecks = [
@@ -3002,52 +3218,56 @@
         ];
         for (let i = 0; i < directChecks.length; i++) {
           const cand = directChecks[i];
-          if (isGoodHeading(cand)) return cand;
-          if (cand && cand.firstElementChild && isGoodHeading(cand.firstElementChild)) {
-            return cand.firstElementChild;
+          const hit = inspectHeading(cand);
+          if (hit) return hit;
+          if (cand && cand.firstElementChild) {
+            const childHit = inspectHeading(cand.firstElementChild);
+            if (childHit) return childHit;
           }
         }
 
         const semHeadings = contentHost.querySelectorAll('h2, h3, h4, [role="heading"]');
         for (let i = 0; i < semHeadings.length; i++) {
-          if (isGoodHeading(semHeadings[i])) return semHeadings[i];
+          const hit = inspectHeading(semHeadings[i]);
+          if (hit) return hit;
         }
 
         const aboveNodes = contentHost.querySelectorAll('div, p, span, label');
         for (let i = 0; i < aboveNodes.length; i++) {
-          const n = aboveNodes[i];
-          if (!isGoodHeading(n)) continue;
-          const nr = n.getBoundingClientRect();
+          const hit = inspectHeading(aboveNodes[i]);
+          if (!hit) continue;
+          const nr = hit.vis.rect;
           const dist = gRect.top - nr.bottom;
           if (dist >= 0 && dist <= 24 && Math.abs(nr.left - gRect.left) <= 16) {
-            return n;
+            return hit;
           }
         }
         return null;
       };
 
-      const secEl = findSectionHeading();
-      if (secEl) {
-        const pCs = getComputedStyle(secEl);
+      const secFound = findSectionHeading();
+      if (secFound) {
+        const pCs = secFound.vis.cs;
         raw.secSize = pCs.fontSize;
         raw.secWeight = pCs.fontWeight;
         raw.secLh = pCs.lineHeight;
         raw.secColor = pCs.color;
         raw.secLs = pCs.letterSpacing;
         raw.secTt = pCs.textTransform;
-        const secRect = secEl.getBoundingClientRect();
-        const gap = Math.round(gRect.top - secRect.bottom);
+        const gap = Math.round(gRect.top - secFound.vis.rect.bottom);
         if (gap >= 4 && gap <= 20) raw.secGap = gap + 'px';
       }
 
       // Sample first row padding, divider, label & description typography inside groupEl
       const rows = groupEl.children;
-      if (rows.length >= 1 && isVisibleNativeNode(rows[0])) {
-        const r0Cs = getComputedStyle(rows[0]);
+      const r0Vis = rows.length >= 1 ? isVisibleNativeNode(rows[0]) : null;
+      if (r0Vis) {
+        const r0Cs = r0Vis.cs;
         raw.rowPadX = r0Cs.paddingLeft;
         raw.rowPadY = r0Cs.paddingTop;
-        if (rows.length >= 2 && isVisibleNativeNode(rows[1])) {
-          const r1Cs = getComputedStyle(rows[1]);
+        const r1Vis = rows.length >= 2 ? isVisibleNativeNode(rows[1]) : null;
+        if (r1Vis) {
+          const r1Cs = r1Vis.cs;
           if ((parsePxNumber(r1Cs.borderTopWidth) || 0) >= 0.5 && r1Cs.borderTopStyle !== 'none') {
             raw.divider = r1Cs.borderTopColor;
           }
@@ -3083,8 +3303,18 @@
         : titleEl;
       if (parentBox) {
         const pRect = parentBox.getBoundingClientRect();
-        const layout = computeNativeLayoutMetrics(hostInnerRect, pRect, titleRect);
-        if (layout) sampledNativeLayout = layout;
+        const cssHints = extractNativeContainerCssHints(parentBox, contentHost);
+        const layout = computeNativeLayoutMetrics(hostInnerRect, pRect, titleRect, cssHints);
+        if (layout) {
+          const prevLay = sampledNativeLayout || {};
+          for (const k of Object.keys(layout)) {
+            if (prevLay[k] !== layout[k]) {
+              layoutChanged = true;
+              break;
+            }
+          }
+          sampledNativeLayout = layout;
+        }
       }
     }
 
@@ -3127,18 +3357,26 @@
         candidates.push({ track, buttons });
       };
 
+      const visCache = new Map();
+      const getVisCached = (el) => {
+        if (visCache.has(el)) return visCache.get(el);
+        const v = isVisibleNativeNode(el);
+        visCache.set(el, v);
+        return v;
+      };
+
       const semantic = contentHost.querySelectorAll('[role="radiogroup"], [role="tablist"]');
       for (let i = 0; i < semantic.length; i++) {
         const el = semantic[i];
-        if (!isVisibleNativeNode(el)) continue;
-        const btns = Array.from(el.querySelectorAll('button, [role="radio"], [role="tab"]')).filter(isVisibleNativeNode);
+        if (!getVisCached(el)) continue;
+        const btns = Array.from(el.querySelectorAll('button, [role="radio"], [role="tab"]')).filter((b) => Boolean(getVisCached(b)));
         if (btns.length >= 2 && btns.length <= 5) {
           const textBtns = btns.filter((b) => normalizeLabelText(b.textContent).length > 0);
           if (textBtns.length >= 2) pushCandidate(el, textBtns);
         }
       }
 
-      const allBtns = Array.from(contentHost.querySelectorAll('button')).filter(isVisibleNativeNode);
+      const allBtns = Array.from(contentHost.querySelectorAll('button')).filter((b) => Boolean(getVisCached(b)));
       const byParent = new Map();
       for (let i = 0; i < allBtns.length; i++) {
         const b = allBtns[i];
@@ -3146,20 +3384,22 @@
         const txt = normalizeLabelText(b.textContent);
         if (!txt || txt.length > 22) continue;
         const p = b.parentElement;
-        if (!p || !isVisibleNativeNode(p)) continue;
+        if (!p || !getVisCached(p)) continue;
         let arr = byParent.get(p);
         if (!arr) { arr = []; byParent.set(p, arr); }
         arr.push(b);
       }
       for (const [track, btns] of byParent.entries()) {
         if (btns.length < 2 || btns.length > 5) continue;
-        const tCs = getComputedStyle(track);
+        const tVis = getVisCached(track);
+        if (!tVis) continue;
+        const tCs = tVis.cs;
         const disp = (tCs.display || '').toLowerCase();
         if (!disp.includes('flex') && !disp.includes('grid')) continue;
         const hasBg = tCs.backgroundColor && tCs.backgroundColor !== 'transparent' && tCs.backgroundColor !== 'rgba(0, 0, 0, 0)';
         const hasBorder = (parsePxNumber(tCs.borderTopWidth) || 0) >= 0.5 && tCs.borderTopStyle !== 'none';
         if (!hasBg && !hasBorder) continue;
-        const tr = track.getBoundingClientRect();
+        const tr = tVis.rect;
         if (tr.height >= 24 && tr.height <= 44 && tr.width <= 380) {
           pushCandidate(track, btns);
         }
@@ -3167,7 +3407,8 @@
 
       for (let c = 0; c < candidates.length; c++) {
         const { track, buttons } = candidates[c];
-        const tCs = getComputedStyle(track);
+        const tVis = getVisCached(track);
+        const tCs = tVis ? tVis.cs : getComputedStyle(track);
         const isDistinctSelected = (b) => {
           if (b.getAttribute('aria-checked') === 'true' ||
               b.getAttribute('aria-selected') === 'true' ||
@@ -3273,14 +3514,15 @@
     const btns = contentHost.querySelectorAll('button');
     for (let i = 0; i < btns.length; i++) {
       const b = btns[i];
-      if (!isVisibleNativeNode(b)) continue;
       if (b.getAttribute('role') === 'switch' || segButtonsSet.has(b)) continue;
       if (b.closest && b.closest('[role="radiogroup"], [role="tablist"]')) continue;
       const txt = normalizeLabelText(b.textContent);
       if (!txt || txt.length > 24) continue;
-      const br = b.getBoundingClientRect();
+      const bVis = isVisibleNativeNode(b);
+      if (!bVis) continue;
+      const br = bVis.rect;
       if (br.height < 24 || br.height > 38 || br.width < 36 || br.width > 180) continue;
-      const bCs = getComputedStyle(b);
+      const bCs = bVis.cs;
       const hasBg = bCs.backgroundColor && bCs.backgroundColor !== 'transparent' && bCs.backgroundColor !== 'rgba(0, 0, 0, 0)';
       const hasBorder = (parsePxNumber(bCs.borderTopWidth) || 0) >= 0.5 && bCs.borderTopStyle !== 'none';
       if (!hasBg && !hasBorder) continue;
@@ -3307,9 +3549,10 @@
     const switches = contentHost.querySelectorAll('[role="switch"]');
     for (let i = 0; i < switches.length; i++) {
       const sw = switches[i];
-      if (!isVisibleNativeNode(sw)) continue;
-      const swRect = sw.getBoundingClientRect();
-      const swCs = getComputedStyle(sw);
+      const swVis = isVisibleNativeNode(sw);
+      if (!swVis) continue;
+      const swRect = swVis.rect;
+      const swCs = swVis.cs;
       const checked = sw.getAttribute('aria-checked') === 'true' || sw.getAttribute('data-state') === 'checked';
       if (!raw.swW && swRect.width >= 28 && swRect.width <= 52 && swRect.height >= 16 && swRect.height <= 28) {
         const w = Math.round(swRect.width);
@@ -3318,9 +3561,10 @@
         raw.swH = h + 'px';
         raw.swRadius = swCs.borderTopLeftRadius;
         const thumbEl = sw.querySelector('span, div');
-        if (thumbEl && isVisibleNativeNode(thumbEl)) {
-          const tr = thumbEl.getBoundingClientRect();
-          const tCs = getComputedStyle(thumbEl);
+        const thumbVis = thumbEl ? isVisibleNativeNode(thumbEl) : null;
+        if (thumbVis) {
+          const tr = thumbVis.rect;
+          const tCs = thumbVis.cs;
           const td = Math.round(Math.min(tr.width, tr.height));
           if (td >= 11 && td < h) {
             const pad = Math.max(1, Math.round((h - td) / 2));
@@ -3343,12 +3587,13 @@
     const sliders = contentHost.querySelectorAll('[role="slider"], input[type="range"]');
     for (let i = 0; i < sliders.length; i++) {
       const sl = sliders[i];
-      if (!isVisibleNativeNode(sl)) continue;
+      const slVis = isVisibleNativeNode(sl);
+      if (!slVis) continue;
       const isOpaqueBg = (c) => Boolean(c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)');
       let sliderRoot = sl;
       if (sl.getAttribute('role') === 'slider') {
-        const tr = sl.getBoundingClientRect();
-        const tCs = getComputedStyle(sl);
+        const tr = slVis.rect;
+        const tCs = slVis.cs;
         const td = Math.round(Math.min(tr.width, tr.height));
         if (td >= 10 && td <= 20) raw.sliderThumb = td + 'px';
         if (isOpaqueBg(tCs.backgroundColor)) raw.sliderFill = tCs.backgroundColor;
@@ -3361,23 +3606,26 @@
           }
           p = p.parentElement;
         }
-        const rr = sliderRoot.getBoundingClientRect();
+        const rr = sliderRoot === sl ? slVis.rect : sliderRoot.getBoundingClientRect();
         if (rr.width >= 80 && rr.width <= 220) {
           raw.sliderW = Math.round(rr.width) + 'px';
           const parts = sliderRoot.querySelectorAll('span, div');
           for (let j = 0; j < parts.length; j++) {
             const pt = parts[j];
-            if (pt === sl || !isVisibleNativeNode(pt)) continue;
-            const ptr = pt.getBoundingClientRect();
-            const ptCs = getComputedStyle(pt);
+            if (pt === sl) continue;
+            const ptVis = isVisibleNativeNode(pt);
+            if (!ptVis) continue;
+            const ptr = ptVis.rect;
+            const ptCs = ptVis.cs;
             if (ptr.height >= 3 && ptr.height <= 10 && ptr.width >= rr.width * 0.72) {
               raw.sliderTrackH = Math.round(ptr.height) + 'px';
               if (isOpaqueBg(ptCs.backgroundColor) && ptCs.backgroundColor !== raw.sliderFill && !raw.sliderTrackBg) {
                 raw.sliderTrackBg = ptCs.backgroundColor;
               }
               const fillChild = pt.firstElementChild;
-              if (fillChild && isVisibleNativeNode(fillChild)) {
-                const fCs = getComputedStyle(fillChild);
+              const fillVis = fillChild ? isVisibleNativeNode(fillChild) : null;
+              if (fillVis) {
+                const fCs = fillVis.cs;
                 if (isOpaqueBg(fCs.backgroundColor) && !raw.sliderFill) {
                   raw.sliderFill = fCs.backgroundColor;
                 }
@@ -3386,19 +3634,20 @@
           }
         }
       } else {
-        const sr = sl.getBoundingClientRect();
+        const sr = slVis.rect;
         if (sr.width >= 80 && sr.width <= 220) {
           raw.sliderW = Math.round(sr.width) + 'px';
         }
       }
 
-      const rootRect = sliderRoot.getBoundingClientRect();
+      const rootRect = sliderRoot === sl ? slVis.rect : sliderRoot.getBoundingClientRect();
       const valSib = sliderRoot.nextElementSibling;
-      if (valSib && isVisibleNativeNode(valSib)) {
+      const valVis = valSib ? isVisibleNativeNode(valSib) : null;
+      if (valVis) {
         const vTxt = normalizeLabelText(valSib.textContent);
         if (vTxt && vTxt.length <= 12 && /\d/.test(vTxt)) {
-          const vCs = getComputedStyle(valSib);
-          const vr = valSib.getBoundingClientRect();
+          const vCs = valVis.cs;
+          const vr = valVis.rect;
           raw.sliderValSize = vCs.fontSize;
           raw.sliderValWeight = vCs.fontWeight;
           raw.sliderValColor = vCs.color;
@@ -3424,13 +3673,17 @@
       'sliderW', 'sliderTrackH', 'sliderThumb', 'sliderGap', 'sliderValSize', 'sliderValWeight',
       'sliderValFont', 'sliderValFvn'
     ];
-    const nextTypo = Object.assign({}, sampledNativeTypography || {});
-    let hasTypo = false;
+    const prevTypo = sampledNativeTypography || {};
+    const nextTypo = Object.assign({}, prevTypo);
+    let typoChanged = false;
     for (let i = 0; i < typoKeys.length; i++) {
       const k = typoKeys[i];
-      if (clean[k]) { nextTypo[k] = clean[k]; hasTypo = true; }
+      if (clean[k] && nextTypo[k] !== clean[k]) {
+        nextTypo[k] = clean[k];
+        typoChanged = true;
+      }
     }
-    if (hasTypo) sampledNativeTypography = nextTypo;
+    if (typoChanged) sampledNativeTypography = nextTypo;
 
     const colorKeys = [
       'fg', 'muted', 'secColor', 'groupBg', 'border', 'divider',
@@ -3439,14 +3692,20 @@
       'switchOff', 'switchOn', 'swThumbBg',
       'sliderFill', 'sliderTrackBg', 'sliderValColor'
     ];
-    const nextColors = Object.assign({}, sampledNativeColors[polarity] || {});
-    let hasColor = false;
+    const prevColors = sampledNativeColors[polarity] || {};
+    const nextColors = Object.assign({}, prevColors);
+    let colorChanged = false;
     for (let i = 0; i < colorKeys.length; i++) {
       const k = colorKeys[i];
-      if (clean[k]) { nextColors[k] = clean[k]; hasColor = true; }
+      if (clean[k] && nextColors[k] !== clean[k]) {
+        nextColors[k] = clean[k];
+        colorChanged = true;
+      }
     }
-    if (hasColor) sampledNativeColors[polarity] = nextColors;
-    sampledTokensVersion++;
+    if (colorChanged) sampledNativeColors[polarity] = nextColors;
+    if (layoutChanged || typoChanged || colorChanged) {
+      sampledTokensVersion++;
+    }
   }
 
   function applyNativeSettingsTokens(pane, polarity) {
@@ -3569,7 +3828,7 @@
       sendLauncherMsg({ type: 'skin:ensure-image' });
     }
     syncSettingsPaneUI();
-    syncPaneMaxHeight();
+    scheduleSyncPaneMaxHeight();
   }
 
   function deactivateLauncherTab() {
@@ -3581,6 +3840,29 @@
       activeNavItem.removeAttribute('data-active');
       activeNavItem.setAttribute('aria-selected', 'false');
     }
+  }
+
+  function resetSettingsSession() {
+    deactivateLauncherTab();
+    if (pendingAppearanceSyncTimer) {
+      clearTimeout(pendingAppearanceSyncTimer);
+      pendingAppearanceSyncTimer = null;
+    }
+    if (checkTimer) {
+      clearTimeout(checkTimer);
+      checkTimer = null;
+    }
+    if (paneHeightRaf) {
+      cancelAnimationFrame(paneHeightRaf);
+      paneHeightRaf = 0;
+    }
+    activeDialog = null;
+    activeSidebarRoot = null;
+    activeNavContainer = null;
+    activeContentHost = null;
+    activeNavItem = null;
+    activePane = null;
+    lastSampledTabSig = '';
   }
 
   function inspectSidebarClickTarget(target, sidebarRoot, navContainer) {
@@ -3644,15 +3926,8 @@
   function ensureInjectedIntoSettings() {
     const ctx = findSettingsContext();
     if (!ctx) {
-      if (activeDialog && !activeDialog.isConnected) {
-        activeDialog = null;
-        activeSidebarRoot = null;
-        activeNavContainer = null;
-        activeContentHost = null;
-        activeNavItem = null;
-        activePane = null;
-        isLauncherTabActive = false;
-        lastSampledTabSig = '';
+      if (activeDialog || isLauncherTabActive) {
+        resetSettingsSession();
       }
       return false;
     }
@@ -3660,6 +3935,9 @@
     ensureStyles();
 
     const { dialog, sidebarRoot, navContainer, browserNavItem, templateSibling, contentHost, activeBg, activeColor } = ctx;
+    if (activeDialog && activeDialog !== dialog) {
+      resetSettingsSession();
+    }
     activeDialog = dialog;
     activeSidebarRoot = sidebarRoot || navContainer;
     activeNavContainer = navContainer;
@@ -3704,9 +3982,11 @@
 
     if (!isLauncherTabActive) {
       const headingEl = contentHost.querySelector('h1, h2');
+      const dprKey = Math.round((window.devicePixelRatio || 1) * 100);
       const tabSig = (detectThemeDark() ? 'd' : 'l') + '|' +
         (headingEl ? normalizeLabelText(headingEl.textContent) : '') + '|' +
-        contentHost.childElementCount;
+        contentHost.childElementCount + '|' +
+        Math.round(contentHost.clientWidth || 0) + '|' + dprKey;
       if (tabSig !== lastSampledTabSig) {
         lastSampledTabSig = tabSig;
         sampleNativeSettingsStyles(contentHost);
@@ -3719,7 +3999,7 @@
     } else if (isLauncherTabActive) {
       dialog.setAttribute('data-aglaunch-settings-active', '1');
       navItem.setAttribute('data-active', '1');
-      syncPaneMaxHeight();
+      scheduleSyncPaneMaxHeight();
     }
 
     syncSettingsPaneUI();
@@ -3746,25 +4026,218 @@
       pendingOpenLauncherTab = false;
     }, 2500);
     const settingsBtn = document.querySelector(
-      'button[aria-label="Settings"], button[aria-label="设置"], button[title="Settings"], button[title="设置"]'
-    );
+      'button[aria-label="Settings"], button[aria-label="设置"], button[title="Settings"], button[title="设置"], [role="button"][aria-label="Settings"], [role="button"][aria-label="设置"]'
+    ) || findSidebarSettingsButton();
     if (settingsBtn) {
       settingsBtn.click();
     } else {
       const isMac = /mac/i.test(navigator.platform || '');
-      document.dispatchEvent(new KeyboardEvent('keydown', {
+      const evInit = {
         key: ',',
         code: 'Comma',
         metaKey: isMac,
         ctrlKey: !isMac,
-        bubbles: true
-      }));
+        bubbles: true,
+        cancelable: true
+      };
+      document.dispatchEvent(new KeyboardEvent('keydown', evInit));
+      window.dispatchEvent(new KeyboardEvent('keydown', evInit));
     }
     setTimeout(() => {
       if (!ensureInjectedIntoSettings()) {
         setTimeout(() => ensureInjectedIntoSettings(), 260);
       }
     }, 120);
+  }
+
+  function findSidebarSettingsButton() {
+    const buttons = document.querySelectorAll('button, [role="button"], a');
+    for (let i = 0; i < buttons.length; i++) {
+      const btn = buttons[i];
+      if (!btn || btn.closest('[data-aglaunch-ui], [role="dialog"], [aria-modal="true"]')) continue;
+      const txt = (btn.textContent || '').trim();
+      if (txt === 'Settings' || txt === '设置') return btn;
+      const aria = (btn.getAttribute('aria-label') || '').trim();
+      const title = (btn.getAttribute('title') || '').trim();
+      if (/^(?:Settings|设置)(?:\s*\(|$)/i.test(aria) || /^(?:Settings|设置)(?:\s*\(|$)/i.test(title)) {
+        return btn;
+      }
+    }
+    return null;
+  }
+
+  const APP_MENU_VER_RE = /^(?:Version|版本)\s+[\d.]+$/i;
+  const APP_MENU_UPDATE_RE = /^(?:Check for Updates|检查更新)(?:\.{3}|…)?$/i;
+  const APP_MENU_HINT_RE = /(?:Check for Updates|检查更新)/i;
+  const APP_MENU_SETTINGS_RE = /^(?:Settings|设置)(?:\s*(?:Ctrl|Cmd|⌘|Alt|Shift).*)?$/i;
+  const APP_MENU_SKIP_SUBTREE_SEL = '[data-aglaunch-ui], .monaco-editor, .xterm, .cm-editor, pre, code, svg, main, [role="main"]';
+
+  function getAppMenuItemLabel() {
+    return state.i18n.enabled ? '启动器设置' : 'Launcher Settings';
+  }
+
+  function syncAppMenuItemsLabel() {
+    const label = getAppMenuItemLabel();
+    const items = document.querySelectorAll('[data-aglaunch-appmenu-item="1"]');
+    for (let i = 0; i < items.length; i++) {
+      const tw = document.createTreeWalker(items[i], NodeFilter.SHOW_TEXT);
+      let tn;
+      while ((tn = tw.nextNode())) {
+        if ((tn.nodeValue || '').trim()) {
+          tn.nodeValue = label;
+          break;
+        }
+      }
+    }
+  }
+
+  function findSettingsItemInMenuContainer(container) {
+    if (!container) return null;
+    const children = container.children || [];
+    for (let i = 0; i < children.length; i++) {
+      const ch = children[i];
+      if (!ch || ch.getAttribute('data-aglaunch-appmenu-item') === '1') continue;
+      const txt = (ch.textContent || '').replace(/\s+/g, ' ').trim();
+      if (APP_MENU_SETTINGS_RE.test(txt)) return ch;
+    }
+    return null;
+  }
+
+  function injectLauncherItemIntoMenuRoot(root) {
+    if (!root || !root.isConnected) return false;
+    if (root.querySelector && root.querySelector('[data-aglaunch-appmenu-item="1"]')) {
+      syncAppMenuItemsLabel();
+      return true;
+    }
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        if (n.nodeType === 1) {
+          try {
+            if (n.matches && n.matches(APP_MENU_SKIP_SUBTREE_SEL)) {
+              return NodeFilter.FILTER_REJECT;
+            }
+          } catch (_) {}
+          return NodeFilter.FILTER_SKIP;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    let tn;
+    let scannedTextNodes = 0;
+    while (scannedTextNodes < 250 && (tn = tw.nextNode())) {
+      scannedTextNodes++;
+      const raw = (tn.nodeValue || '').trim();
+      if (!APP_MENU_UPDATE_RE.test(raw)) continue;
+      let updateRow = tn.parentElement;
+      for (let depth = 0; updateRow && updateRow !== document.body && depth < 5; depth++, updateRow = updateRow.parentElement) {
+        const container = updateRow.parentElement;
+        if (!container) break;
+        let prev = updateRow.previousElementSibling;
+        while (prev && (prev.tagName === 'HR' || prev.getAttribute('role') === 'separator' || !(prev.textContent || '').trim())) {
+          prev = prev.previousElementSibling;
+        }
+        if (!prev) continue;
+        const prevTxt = (prev.textContent || '').trim();
+        if (!APP_MENU_VER_RE.test(prevTxt)) continue;
+
+        if (container.querySelector('[data-aglaunch-appmenu-item="1"]')) {
+          syncAppMenuItemsLabel();
+          return true;
+        }
+        const item = updateRow.cloneNode(true);
+        item.removeAttribute('id');
+        item.setAttribute('data-aglaunch-appmenu-item', '1');
+        item.setAttribute('data-aglaunch-ui', '1');
+        item.setAttribute('data-agzh-skip', '1');
+        item.removeAttribute('disabled');
+        item.removeAttribute('aria-disabled');
+        item.removeAttribute('data-disabled');
+        if (item.classList) item.classList.remove('pointer-events-none');
+        item.style.pointerEvents = 'auto';
+        item.style.cursor = 'pointer';
+
+        const disabledNodes = item.querySelectorAll('.pointer-events-none, [disabled], [aria-disabled], [data-disabled]');
+        for (let k = 0; k < disabledNodes.length; k++) {
+          const d = disabledNodes[k];
+          if (d.classList) d.classList.remove('pointer-events-none');
+          d.removeAttribute('disabled');
+          d.removeAttribute('aria-disabled');
+          d.removeAttribute('data-disabled');
+          d.style.pointerEvents = 'auto';
+        }
+
+        const labelText = getAppMenuItemLabel();
+        const itemTw = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        let itemTn;
+        let replaced = false;
+        while ((itemTn = itemTw.nextNode())) {
+          if (APP_MENU_UPDATE_RE.test((itemTn.nodeValue || '').trim())) {
+            itemTn.nodeValue = labelText;
+            replaced = true;
+            break;
+          }
+        }
+        if (!replaced) item.textContent = labelText;
+
+        item.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (ensureInjectedIntoSettings()) {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            activateLauncherTab();
+            return;
+          }
+          const settingsItem = findSettingsItemInMenuContainer(container);
+          if (settingsItem) {
+            pendingOpenLauncherTab = true;
+            if (pendingOpenLauncherTimer) clearTimeout(pendingOpenLauncherTimer);
+            pendingOpenLauncherTimer = setTimeout(() => {
+              pendingOpenLauncherTimer = null;
+              pendingOpenLauncherTab = false;
+            }, 2500);
+            settingsItem.click();
+            setTimeout(() => {
+              if (!ensureInjectedIntoSettings()) {
+                setTimeout(() => ensureInjectedIntoSettings(), 260);
+              }
+            }, 120);
+          } else {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            if (document.body) {
+              document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            }
+            setTimeout(() => openLauncherSettings(), 30);
+          }
+        });
+
+        container.insertBefore(item, updateRow.nextElementSibling);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function ensureInjectedIntoAppMenu(candidateRoots, fromObserver) {
+    if (Array.isArray(candidateRoots) && candidateRoots.length > 0) {
+      for (let i = 0; i < candidateRoots.length; i++) {
+        if (injectLauncherItemIntoMenuRoot(candidateRoots[i])) return true;
+      }
+      if (fromObserver) return false;
+    }
+    const menus = document.querySelectorAll('[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper]');
+    for (let i = 0; i < menus.length; i++) {
+      if (injectLauncherItemIntoMenuRoot(menus[i])) return true;
+    }
+    if (document.body) {
+      const topChildren = document.body.children;
+      for (let i = 0; i < topChildren.length; i++) {
+        const el = topChildren[i];
+        if (!el || el.id === 'root' || el.id === 'app' || el.getAttribute('data-aglaunch-ui')) continue;
+        if (el.tagName !== 'DIV') continue;
+        if (injectLauncherItemIntoMenuRoot(el)) return true;
+      }
+    }
+    return false;
   }
 
   function showNotice(text, kind) {
@@ -3780,8 +4253,12 @@
 
   function applyState(payload) {
     if (!payload || typeof payload !== 'object') return;
+    let i18nChanged = false;
     if (payload.config && typeof payload.config === 'object') {
       if (payload.config.enabled !== undefined || payload.config.autoTranslate !== undefined) {
+        if (payload.config.enabled !== undefined && Boolean(payload.config.enabled) !== Boolean(state.i18n.enabled)) {
+          i18nChanged = true;
+        }
         state.i18n = Object.assign({}, state.i18n, payload.config);
       }
     }
@@ -3798,15 +4275,22 @@
       state.skinImageDataUrl = payload.skinImageDataUrl;
     }
     if (payload.meta && typeof payload.meta === 'object') {
+      const prevSkinMeta = state.meta.skinMeta;
+      const prevSplashMeta = state.meta.splashMeta;
       state.meta = Object.assign({}, state.meta, payload.meta);
       if (payload.meta.skinMeta) {
-        state.meta.skinMeta = Object.assign({}, state.meta.skinMeta, payload.meta.skinMeta);
+        state.meta.skinMeta = Object.assign({}, prevSkinMeta, payload.meta.skinMeta);
+      } else {
+        state.meta.skinMeta = prevSkinMeta;
       }
       if (payload.meta.splashMeta) {
-        state.meta.splashMeta = Object.assign({}, state.meta.splashMeta, payload.meta.splashMeta);
+        state.meta.splashMeta = Object.assign({}, prevSplashMeta, payload.meta.splashMeta);
+      } else {
+        state.meta.splashMeta = prevSplashMeta;
       }
     }
     syncSettingsPaneUI();
+    if (i18nChanged) syncAppMenuItemsLabel();
   }
 
   window.__AGL_SETTINGS__ = {
@@ -3819,8 +4303,21 @@
   function boot() {
     if (!document.body) return;
 
+    let resizeResampleRaf = 0;
     window.addEventListener('resize', () => {
-      if (isLauncherTabActive) syncPaneMaxHeight();
+      if (isLauncherTabActive) {
+        scheduleSyncPaneMaxHeight();
+      } else if (activeContentHost && activeContentHost.isConnected) {
+        lastSampledTabSig = '';
+        if (!resizeResampleRaf) {
+          resizeResampleRaf = requestAnimationFrame(() => {
+            resizeResampleRaf = 0;
+            if (!isLauncherTabActive && activeContentHost && activeContentHost.isConnected) {
+              sampleNativeSettingsStyles(activeContentHost);
+            }
+          });
+        }
+      }
     });
 
     if (window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.getState === 'function') {
@@ -3837,7 +4334,7 @@
         state.skin = Object.assign({}, snap.config);
         state.skinImageDataUrl = snap.imageDataUrl;
         state.meta.skinMeta = Object.assign({}, snap.meta);
-        syncSettingsPaneUI();
+        if (!suppressSkinSubSync) syncSettingsPaneUI();
       });
     }
 
@@ -3852,44 +4349,99 @@
       window.__AGL_I18N__.subscribe((cfg) => {
         state.i18n = Object.assign({}, cfg);
         syncSettingsPaneUI();
+        syncAppMenuItemsLabel();
       });
     }
 
     ensureInjectedIntoSettings();
+    ensureInjectedIntoAppMenu();
+
+    let appMenuRaf = 0;
+    const pendingMenuRoots = new Set();
+    function scheduleAppMenuCheck(candidate) {
+      if (candidate) pendingMenuRoots.add(candidate);
+      if (appMenuRaf) return;
+      appMenuRaf = requestAnimationFrame(() => {
+        appMenuRaf = 0;
+        const roots = Array.from(pendingMenuRoots);
+        pendingMenuRoots.clear();
+        ensureInjectedIntoAppMenu(roots, true);
+      });
+    }
+
+    const MO_COMBINED_MENU_DIALOG_SEL = '[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper], [role="dialog"], [aria-modal="true"], dialog';
 
     const obs = new MutationObserver((mutations) => {
+      if (activeDialog && !activeDialog.isConnected) {
+        resetSettingsSession();
+      }
       const hasOpenSettings = Boolean(activeDialog && activeDialog.isConnected);
+      let sawSettings = false;
+      let lastTarget = null;
+      let lastTargetSkipped = false;
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
         if (m.type !== 'childList') continue;
         const target = m.target;
-        if (target && target.nodeType === 1 && target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message')) continue;
-        if (hasOpenSettings) {
-          if (m.addedNodes.length > 0 || m.removedNodes.length > 0) {
-            scheduleSettingsCheck();
-            break;
+        if (target && target.nodeType === 1) {
+          if (target !== lastTarget) {
+            lastTarget = target;
+            lastTargetSkipped = Boolean(target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message, .monaco-editor, .xterm, .cm-editor, pre, code, svg'));
           }
-        } else {
-          // When Settings is closed, only wake up on element additions that could mount a Settings dialog/page.
-          let sawElement = false;
+          if (lastTargetSkipped) continue;
+        }
+        if (hasOpenSettings && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
+          if (target === activeDialog || (activeDialog && target && activeDialog.contains(target))) {
+            sawSettings = true;
+          }
+        }
+        if (m.addedNodes.length > 0) {
           for (let j = 0; j < m.addedNodes.length; j++) {
             const added = m.addedNodes[j];
             if (!added || added.nodeType !== 1) continue;
-            if (target === document.body ||
-                added.matches('[role="dialog"], [aria-modal="true"], dialog, main, [role="main"]') ||
-                (added.querySelector && added.querySelector('[role="dialog"], [aria-modal="true"], dialog'))) {
-              sawElement = true;
-              break;
+            const aTag = added.tagName;
+            if (!hasOpenSettings && (aTag === 'PRE' || aTag === 'CODE' || aTag === 'P' || aTag === 'SPAN' || aTag === 'LI' || aTag === 'SVG')) {
+              continue;
             }
-          }
-          if (sawElement) {
-            scheduleSettingsCheck();
-            break;
+            const isMenuEl = added.matches('[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper]');
+            const isSettingsEl = !hasOpenSettings && added.matches('[role="dialog"], [aria-modal="true"], dialog, main, [role="main"]');
+            if (isMenuEl) {
+              scheduleAppMenuCheck(added);
+            } else if (isSettingsEl) {
+              sawSettings = true;
+            } else if (added.childElementCount > 0) {
+              const hit = added.querySelector && added.querySelector(MO_COMBINED_MENU_DIALOG_SEL);
+              if (hit) {
+                if (hit.matches('[role="menu"], [data-radix-menu-content], [data-radix-popper-content-wrapper]')) {
+                  scheduleAppMenuCheck(hit);
+                } else if (!hasOpenSettings) {
+                  sawSettings = true;
+                }
+              } else if (target === document.body && aTag === 'DIV' && !added.getAttribute('data-aglaunch-ui')) {
+                const head = getBoundedRootText(added, 260);
+                if (head && APP_MENU_HINT_RE.test(head)) {
+                  scheduleAppMenuCheck(added);
+                }
+              }
+            }
           }
         }
       }
+      if (sawSettings) scheduleSettingsCheck();
     });
     obs.observe(document.body, { childList: true, subtree: true });
+
+    // Also hook clicks on the top-left "Antigravity" titlebar menu button in case the dropdown
+    // is rendered inside #root or toggled via visibility attributes instead of newly mounted.
+    document.addEventListener('click', (ev) => {
+      const target = ev && ev.target;
+      const btn = target && target.closest ? target.closest('button, [role="button"], [role="menuitem"]') : null;
+      if (!btn) return;
+      if ((btn.textContent || '').trim() === 'Antigravity') {
+        setTimeout(() => ensureInjectedIntoAppMenu(), 20);
+        setTimeout(() => ensureInjectedIntoAppMenu(), 120);
+      }
+    }, true);
   }
 
   if (document.readyState === 'loading') {

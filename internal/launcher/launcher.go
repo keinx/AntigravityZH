@@ -41,10 +41,36 @@ type RuntimePaths struct {
 }
 
 // SyncRuntimeFiles materializes embedded JS hooks and merged dictionary into runtimeDir.
-// Files are only written when missing or content differs (zero unnecessary disk I/O).
+// Warm launches use a lightweight stamp check to skip inflate, JSON merge, and full file reads.
 func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error) {
 	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
 		return RuntimePaths{}, fmt.Errorf("create runtime dir: %w", err)
+	}
+
+	paths := RuntimePaths{
+		HookPath:             filepath.Join(runtimeDir, assets.FileHookJS),
+		I18nRendererPath:     filepath.Join(runtimeDir, assets.FileI18nRendererJS),
+		SkinRendererPath:     filepath.Join(runtimeDir, assets.FileSkinRendererJS),
+		ThemeRendererPath:    filepath.Join(runtimeDir, assets.FileThemeRendererJS),
+		SettingsRendererPath: filepath.Join(runtimeDir, assets.FileSettingsRendererJS),
+		DictPath:             filepath.Join(runtimeDir, assets.FileDefaultDictJSON),
+	}
+
+	outPaths := []string{
+		paths.HookPath,
+		paths.I18nRendererPath,
+		paths.SkinRendererPath,
+		paths.ThemeRendererPath,
+		paths.SettingsRendererPath,
+		paths.DictPath,
+	}
+
+	stampPath := filepath.Join(runtimeDir, "runtime_stamp.json")
+	bundleFP := assets.BundleFingerprint()
+	extSig := statFileSig(externalDictPath)
+
+	if runtimeStampMatches(stampPath, bundleFP, extSig, outPaths) {
+		return paths, nil
 	}
 
 	bundled, err := assets.ExtractRuntimeAssets()
@@ -55,15 +81,6 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 	mergedDict, err := buildMergedDict(bundled[assets.FileDefaultDictJSON], externalDictPath)
 	if err != nil {
 		return RuntimePaths{}, fmt.Errorf("build dictionary: %w", err)
-	}
-
-	paths := RuntimePaths{
-		HookPath:             filepath.Join(runtimeDir, assets.FileHookJS),
-		I18nRendererPath:     filepath.Join(runtimeDir, assets.FileI18nRendererJS),
-		SkinRendererPath:     filepath.Join(runtimeDir, assets.FileSkinRendererJS),
-		ThemeRendererPath:    filepath.Join(runtimeDir, assets.FileThemeRendererJS),
-		SettingsRendererPath: filepath.Join(runtimeDir, assets.FileSettingsRendererJS),
-		DictPath:             filepath.Join(runtimeDir, assets.FileDefaultDictJSON),
 	}
 
 	files := []struct {
@@ -86,7 +103,71 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 			return RuntimePaths{}, err
 		}
 	}
+	writeRuntimeStamp(stampPath, bundleFP, extSig, outPaths)
 	return paths, nil
+}
+
+func statFileSig(path string) string {
+	if path == "" {
+		return ""
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
+}
+
+func runtimeStampMatches(stampPath, bundleFP, extSig string, outPaths []string) bool {
+	raw, err := os.ReadFile(stampPath)
+	if err != nil {
+		return false
+	}
+	obj, err := minijson.ParseObject(raw)
+	if err != nil {
+		return false
+	}
+	if fp, _ := obj.GetString("bundle"); fp != bundleFP {
+		return false
+	}
+	if es, _ := obj.GetString("extDict"); es != extSig {
+		return false
+	}
+	filesObj, ok := obj.GetObject("files")
+	if !ok || len(filesObj.Fields) != len(outPaths) {
+		return false
+	}
+	for _, p := range outPaths {
+		want, ok := filesObj.GetString(filepath.Base(p))
+		if !ok || want == "" {
+			return false
+		}
+		if statFileSig(p) != want {
+			return false
+		}
+	}
+	return true
+}
+
+func writeRuntimeStamp(stampPath, bundleFP, extSig string, outPaths []string) {
+	fileFields := make([]minijson.Field, 0, len(outPaths))
+	for _, p := range outPaths {
+		sig := statFileSig(p)
+		if sig == "" {
+			return
+		}
+		fileFields = append(fileFields, minijson.Field{Key: filepath.Base(p), Value: sig})
+	}
+	stampObj := &minijson.Object{
+		Fields: []minijson.Field{
+			{Key: "bundle", Value: bundleFP},
+			{Key: "extDict", Value: extSig},
+			{Key: "files", Value: &minijson.Object{Fields: fileFields}},
+		},
+	}
+	if data, err := minijson.Marshal(stampObj); err == nil {
+		_ = writeIfChanged(stampPath, data)
+	}
 }
 
 func mergeStringMap(baseObj, extObj *minijson.Object, key string) {
@@ -187,7 +268,7 @@ func buildMergedDict(baseBytes []byte, externalDictPath string) ([]byte, error) 
 		baseObj.Set("skipSelectors", merged)
 	}
 
-	return minijson.Marshal(baseObj)
+	return minijson.MarshalHint(baseObj, len(baseBytes)+len(extBytes))
 }
 
 func writeIfChanged(path string, content []byte) error {
@@ -224,10 +305,10 @@ func Launch(exePath string, args []string, rt RuntimePaths, debug bool) error {
 	cmd := exec.Command(exePath, launchArgs...)
 	cmd.Dir = filepath.Dir(exePath)
 
-	env := make([]string, 0, len(os.Environ())+6)
-	for _, kv := range os.Environ() {
-		upper := strings.ToUpper(kv)
-		if strings.HasPrefix(upper, "AGLAUNCH_") {
+	curEnv := os.Environ()
+	env := make([]string, 0, len(curEnv)+7)
+	for _, kv := range curEnv {
+		if len(kv) >= 9 && strings.EqualFold(kv[:9], "AGLAUNCH_") {
 			continue
 		}
 		env = append(env, kv)
@@ -256,11 +337,18 @@ func Launch(exePath string, args []string, rt RuntimePaths, debug bool) error {
 	}
 
 	if resumed, err := inspector.InjectAndResume(port, filepath.ToSlash(rt.HookPath), 10*time.Second); err != nil {
-		if !resumed && cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+		if cmd.Process != nil {
+			if !resumed {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+			} else {
+				_ = cmd.Process.Release()
+			}
 		}
 		return fmt.Errorf("inject launcher hook: %w", err)
+	}
+	if cmd.Process != nil {
+		_ = cmd.Process.Release()
 	}
 	return nil
 }

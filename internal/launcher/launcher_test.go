@@ -103,3 +103,43 @@ func TestSyncRuntimeFilesExportedDictDedup(t *testing.T) {
 		t.Fatalf("expected skipSelectors to be deduplicated (%d), got %d", len(base.SkipSelectors), len(merged.SkipSelectors))
 	}
 }
+
+func TestSyncRuntimeFilesWarmStampFastPathAndInvalidation(t *testing.T) {
+	dir := t.TempDir()
+	rtDir := filepath.Join(dir, "runtime")
+	extDict := filepath.Join(dir, "dict_zh_cn.json")
+
+	paths1, err := SyncRuntimeFiles(rtDir, extDict)
+	if err != nil {
+		t.Fatalf("first SyncRuntimeFiles failed: %v", err)
+	}
+	stampPath := filepath.Join(rtDir, "runtime_stamp.json")
+	if _, err := os.Stat(stampPath); err != nil {
+		t.Fatalf("expected runtime_stamp.json to be created: %v", err)
+	}
+
+	// Second warm launch should hit the stamp fast path without modifying any file.
+	infoBefore, _ := os.Stat(paths1.HookPath)
+	paths2, err := SyncRuntimeFiles(rtDir, extDict)
+	if err != nil {
+		t.Fatalf("second SyncRuntimeFiles failed: %v", err)
+	}
+	if paths2.HookPath != paths1.HookPath {
+		t.Fatalf("unexpected path change: %s vs %s", paths2.HookPath, paths1.HookPath)
+	}
+	infoAfter, _ := os.Stat(paths2.HookPath)
+	if !infoBefore.ModTime().Equal(infoAfter.ModTime()) {
+		t.Fatalf("expected warm stamp fast path not to touch files")
+	}
+
+	// Deleting one runtime file must invalidate the stamp and restore it.
+	if err := os.Remove(paths1.SkinRendererPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SyncRuntimeFiles(rtDir, extDict); err != nil {
+		t.Fatalf("recovery SyncRuntimeFiles failed: %v", err)
+	}
+	if _, err := os.Stat(paths1.SkinRendererPath); err != nil {
+		t.Fatalf("expected deleted runtime file to be restored: %v", err)
+	}
+}

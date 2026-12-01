@@ -47,7 +47,6 @@ const (
 	th32csSnapProcess = 0x00000002
 	wmClose           = 0x0010
 	processTerminate  = 0x0001
-	processSync       = 0x00100000
 )
 
 type processEntry32W struct {
@@ -119,28 +118,33 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		remaining, _ := FindPIDsByName(exeName)
-		if len(remaining) == 0 {
+		remaining, findErr := FindPIDsByName(exeName)
+		if findErr == nil && len(remaining) == 0 {
 			return nil
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
 
-	// Force terminate any lingering processes.
-	remaining, _ := FindPIDsByName(exeName)
+	// Force terminate any lingering processes concurrently, then reap in a shared loop.
+	remaining, findErr := FindPIDsByName(exeName)
+	if findErr != nil {
+		return findErr
+	}
+	terminated := 0
 	for _, pid := range remaining {
-		h, err := syscall.OpenProcess(processTerminate|processSync, false, pid)
-		if err != nil {
+		h, openErr := syscall.OpenProcess(processTerminate, false, pid)
+		if openErr != nil {
 			continue
 		}
-		_ = syscall.TerminateProcess(h, 0)
-		_, _ = syscall.WaitForSingleObject(h, 2000)
+		if termErr := syscall.TerminateProcess(h, 0); termErr == nil {
+			terminated++
+		}
 		_ = syscall.CloseHandle(h)
 	}
-	if len(remaining) > 0 {
-		reapDeadline := time.Now().Add(1 * time.Second)
+	if terminated > 0 {
+		reapDeadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(reapDeadline) {
-			if left, _ := FindPIDsByName(exeName); len(left) == 0 {
+			if left, err := FindPIDsByName(exeName); err == nil && len(left) == 0 {
 				break
 			}
 			time.Sleep(50 * time.Millisecond)

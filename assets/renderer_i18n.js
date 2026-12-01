@@ -87,8 +87,14 @@
       if ((flags && /[^is]/.test(flags)) || !regexStr.endsWith('$') || regexStr.endsWith('\\$') || hasUnescapedPipe(regexStr)) return null;
       const body = regexStr.slice(0, -1);
       const tokens = [];
+      let inBrace = false;
       for (let i = 0; i < body.length; i++) {
         const ch = body[i];
+        if (inBrace) {
+          tokens.push({ lit: null });
+          if (ch === '}') inBrace = false;
+          continue;
+        }
         if (ch === '\\') {
           if (i + 1 >= body.length) return null;
           const next = body[++i];
@@ -97,6 +103,10 @@
           } else {
             tokens.push({ lit: next });
           }
+        } else if (ch === '{') {
+          if (tokens.length > 0) tokens[tokens.length - 1].lit = null;
+          tokens.push({ lit: null });
+          inBrace = true;
         } else if ('[](){}*+?|.^$'.includes(ch)) {
           if ((ch === '?' || ch === '*' || ch === '+') && tokens.length > 0) {
             tokens[tokens.length - 1].lit = null;
@@ -404,6 +414,10 @@
   const skipSelector = Array.isArray(rawDict.skipSelectors) && rawDict.skipSelectors.length > 0
     ? rawDict.skipSelectors.join(',')
     : '[data-aglaunch-skip],[data-aglaunch-ui]';
+  const TEXT_ANCESTOR_SKIP_TAGS = 'pre,code,textarea,script,style,noscript,svg,math';
+  const textSkipSelector = skipSelector
+    ? `${skipSelector},${TEXT_ANCESTOR_SKIP_TAGS}`
+    : TEXT_ANCESTOR_SKIP_TAGS;
 
   if (typeof __AGL_I18N_INIT__ !== 'undefined') {
     try { __AGL_I18N_INIT__ = null; } catch (_) {}
@@ -443,14 +457,13 @@
   const untranslatedSet = debug ? new Set() : null;
 
   function recordOriginalText(node, origVal) {
-    if (!originalTextMap.has(node)) {
-      originalTextMap.set(node, origVal);
-      if (hasWeakRef) {
-        trackedTextRefs.add(new WeakRef(node));
-        if (trackedTextRefs.size >= nextTextPruneAt) {
-          pruneWeakRefs(trackedTextRefs);
-          nextTextPruneAt = Math.max(1024, trackedTextRefs.size * 2);
-        }
+    const isNew = !originalTextMap.has(node);
+    originalTextMap.set(node, origVal);
+    if (isNew && hasWeakRef) {
+      trackedTextRefs.add(new WeakRef(node));
+      if (trackedTextRefs.size >= nextTextPruneAt) {
+        pruneWeakRefs(trackedTextRefs);
+        nextTextPruneAt = Math.max(1024, trackedTextRefs.size * 2);
       }
     }
   }
@@ -468,9 +481,7 @@
         }
       }
     }
-    if (!(attr in rec)) {
-      rec[attr] = origVal;
-    }
+    rec[attr] = origVal;
   }
 
   function pruneWeakRefs(set) {
@@ -524,11 +535,25 @@
   }
 
   // --- On-demand auto-translation ONLY for Plugin Detail / Marketplace / MCP Store descriptions ---
+  const AUTO_FAIL_COOLDOWN_MS = 90000;
   const pendingAutoTexts = new Set();
   const requestedAutoTexts = new Set();
+  const failedAutoTexts = new Map();
   const autoNodeBindings = new Map();
   let nextAutoBindPruneAt = 32;
   let autoFlushTimer = null;
+
+  function clearPendingAutoTexts() {
+    for (const key of pendingAutoTexts) {
+      requestedAutoTexts.delete(key);
+      autoNodeBindings.delete(key);
+    }
+    pendingAutoTexts.clear();
+    if (autoFlushTimer) {
+      clearTimeout(autoFlushTimer);
+      autoFlushTimer = null;
+    }
+  }
 
   function pruneDisconnectedBindings() {
     for (const [key, set] of autoNodeBindings.entries()) {
@@ -631,8 +656,9 @@
     if (dialog) {
       return getDialogKind(dialog) === 'mcp-store';
     }
+    if (!isOnPluginPageCached()) return false;
     if (el.closest('[data-message-id], .chat-message')) return false;
-    return isOnPluginPageCached();
+    return true;
   }
 
   function isPluginTitleElement(el) {
@@ -678,7 +704,7 @@
   function flushAutoBatch() {
     autoFlushTimer = null;
     if (!i18nConfig.enabled || !i18nConfig.autoTranslate || pendingAutoTexts.size === 0) {
-      pendingAutoTexts.clear();
+      clearPendingAutoTexts();
       return;
     }
     const batch = Array.from(pendingAutoTexts).slice(0, 30);
@@ -716,12 +742,21 @@
       return;
     }
 
+    const failedAt = failedAutoTexts.get(norm);
+    if (failedAt !== undefined) {
+      if (Date.now() - failedAt < AUTO_FAIL_COOLDOWN_MS) return;
+      failedAutoTexts.delete(norm);
+    }
+
     let set = autoNodeBindings.get(norm);
     if (!set) {
       set = new Set();
       autoNodeBindings.set(norm, set);
     }
     set.add(hasWeakRef ? new WeakRef(node) : node);
+    if (autoNodeBindings.size >= nextAutoBindPruneAt) {
+      pruneDisconnectedBindings();
+    }
 
     if (requestedAutoTexts.has(norm)) return;
     if (requestedAutoTexts.size >= MAX_AUTO_REQUESTED) {
@@ -730,9 +765,6 @@
     }
     requestedAutoTexts.add(norm);
     pendingAutoTexts.add(norm);
-    if (autoNodeBindings.size >= nextAutoBindPruneAt) {
-      pruneDisconnectedBindings();
-    }
 
     if (!autoFlushTimer) {
       autoFlushTimer = setTimeout(flushAutoBatch, 150);
@@ -744,10 +776,10 @@
     if (SKIP_TAGS.has(el.tagName)) return true;
     if (el.isContentEditable) return true;
     if (isInsidePluginItemModal(el)) return true;
-    if (skipSelector) {
-      try {
-        if (el.closest(skipSelector)) return true;
-      } catch (_) {}
+    try {
+      if (el.closest(textSkipSelector)) return true;
+    } catch (_) {
+      try { if (el.closest(TEXT_ANCESTOR_SKIP_TAGS)) return true; } catch (__) {}
     }
     return false;
   }
@@ -763,10 +795,12 @@
     return false;
   }
 
-  function processTextNode(node, skipChecked) {
+  function processTextNode(node, skipChecked, recheckAuto) {
     if (!i18nConfig.enabled || !node || node.nodeType !== 3) return;
     const val = node.nodeValue;
-    if (!val || lastProcessed.get(node) === val) return;
+    if (!val) return;
+    const alreadyProcessed = lastProcessed.get(node) === val;
+    if (alreadyProcessed && !(recheckAuto && i18nConfig.autoTranslate && !originalTextMap.has(node))) return;
     if (!ATTR_ASCII_RE.test(val)) {
       lastProcessed.set(node, val);
       return;
@@ -777,13 +811,15 @@
       return;
     }
 
-    const tx = ensureTranslator();
-    const translated = tx.translateString(val, false, false);
-    if (translated !== null && translated !== val) {
-      recordOriginalText(node, val);
-      lastProcessed.set(node, translated);
-      node.nodeValue = translated;
-      return;
+    if (!alreadyProcessed) {
+      const tx = ensureTranslator();
+      const translated = tx.translateString(val, false, false);
+      if (translated !== null && translated !== val) {
+        recordOriginalText(node, val);
+        lastProcessed.set(node, translated);
+        node.nodeValue = translated;
+        return;
+      }
     }
 
     const trimmed = val.trim();
@@ -856,17 +892,28 @@
       }
       const runStart = i;
       let combined = '';
+      let anyChanged = false;
+      let hadPrevTranslation = false;
+      const logicalOrigs = [];
       while (i < nodes.length && nodes[i].nodeType === 3) {
-        combined += nodes[i].nodeValue || '';
+        const n = nodes[i];
+        const cur = n.nodeValue || '';
+        const unchanged = lastProcessed.has(n) && cur === lastProcessed.get(n);
+        if (!unchanged) anyChanged = true;
+        const hasPrev = unchanged && originalTextMap.has(n);
+        if (hasPrev) hadPrevTranslation = true;
+        const orig = hasPrev ? originalTextMap.get(n) : cur;
+        logicalOrigs.push(orig);
+        combined += orig;
         i++;
       }
       if (i - runStart <= 1) continue;
-      if (!combined || lastProcessed.get(nodes[runStart]) === combined) continue;
+      if (!anyChanged || !combined) continue;
 
       const translated = tx.translateString(combined, false, false);
       if (translated !== null && translated !== combined) {
         for (let k = runStart; k < i; k++) {
-          recordOriginalText(nodes[k], nodes[k].nodeValue || '');
+          recordOriginalText(nodes[k], logicalOrigs[k - runStart]);
         }
         lastProcessed.set(nodes[runStart], translated);
         nodes[runStart].nodeValue = translated;
@@ -875,12 +922,19 @@
           nodes[k].nodeValue = '';
         }
         anyTranslated = true;
+      } else if (hadPrevTranslation) {
+        for (let k = runStart; k < i; k++) {
+          const orig = logicalOrigs[k - runStart];
+          lastProcessed.set(nodes[k], orig);
+          if (nodes[k].nodeValue !== orig) nodes[k].nodeValue = orig;
+          originalTextMap.delete(nodes[k]);
+        }
       }
     }
     return anyTranslated;
   }
 
-  function walkAndTranslate(root) {
+  function walkAndTranslate(root, recheckAuto) {
     if (!i18nConfig.enabled || !root) return;
     if (root.nodeType === 3) {
       const parent = root.parentElement;
@@ -891,7 +945,7 @@
         }
         tryTranslateConsecutiveTextRuns(parent, true);
       }
-      processTextNode(root, true);
+      processTextNode(root, true, recheckAuto);
       return;
     }
     if (root.nodeType !== 1 && root.nodeType !== 11 && root.nodeType !== 9) return;
@@ -931,7 +985,7 @@
     let curr;
     while ((curr = walker.nextNode())) {
       if (curr.nodeType === 3) {
-        processTextNode(curr, true);
+        processTextNode(curr, true, recheckAuto);
       }
     }
   }
@@ -980,10 +1034,10 @@
     if (!el) return false;
     if (SKIP_TAGS.has(el.tagName)) return true;
     if (el.isContentEditable) return true;
-    if (skipSelector) {
-      try {
-        if (el.closest(skipSelector)) return true;
-      } catch (_) {}
+    try {
+      if (el.closest(textSkipSelector)) return true;
+    } catch (_) {
+      try { if (el.closest(TEXT_ANCESTOR_SKIP_TAGS)) return true; } catch (__) {}
     }
     return false;
   }
@@ -1028,7 +1082,7 @@
           const added = m.addedNodes[j];
           const nt = added && added.nodeType;
           if (nt !== 1 && nt !== 3) continue;
-          if (nt === 1 && ATTR_SKIP_TAGS.has(added.tagName)) continue;
+          if (nt === 1 && (ATTR_SKIP_TAGS.has(added.tagName) || added.tagName === 'PRE' || added.tagName === 'CODE')) continue;
           if (nt === 3) {
             const val = added.nodeValue;
             if (!val || val.length > 640 || lastProcessed.get(added) === val) continue;
@@ -1067,11 +1121,7 @@
       observing = false;
     }
     pendingNodes.clear();
-    pendingAutoTexts.clear();
-    if (autoFlushTimer) {
-      clearTimeout(autoFlushTimer);
-      autoFlushTimer = null;
-    }
+    clearPendingAutoTexts();
     if (restoreDom) {
       restoreOriginalDom();
     }
@@ -1099,36 +1149,38 @@
         stopObserver(true);
       }
     } else if (!prevAuto && i18nConfig.autoTranslate && i18nConfig.enabled && document.body) {
-      // Re-scan current page so Marketplace/MCP descriptions translate immediately when re-enabled.
+      // Re-scan current page so Marketplace/MCP descriptions translate immediately when re-enabled
+      // without wiping lastProcessed (which preserves consecutive text runs and restoreOriginalDom).
+      failedAutoTexts.clear();
       currentPassId++;
-      walkAndTranslate(document.body);
+      walkAndTranslate(document.body, true);
     } else if (prevAuto && !i18nConfig.autoTranslate) {
-      pendingAutoTexts.clear();
-      if (autoFlushTimer) {
-        clearTimeout(autoFlushTimer);
-        autoFlushTimer = null;
-      }
+      clearPendingAutoTexts();
     }
     emitConfigChange();
   }
 
   function applyTranslations(resultMap, failedKeys) {
-    if (!i18nConfig.enabled) return;
+    if (!translator && !i18nConfig.enabled) return;
     const tx = ensureTranslator();
+    const canApplyDom = i18nConfig.enabled && i18nConfig.autoTranslate;
     if (resultMap && typeof resultMap === 'object') {
       for (const [k, v] of Object.entries(resultMap)) {
         if (!k || !v) continue;
         const norm = normalizeKey(k);
+        failedAutoTexts.delete(norm);
         tx.autoCache.set(norm, v);
         const nodes = autoNodeBindings.get(norm);
         if (nodes) {
-          for (const entry of nodes) {
-            const node = hasWeakRef ? entry.deref() : entry;
-            if (!node || !node.isConnected) continue;
-            const cur = node.nodeValue || '';
-            const trimmed = cur.trim();
-            if (normalizeKey(trimmed) === norm) {
-              applySingleNode(node, cur, trimmed, v);
+          if (canApplyDom) {
+            for (const entry of nodes) {
+              const node = hasWeakRef ? entry.deref() : entry;
+              if (!node || !node.isConnected) continue;
+              const cur = node.nodeValue || '';
+              const trimmed = cur.trim();
+              if (normalizeKey(trimmed) === norm) {
+                applySingleNode(node, cur, trimmed, v);
+              }
             }
           }
           autoNodeBindings.delete(norm);
@@ -1136,8 +1188,17 @@
       }
     }
     if (Array.isArray(failedKeys)) {
+      const now = Date.now();
       for (let i = 0; i < failedKeys.length; i++) {
-        autoNodeBindings.delete(normalizeKey(failedKeys[i]));
+        const norm = normalizeKey(failedKeys[i]);
+        if (!norm) continue;
+        requestedAutoTexts.delete(norm);
+        autoNodeBindings.delete(norm);
+        if (failedAutoTexts.size >= MAX_AUTO_REQUESTED) {
+          const first = failedAutoTexts.keys().next().value;
+          if (first !== undefined) failedAutoTexts.delete(first);
+        }
+        failedAutoTexts.set(norm, now);
       }
     }
     if (autoNodeBindings.size >= nextAutoBindPruneAt) {
@@ -1151,6 +1212,7 @@
     }
     rawCache = {};
     requestedAutoTexts.clear();
+    failedAutoTexts.clear();
     pendingAutoTexts.clear();
     autoNodeBindings.clear();
     nextAutoBindPruneAt = 32;

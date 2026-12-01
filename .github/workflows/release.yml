@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "版本号（例如 2.36.0.0，留空自动读取词典版本）"
+        description: "版本号（例如 2.36.0.1，留空自动读取词典版本）"
         required: false
         default: ""
       publish_release:
@@ -36,10 +36,9 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Pack runtime assets & run Go vet/tests (Windows)
+      - name: Verify runtime assets & run Go vet/tests (Windows)
         shell: bash
         run: |
-          go generate ./assets
           go vet ./...
           go test -v ./...
 
@@ -89,9 +88,8 @@ jobs:
           node assets/renderer_theme_test.js
           node assets/renderer_settings_test.js
 
-      - name: Pack runtime assets & run Go vet/tests (macOS)
+      - name: Verify runtime assets & run Go vet/tests (macOS)
         run: |
-          go generate ./assets
           node -e '
             const fs = require("fs"), os = require("os"), path = require("path"), zlib = require("zlib"), { execFileSync } = require("child_process");
             const buf = zlib.inflateRawSync(fs.readFileSync("assets/runtime_bundle.flate"));
@@ -124,9 +122,11 @@ jobs:
 
       - name: Resolve version
         id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ -n "${{ inputs.version }}" ]]; then
-            VER="${{ inputs.version }}"
+          if [[ -n "${INPUT_VERSION}" ]]; then
+            VER="${INPUT_VERSION}"
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VER="${GITHUB_REF_NAME#v}"
           else
@@ -136,24 +136,30 @@ jobs:
           VER="${VER#v}"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
 
-      - name: Package macOS arm64 & amd64 (.dmg)
+      - name: Package macOS arm64 & amd64 (binary, .app.zip, .dmg)
         run: |
           chmod +x scripts/package-macos.sh
           ./scripts/package-macos.sh arm64 "${{ steps.meta.outputs.version }}"
           ./scripts/package-macos.sh amd64 "${{ steps.meta.outputs.version }}"
 
-      - name: Upload macOS arm64 artifact
+      - name: Upload macOS arm64 artifacts
         uses: actions/upload-artifact@v4
         with:
           name: dist-darwin-arm64
-          path: dist/AntigravityZH-darwin-arm64.dmg
+          path: |
+            dist/AntigravityZH-darwin-arm64
+            dist/AntigravityZH-darwin-arm64.app.zip
+            dist/AntigravityZH-darwin-arm64.dmg
           if-no-files-found: error
 
-      - name: Upload macOS amd64 artifact
+      - name: Upload macOS amd64 artifacts
         uses: actions/upload-artifact@v4
         with:
           name: dist-darwin-amd64
-          path: dist/AntigravityZH-darwin-amd64.dmg
+          path: |
+            dist/AntigravityZH-darwin-amd64
+            dist/AntigravityZH-darwin-amd64.app.zip
+            dist/AntigravityZH-darwin-amd64.dmg
           if-no-files-found: error
 
   release:
@@ -171,9 +177,16 @@ jobs:
           merge-multiple: true
 
       - name: Generate SHA256 checksums
+        working-directory: dist
         run: |
-          cd dist
-          sha256sum AntigravityZH-windows-amd64.exe AntigravityZH-darwin-arm64.dmg AntigravityZH-darwin-amd64.dmg > SHA256SUMS.txt
+          sha256sum \
+            AntigravityZH-windows-amd64.exe \
+            AntigravityZH-darwin-arm64 \
+            AntigravityZH-darwin-amd64 \
+            AntigravityZH-darwin-arm64.app.zip \
+            AntigravityZH-darwin-amd64.app.zip \
+            AntigravityZH-darwin-arm64.dmg \
+            AntigravityZH-darwin-amd64.dmg > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
@@ -183,20 +196,30 @@ jobs:
           name: v${{ needs.build-macos.outputs.version }}
           generate_release_notes: true
           body: |
-            ### 下载说明（共 3 个平台安装包）
-            - **Windows (64 位)**：`AntigravityZH-windows-amd64.exe`（双击直接运行）
-            - **macOS (Apple Silicon / M1-M4)**：`AntigravityZH-darwin-arm64.dmg`（打开后拖进「应用程序」）
-            - **macOS (Intel 芯片)**：`AntigravityZH-darwin-amd64.dmg`（打开后拖进「应用程序」）
+            ### 下载说明（共 7 个编译产物）
+            - **Windows (x64)**：`AntigravityZH-windows-amd64.exe`（直接双击运行）
+            - **macOS (Apple Silicon / M1–M4)**：
+              - `AntigravityZH-darwin-arm64.dmg`（推荐，打开后拖入「应用程序」）
+              - `AntigravityZH-darwin-arm64.app.zip`（解压即得 `AntigravityZH.app`）
+              - `AntigravityZH-darwin-arm64`（纯命令行二进制，需 `chmod +x` 后在终端运行）
+            - **macOS (Intel 芯片)**：
+              - `AntigravityZH-darwin-amd64.dmg`（推荐，打开后拖入「应用程序」）
+              - `AntigravityZH-darwin-amd64.app.zip`（解压即得 `AntigravityZH.app`）
+              - `AntigravityZH-darwin-amd64`（纯命令行二进制，需 `chmod +x` 后在终端运行）
 
-            ### macOS 首次打开提示说明
-            如首次打开提示「无法验证开发者 / 已损坏」，打开终端运行一次以下命令即可：
-            ```bash
-            xattr -cr /Applications/AntigravityZH.app
-            ```
-
-            启动后打开 Antigravity **设置 → 浏览器下方 → 启动器设置** 即可配置汉化、预设主题、自定义皮肤与启动动画。
+            ### macOS 安装与首次启动
+            1. 打开对应架构的 `.dmg`（或解压 `.app.zip`），将 **`AntigravityZH.app`** 拖入 **`Applications`（应用程序）** 文件夹。
+            2. 由于未进行 Apple Developer 付费公证，首次打开若提示「无法验证开发者 / 已损坏」，请在终端执行一次以下命令解除隔离属性即可：
+               ```bash
+               xattr -cr /Applications/AntigravityZH.app
+               ```
+            3. 之后即可直接从「应用程序」/ 启动台 / Spotlight 双击 **`AntigravityZH`** 启动；进入 Antigravity 后打开 **设置 → 浏览器下方 →「启动器」**（或左上角 **`Antigravity` 菜单 →「启动器设置」**）即可一站式配置汉化、预设主题、自定义皮肤与启动动画。
           files: |
-            dist/AntigravityZH-darwin-amd64.dmg
-            dist/AntigravityZH-darwin-arm64.dmg
             dist/AntigravityZH-windows-amd64.exe
+            dist/AntigravityZH-darwin-arm64
+            dist/AntigravityZH-darwin-amd64
+            dist/AntigravityZH-darwin-arm64.app.zip
+            dist/AntigravityZH-darwin-amd64.app.zip
+            dist/AntigravityZH-darwin-arm64.dmg
+            dist/AntigravityZH-darwin-amd64.dmg
             dist/SHA256SUMS.txt

@@ -32,7 +32,7 @@ func findInPlatform() string {
 
 // ResolveExecutablePath converts a selected macOS .app bundle path into its inner Mach-O executable.
 func ResolveExecutablePath(p string) string {
-	p = strings.TrimSpace(strings.TrimRight(p, "/"))
+	p = strings.TrimRight(strings.TrimSpace(p), "/")
 	if p == "" {
 		return ""
 	}
@@ -49,7 +49,7 @@ func ResolveExecutablePath(p string) string {
 					continue
 				}
 				full := filepath.Join(macosDir, e.Name())
-				if info, statErr := os.Stat(full); statErr == nil && (info.Mode()&0o111) != 0 {
+				if info, statErr := os.Stat(full); statErr == nil && !info.IsDir() && (info.Mode()&0o111) != 0 {
 					return full
 				}
 			}

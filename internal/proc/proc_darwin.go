@@ -13,7 +13,7 @@ import (
 
 // FindPIDsByName returns running process IDs on macOS whose process name matches exeName.
 func FindPIDsByName(exeName string) ([]uint32, error) {
-	out, err := exec.Command("pgrep", "-x", exeName).Output()
+	out, err := exec.Command("pgrep", "-u", strconv.Itoa(os.Getuid()), "-x", exeName).Output()
 	if err != nil {
 		// pgrep exits with code 1 when no process matches.
 		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
@@ -48,21 +48,27 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		remaining, _ := FindPIDsByName(exeName)
-		if len(remaining) == 0 {
+		remaining, findErr := FindPIDsByName(exeName)
+		if findErr == nil && len(remaining) == 0 {
 			return nil
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
 
-	remaining, _ := FindPIDsByName(exeName)
-	for _, pid := range remaining {
-		_ = syscall.Kill(int(pid), syscall.SIGKILL)
+	remaining, findErr := FindPIDsByName(exeName)
+	if findErr != nil {
+		return findErr
 	}
-	if len(remaining) > 0 {
+	killed := 0
+	for _, pid := range remaining {
+		if kErr := syscall.Kill(int(pid), syscall.SIGKILL); kErr == nil {
+			killed++
+		}
+	}
+	if killed > 0 {
 		reapDeadline := time.Now().Add(1 * time.Second)
 		for time.Now().Before(reapDeadline) {
-			if left, _ := FindPIDsByName(exeName); len(left) == 0 {
+			if left, err := FindPIDsByName(exeName); err == nil && len(left) == 0 {
 				break
 			}
 			time.Sleep(50 * time.Millisecond)

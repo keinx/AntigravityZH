@@ -9,6 +9,7 @@ import (
 	"math/bits"
 	"net"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -209,8 +210,11 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 	// Safety net: always attempt to resume so Electron never stays frozen on any error.
 	defer func() {
 		if !resumed {
-			if _, rErr := send("Debugger.resume", nil); rErr == nil {
-				resumed = true
+			_ = ws.conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+			if resumeID, rErr := send("Debugger.resume", nil); rErr == nil {
+				if ackErr := waitForAck(ws, resumeID, 300*time.Millisecond); ackErr == nil || errors.Is(ackErr, io.EOF) {
+					resumed = true
+				}
 			}
 		}
 	}()
@@ -300,15 +304,17 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 	evalErr := waitForEvalResponse(ws, evalID)
 
 	// Always resume debugger so Electron never stays frozen!
+	_ = ws.conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
 	if resumeID, rErr := send("Debugger.resume", nil); rErr == nil {
 		resumed = true
 		ackTimeout := time.Until(overallDeadline)
 		if ackTimeout > time.Second {
 			ackTimeout = time.Second
 		}
-		if ackTimeout > 0 {
-			_ = waitForAck(ws, resumeID, ackTimeout)
+		if ackTimeout < 200*time.Millisecond {
+			ackTimeout = 200 * time.Millisecond
 		}
+		_ = waitForAck(ws, resumeID, ackTimeout)
 	}
 
 	return resumed, evalErr
@@ -333,6 +339,13 @@ func waitForEvalResponse(ws *wsConn, targetID int) error {
 			return fmt.Errorf("inspector eval error: %s", errMsg)
 		}
 		if resObj, ok := msg.GetObject("result"); ok {
+			if excObj, hasExc := resObj.GetObject("exceptionDetails"); hasExc {
+				excText, _ := excObj.GetString("text")
+				if excText == "" {
+					excText = "uncaught exception"
+				}
+				return fmt.Errorf("inspector eval exception: %s", excText)
+			}
 			if inner, ok := resObj.GetObject("result"); ok {
 				if val, ok := inner.GetString("value"); ok {
 					if val == "OK" {
@@ -344,7 +357,7 @@ func waitForEvalResponse(ws *wsConn, targetID int) error {
 				}
 			}
 		}
-		return nil
+		return errors.New("unexpected inspector eval response")
 	}
 	return errors.New("timed out waiting for eval response")
 }
@@ -414,14 +427,16 @@ func rawHTTPGet(addr, path string, timeout time.Duration) ([]byte, error) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(timeout))
 
-	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", path, addr)
+	req := fmt.Sprintf("GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n", path, addr)
 	if _, err := conn.Write([]byte(req)); err != nil {
 		return nil, err
 	}
 
+	const maxHTTPBodyBytes = 4 * 1024 * 1024
 	br := bufio.NewReader(conn)
 	statusLine, err := br.ReadString('\n')
-	if err != nil || !strings.Contains(statusLine, "200") {
+	fields := strings.Fields(statusLine)
+	if err != nil || len(fields) < 2 || fields[1] != "200" {
 		return nil, fmt.Errorf("http status: %s (%v)", strings.TrimSpace(statusLine), err)
 	}
 
@@ -437,8 +452,10 @@ func rawHTTPGet(addr, path string, timeout time.Duration) ([]byte, error) {
 		}
 		if strings.HasPrefix(strings.ToLower(trimmed), "content-length:") {
 			val := strings.TrimSpace(trimmed[len("content-length:"):])
-			var n int
-			if _, err := fmt.Sscanf(val, "%d", &n); err == nil && n >= 0 {
+			if n, pErr := strconv.Atoi(val); pErr == nil && n >= 0 {
+				if n > maxHTTPBodyBytes {
+					return nil, fmt.Errorf("http response too large: %d bytes", n)
+				}
 				contentLen = n
 			}
 		}
@@ -451,7 +468,7 @@ func rawHTTPGet(addr, path string, timeout time.Duration) ([]byte, error) {
 		}
 		return body, nil
 	}
-	return io.ReadAll(br)
+	return io.ReadAll(io.LimitReader(br, maxHTTPBodyBytes))
 }
 
 // Minimal RFC 6455 WebSocket client using Go standard library only.
@@ -465,8 +482,6 @@ func parseWSURL(rawURL string) (host, reqURI string, err error) {
 	switch {
 	case strings.HasPrefix(rawURL, "ws://"):
 		rest = rawURL[len("ws://"):]
-	case strings.HasPrefix(rawURL, "wss://"):
-		rest = rawURL[len("wss://"):]
 	default:
 		return "", "", fmt.Errorf("unsupported ws scheme: %s", rawURL)
 	}
@@ -509,7 +524,8 @@ func dialWS(rawURL string, timeout time.Duration) (*wsConn, error) {
 
 	br := bufio.NewReader(conn)
 	statusLine, err := br.ReadString('\n')
-	if err != nil || !strings.Contains(statusLine, "101") {
+	statusFields := strings.Fields(statusLine)
+	if err != nil || len(statusFields) < 2 || statusFields[1] != "101" {
 		_ = conn.Close()
 		return nil, fmt.Errorf("ws handshake failed: %s (%v)", strings.TrimSpace(statusLine), err)
 	}

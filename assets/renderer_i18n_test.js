@@ -141,6 +141,11 @@ const i18nSrc = fs.readFileSync(path.join(__dirname, 'renderer_i18n.js'), 'utf8'
 assert.ok(i18nSrc.includes("if (n.tagName === 'TEXTAREA' || n.isContentEditable)"), 'walkAndTranslate must still translate placeholder/aria-label attributes on textarea elements');
 assert.ok(i18nSrc.includes('originalTextMap = new WeakMap();'), 'restoreOriginalDom must clear originalTextMap to avoid stale restoration after repeated toggles');
 assert.ok(!i18nSrc.includes('if (tryTranslateConsecutiveTextRuns(parent, true)) return;'), 'walkAndTranslate(textNode) must not return early before translating sibling text node');
+assert.ok(i18nSrc.includes("const TEXT_ANCESTOR_SKIP_TAGS = 'pre,code,textarea,script,style,noscript,svg,math';"), 'must skip text inside pre/code/textarea/svg/math ancestors');
+assert.ok(i18nSrc.includes('el.closest(textSkipSelector)'), 'isHotSkipTarget and shouldSkipTextContainer must check merged textSkipSelector');
+assert.ok(i18nSrc.includes('failedAutoTexts.has(norm)'), 'scheduleAutoTranslate must bail out on failedAutoTexts before binding nodes');
+assert.ok(i18nSrc.includes('const canApplyDom = i18nConfig.enabled && i18nConfig.autoTranslate;'), 'applyTranslations must skip DOM mutation when autoTranslate is disabled');
+assert.ok(i18nSrc.includes('if (!isOnPluginPageCached()) return false;'), 'isInPluginPageContext must short-circuit on isOnPluginPageCached before closest()');
 assert.strictEqual(translateString('已经是中文', false), null);
 assert.strictEqual(translateString('a'.repeat(700), false), null);
 

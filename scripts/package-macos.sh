@@ -100,6 +100,17 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
 </plist>
 EOF
 
+echo "==> Exporting standalone raw binary..."
+RAW_BIN_PATH="$DIST_DIR/${APP_NAME}-darwin-${ARCH}"
+cp "$MACOS_DIR/${APP_NAME}" "$RAW_BIN_PATH"
+chmod +x "$RAW_BIN_PATH"
+if [[ -n "${APPLE_SIGN_IDENTITY:-}" ]]; then
+  codesign --force --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$RAW_BIN_PATH"
+else
+  codesign --force --sign - "$RAW_BIN_PATH"
+fi
+codesign --verify --strict "$RAW_BIN_PATH"
+
 echo "==> Signing ${APP_NAME}.app..."
 if [[ -n "${APPLE_SIGN_IDENTITY:-}" ]]; then
   codesign --force --deep --options runtime --timestamp --sign "$APPLE_SIGN_IDENTITY" "$APP_DIR"
@@ -107,6 +118,16 @@ else
   codesign --force --deep --sign - "$APP_DIR"
 fi
 codesign --verify --deep --strict "$APP_DIR"
+
+echo "==> Exporting .app bundle..."
+
+APP_OUT_PATH="$DIST_DIR/${APP_NAME}-darwin-${ARCH}.app"
+rm -rf "$APP_OUT_PATH"
+cp -R "$APP_DIR" "$APP_OUT_PATH"
+
+APP_ZIP_PATH="$DIST_DIR/${APP_NAME}-darwin-${ARCH}.app.zip"
+rm -f "$APP_ZIP_PATH"
+ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$APP_ZIP_PATH"
 
 echo "==> Creating DMG image..."
 ln -s /Applications "$STAGE_DIR/Applications"
@@ -121,4 +142,7 @@ hdiutil create \
   "$DMG_PATH" >/dev/null
 
 echo "==> Created:"
+echo "    - ${RAW_BIN_PATH}"
+echo "    - ${APP_OUT_PATH}"
+echo "    - ${APP_ZIP_PATH}"
 echo "    - ${DMG_PATH}"
