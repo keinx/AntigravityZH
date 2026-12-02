@@ -3,12 +3,23 @@ package assets
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"antigravity-zh/internal/jscompact"
 )
+
+func TestBundleFingerprintMatchesFNV64a(t *testing.T) {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(runtimeBundleFlate))
+	want := fmt.Sprintf("%d:%016x", len(runtimeBundleFlate), h.Sum64())
+	if got := BundleFingerprint(); got != want {
+		t.Fatalf("BundleFingerprint() = %q, want %q", got, want)
+	}
+}
 
 func TestRuntimeBundleMatchesSourceFiles(t *testing.T) {
 	extracted, err := ExtractRuntimeAssets()

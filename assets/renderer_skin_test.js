@@ -7,9 +7,10 @@ const {
   normalizeSkinConfig,
   parseRgbColor,
   parseBase64DataUrl,
+  dataUrlToBlobUrl,
+  escapeCssUrl,
   isDarkRgb,
   isNeutralSurfaceColor,
-  isColorClose,
   resolveCssVars
 } = require('./renderer_skin.js');
 
@@ -53,6 +54,15 @@ const oklchNeutral = parseRgbColor('oklch(0.95 0 0)');
 assert.ok(oklchNeutral && oklchNeutral.r > 230 && Math.abs(oklchNeutral.r - oklchNeutral.b) <= 2);
 const oklabDark = parseRgbColor('oklab(0.2 0 0 / 0.9)');
 assert.ok(oklabDark && oklabDark.r < 40 && Math.abs(oklabDark.a - 0.9) < 0.01);
+// Regression: CSS Color 4 grad unit (must not match endsWith('rad')), none lightness/alpha, and signed/scientific color(srgb ...)
+const oklch200Grad = parseRgbColor('oklch(0.5 0.1 200grad)');
+const oklch180Deg = parseRgbColor('oklch(0.5 0.1 180deg)');
+const oklch200Rad = parseRgbColor('oklch(0.5 0.1 200rad)');
+assert.deepStrictEqual(oklch200Grad, oklch180Deg, '200grad must equal 180deg, not 200rad');
+assert.notDeepStrictEqual(oklch200Grad, oklch200Rad, '200grad must not be misparsed as 200rad');
+assert.strictEqual(parseRgbColor('oklch(none 0.1 120 / none)'), null, 'none alpha must resolve to transparent (null)');
+assert.deepStrictEqual(parseRgbColor('oklch(none 0.1 120)'), parseRgbColor('oklch(0 0.1 120)'), 'none lightness must resolve to 0');
+assert.deepStrictEqual(parseRgbColor('color(srgb -0.01 1e-3 0.5)'), { r: 0, g: 0, b: 128, a: 1 });
 assert.strictEqual(parseRgbColor('transparent'), null);
 assert.strictEqual(parseRgbColor('rgba(0, 0, 0, 0)'), null);
 
@@ -67,7 +77,16 @@ assert.strictEqual(isDarkRgb({ r: 20, g: 22, b: 28, a: 1 }), true);
 assert.strictEqual(isDarkRgb({ r: 245, g: 247, b: 250, a: 1 }), false);
 assert.strictEqual(isNeutralSurfaceColor({ r: 24, g: 26, b: 33, a: 1 }), true);
 assert.strictEqual(isNeutralSurfaceColor({ r: 37, g: 99, b: 235, a: 1 }), false);
-assert.strictEqual(isColorClose({ r: 20, g: 22, b: 26 }, { r: 24, g: 24, b: 29 }, 8), true);
+
+// SEC-1: reject non-blob:/data:image/ URLs and escape CSS url() special chars
+assert.deepStrictEqual(dataUrlToBlobUrl('https://evil.example/bg.png'), { url: '', isBlob: false });
+assert.deepStrictEqual(dataUrlToBlobUrl('javascript:alert(1)'), { url: '', isBlob: false });
+assert.deepStrictEqual(dataUrlToBlobUrl('data:text/html;base64,PHNjcmlwdD4='), { url: '', isBlob: false });
+assert.deepStrictEqual(dataUrlToBlobUrl('file:///C:/secret.png'), { url: '', isBlob: false });
+assert.deepStrictEqual(dataUrlToBlobUrl('blob:http://127.0.0.1/abc'), { url: 'blob:http://127.0.0.1/abc', isBlob: false });
+const escapedUrl = escapeCssUrl('blob:http://127.0.0.1/a"b\\c\nd\re\ff');
+assert.ok(!escapedUrl.includes('"') && !escapedUrl.includes('\n') && !escapedUrl.includes('\r') && !escapedUrl.includes('\f'));
+assert.strictEqual(escapedUrl, 'blob:http://127.0.0.1/a\\22 b\\5c c\\a d\\d e\\c f');
 
 const darkVars = resolveCssVars({
   mode: 'blend',
@@ -82,12 +101,14 @@ const darkVars = resolveCssVars({
 assert.strictEqual(darkVars['--aglaunch-skin-size'], '100% 100%');
 assert.strictEqual(darkVars['--aglaunch-skin-position'], 'center bottom');
 assert.strictEqual(darkVars['--aglaunch-skin-scrim-rgb'], '11, 13, 18');
-assert.strictEqual(darkVars['--aglaunch-skin-blur'], '4px');
+assert.strictEqual(darkVars['--aglaunch-skin-filter'], 'blur(4px)');
 assert.strictEqual(darkVars['--aglaunch-surface-alpha'], '0.5');
-assert.strictEqual(darkVars['--aglaunch-panel-blur'], '10px');
+assert.strictEqual(darkVars['--aglaunch-panel-backdrop-filter'], 'blur(10px)');
+assert.strictEqual(Object.prototype.hasOwnProperty.call(darkVars, '--aglaunch-skin-blur'), false);
+assert.strictEqual(Object.prototype.hasOwnProperty.call(darkVars, '--aglaunch-panel-blur'), false);
 
 const clearVars = resolveCssVars({ surfaceOpacity: 0 }, true);
-assert.strictEqual(clearVars['--aglaunch-panel-blur'], '0px');
+assert.strictEqual(clearVars['--aglaunch-panel-backdrop-filter'], 'none');
 
 // Regression: modal blur follows the user's blur setting, and the image only bleeds past the
 // viewport when blurred (otherwise `cover` would be zoomed/cropped by the hidden bleed).
@@ -112,5 +133,14 @@ assert.ok(!skinSrc.includes('lastRawImageDataUrl'), 'must not pin multi-MB raw i
 assert.ok(skinSrc.includes('fingerprintImageUrl('), 'must dedupe skin images by a small fingerprint');
 assert.ok(skinSrc.includes('themeObs.takeRecords()'), 'scanSurfaces(true) must drain self-triggered theme observer records');
 assert.ok(skinSrc.includes('if (rect.width === 0 || rect.height === 0) return;'), 'zero-width or zero-height surfaces must not be permanently ignored');
+assert.ok(skinSrc.includes(':not([data-aglaunch-theme-composer="1"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-sugg="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-theme-surface="modal"]):not([data-aglaunch-theme-surface="sidebar"]):not([data-aglaunch-theme-surface="panel"]):not([data-aglaunch-theme-surface="inset"])'),
+  'skin canvas/clear rules must exclude themed composer, CTA, suggestion, send, modal, sidebar, panel, and inset surfaces');
+assert.ok(!skinSrc.includes("skinConfig.fit === 'auto'"), 'must remove dead fit === auto branch');
+assert.ok(skinSrc.includes('escapeCssUrl(skinImageDataUrl)'), 'backgroundImage must escape CSS url() special characters');
+assert.ok(skinSrc.includes('if (!skinConfig.enabled && skinImageIsBlob) revokeActiveSkinBlob();'), 'must revoke active skin blob whenever skin is disabled');
+assert.ok(skinSrc.includes('if (skinConfig.enabled && typeof init.imageDataUrl === \'string\' && init.imageDataUrl)'), 'must not allocate/downsample skin blob when disabled on init');
+assert.ok(skinSrc.includes('updateScopeBinding(presolvedScope, preRect)'), 'must pass pre-measured scope rect to avoid forced synchronous reflow');
+assert.ok(skinSrc.includes('scheduleClampPanelPosition()'), 'window resize must batch clampPanelPosition in rAF');
+assert.ok(!skinSrc.includes('isColorClose'), 'dead helper isColorClose must be removed');
 
 console.log('ALL JS SKIN ENGINE TESTS PASSED');

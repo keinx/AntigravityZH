@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"strings"
 )
 
@@ -25,10 +24,18 @@ const (
 )
 
 // BundleFingerprint returns a lightweight content fingerprint of the embedded bundle.
+// Computes FNV-1a 64-bit directly over runtimeBundleFlate to avoid a heap copy via []byte(...).
 func BundleFingerprint() string {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(runtimeBundleFlate))
-	return fmt.Sprintf("%d:%016x", len(runtimeBundleFlate), h.Sum64())
+	const (
+		fnvOffset64 uint64 = 14695981039346656037
+		fnvPrime64  uint64 = 1099511628211
+	)
+	h := fnvOffset64
+	for i := 0; i < len(runtimeBundleFlate); i++ {
+		h ^= uint64(runtimeBundleFlate[i])
+		h *= fnvPrime64
+	}
+	return fmt.Sprintf("%d:%016x", len(runtimeBundleFlate), h)
 }
 
 // ExtractRuntimeAssets decompresses the embedded runtime bundle into a filename -> content map.

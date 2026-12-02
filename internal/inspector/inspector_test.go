@@ -3,6 +3,8 @@ package inspector
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,19 +30,40 @@ func TestSHA1AndWSAccept(t *testing.T) {
 }
 
 func TestParseWSURL(t *testing.T) {
-	host, uri, err := parseWSURL("ws://127.0.0.1:9229/1234-abcd?foo=1")
+	host, uri, err := parseWSURL("ws://127.0.0.1:9229/1234-abcd?foo=1", 9229)
 	if err != nil || host != "127.0.0.1:9229" || uri != "/1234-abcd?foo=1" {
 		t.Fatalf("parseWSURL unexpected: host=%q uri=%q err=%v", host, uri, err)
 	}
-	host2, uri2, err2 := parseWSURL("ws://127.0.0.1:9229")
+	host2, uri2, err2 := parseWSURL("ws://127.0.0.1:9229", 9229)
 	if err2 != nil || host2 != "127.0.0.1:9229" || uri2 != "/" {
 		t.Fatalf("parseWSURL no-path unexpected: host=%q uri=%q err=%v", host2, uri2, err2)
 	}
-	if _, _, err := parseWSURL("http://127.0.0.1:9229/"); err == nil {
-		t.Fatal("expected error for non-ws scheme")
+	if _, _, err := parseWSURL("ws://localhost:9229/id", 9229); err != nil {
+		t.Fatalf("expected localhost on expected port to succeed, got %v", err)
 	}
-	if _, _, err := parseWSURL("ws:///path"); err == nil {
-		t.Fatal("expected error for empty host")
+	if _, _, err := parseWSURL("ws://[::1]:9229/id", 9229); err != nil {
+		t.Fatalf("expected [::1] on expected port to succeed, got %v", err)
+	}
+
+	rejectCases := []struct {
+		name string
+		url  string
+		port int
+	}{
+		{"non-ws scheme", "http://127.0.0.1:9229/", 9229},
+		{"empty host", "ws:///path", 9229},
+		{"non-loopback ip", "ws://192.168.1.10:9229/id", 9229},
+		{"non-loopback domain", "ws://example.com:9229/id", 9229},
+		{"wrong port", "ws://127.0.0.1:9230/id", 9229},
+		{"missing port", "ws://127.0.0.1/id", 9229},
+		{"crlf in path", "ws://127.0.0.1:9229/id\r\nX-Injected: 1", 9229},
+		{"lf in path", "ws://127.0.0.1:9229/id\nX-Injected: 1", 9229},
+		{"crlf in host", "ws://127.0.0.1:9229\r\nEvil: 1", 9229},
+	}
+	for _, tc := range rejectCases {
+		if _, _, err := parseWSURL(tc.url, tc.port); err == nil {
+			t.Errorf("case %q: expected error for %q, got nil", tc.name, tc.url)
+		}
 	}
 }
 
@@ -176,5 +199,33 @@ func TestInjectAndResumeReportsMissingHook(t *testing.T) {
 	_, err = InjectAndResume(port, filepath.ToSlash(filepath.Join(dir, "missing.js")), 15*time.Second)
 	if err == nil || !strings.Contains(err.Error(), "Cannot find module") {
 		t.Fatalf("expected a missing hook to be reported, got %v", err)
+	}
+}
+
+func TestInjectAndResumeContextCancelsPromptly(t *testing.T) {
+	port, err := PickFreePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		time.Sleep(80 * time.Millisecond)
+		cancel()
+	}()
+
+	start := time.Now()
+	resumed, err := InjectAndResumeContext(ctx, port, "hook.js", 30*time.Second)
+	elapsed := time.Since(start)
+
+	if resumed {
+		t.Fatal("expected resumed=false when context is canceled")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+	if elapsed >= time.Second {
+		t.Fatalf("expected prompt cancellation (<1s), took %v", elapsed)
 	}
 }

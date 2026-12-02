@@ -2,7 +2,7 @@
 
 // AntigravityZH Built-in Preset Theme & Custom Icon Pack Engine (Renderer)
 // Provides 5 complete preset themes (Aurora Glass, Washi Ink, Cyber Nocturne, Botanical Studio, Retro Pixel OS),
-// each with bespoke atmospheric SVG backdrops, full color/surface/radius styling, and 23 custom SVG icons (115 total).
+// each with bespoke atmospheric SVG backdrops, full color/surface/radius styling, and 26 custom SVG icons (130 total).
 // Icon replacement uses 100% React-safe attribute tagging + CSS data-URI background substitution (zero DOM mutations).
 
 (function initRendererTheme() {
@@ -10,7 +10,7 @@
 
   const DEFAULT_THEME_CONFIG = Object.freeze({
     preset: 'none',       // 'none' | 'aurora' | 'washi' | 'cyber' | 'botanical' | 'pixel'
-    replaceIcons: true,   // Replace UI icons with theme's custom 23-icon SVG pack
+    replaceIcons: true,   // Replace UI icons with theme's custom 26-icon SVG pack
     useBackdrop: true     // Render theme's built-in atmospheric SVG backdrop (yields to custom image skin when active)
   });
 
@@ -290,11 +290,11 @@
   });
 
   const THEME_BACKDROPS = Object.freeze({
-    aurora: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_au1" cx="22%" cy="18%" r="58%"><stop offset="0%" stop-color="#7C3AED" stop-opacity="0.58"/><stop offset="48%" stop-color="#3B82F6" stop-opacity="0.22"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au2" cx="82%" cy="28%" r="52%"><stop offset="0%" stop-color="#06B6D4" stop-opacity="0.5"/><stop offset="50%" stop-color="#6366F1" stop-opacity="0.18"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au3" cx="54%" cy="84%" r="50%"><stop offset="0%" stop-color="#EC4899" stop-opacity="0.34"/><stop offset="55%" stop-color="#7C3AED" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au4" cx="38%" cy="44%" r="44%"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/><stop offset="52%" stop-color="#A78BFA" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au5" cx="72%" cy="56%" r="42%"><stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.2"/><stop offset="56%" stop-color="#22D3EE" stop-opacity="0.12"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><linearGradient id="ag_r1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0"/><stop offset="35%" stop-color="#38BDF8" stop-opacity="0.18"/><stop offset="68%" stop-color="#A78BFA" stop-opacity="0.22"/><stop offset="100%" stop-color="#F472B6" stop-opacity="0"/></linearGradient><linearGradient id="ag_r2" x1="1" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F472B6" stop-opacity="0"/><stop offset="45%" stop-color="#8B5CF6" stop-opacity="0.16"/><stop offset="80%" stop-color="#22D3EE" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></linearGradient></defs><rect width="1280" height="800" fill="#080A14"/><rect width="1280" height="800" fill="url(#ag_au1)"/><rect width="1280" height="800" fill="url(#ag_au2)"/><rect width="1280" height="800" fill="url(#ag_au3)"/><rect width="1280" height="800" fill="url(#ag_au4)"/><rect width="1280" height="800" fill="url(#ag_au5)"/><path d="M-80 310 C 220 120, 540 430, 880 190 C 1060 80, 1210 170, 1360 120 L 1360 350 C 1100 440, 850 320, 600 490 C 340 620, 80 460, -80 520 Z" fill="url(#ag_r1)"/><path d="M-60 500 C 280 290, 640 520, 1020 290 C 1170 210, 1280 265, 1360 240 L 1360 470 C 1060 550, 720 550, 420 630 C 190 680, 30 600, -60 650 Z" fill="url(#ag_r2)"/><circle cx="940" cy="230" r="165" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2"/><circle cx="940" cy="230" r="225" fill="none" stroke="rgba(167,139,250,0.09)" stroke-width="1"/><g fill="#FFFFFF" opacity="0.5"><circle cx="220" cy="120" r="1.2"/><circle cx="420" cy="84" r="1.6"/><circle cx="640" cy="142" r="1.1"/><circle cx="840" cy="96" r="1.5"/><circle cx="1080" cy="138" r="1.2"/><circle cx="1140" cy="310" r="1.4"/><circle cx="260" cy="340" r="1.1"/><circle cx="1010" cy="450" r="1.2"/><circle cx="480" cy="230" r="1"/><circle cx="720" cy="275" r="1.3"/></g></svg>',
+    aurora: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_au1" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#7C3AED" stop-opacity="0.58"/><stop offset="48%" stop-color="#3B82F6" stop-opacity="0.22"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au2" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#06B6D4" stop-opacity="0.5"/><stop offset="50%" stop-color="#6366F1" stop-opacity="0.18"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au3" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#EC4899" stop-opacity="0.34"/><stop offset="55%" stop-color="#7C3AED" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au4" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/><stop offset="52%" stop-color="#A78BFA" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><radialGradient id="ag_au5" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.2"/><stop offset="56%" stop-color="#22D3EE" stop-opacity="0.12"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></radialGradient><linearGradient id="ag_r1" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8" stop-opacity="0"/><stop offset="35%" stop-color="#38BDF8" stop-opacity="0.18"/><stop offset="68%" stop-color="#A78BFA" stop-opacity="0.22"/><stop offset="100%" stop-color="#F472B6" stop-opacity="0"/></linearGradient><linearGradient id="ag_r2" x1="1" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#F472B6" stop-opacity="0"/><stop offset="45%" stop-color="#8B5CF6" stop-opacity="0.16"/><stop offset="80%" stop-color="#22D3EE" stop-opacity="0.14"/><stop offset="100%" stop-color="#080A14" stop-opacity="0"/></linearGradient></defs><rect width="1280" height="800" fill="#080A14"/><ellipse cx="282" cy="144" rx="742" ry="464" fill="url(#ag_au1)"/><ellipse cx="1050" cy="224" rx="666" ry="416" fill="url(#ag_au2)"/><ellipse cx="691" cy="672" rx="640" ry="400" fill="url(#ag_au3)"/><ellipse cx="486" cy="352" rx="563" ry="352" fill="url(#ag_au4)"/><ellipse cx="922" cy="448" rx="538" ry="336" fill="url(#ag_au5)"/><path d="M-80 310 C 220 120, 540 430, 880 190 C 1060 80, 1210 170, 1360 120 L 1360 350 C 1100 440, 850 320, 600 490 C 340 620, 80 460, -80 520 Z" fill="url(#ag_r1)"/><path d="M-60 500 C 280 290, 640 520, 1020 290 C 1170 210, 1280 265, 1360 240 L 1360 470 C 1060 550, 720 550, 420 630 C 190 680, 30 600, -60 650 Z" fill="url(#ag_r2)"/><circle cx="940" cy="230" r="165" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.2"/><circle cx="940" cy="230" r="225" fill="none" stroke="rgba(167,139,250,0.09)" stroke-width="1"/><g fill="#FFFFFF" opacity="0.5"><circle cx="220" cy="120" r="1.2"/><circle cx="420" cy="84" r="1.6"/><circle cx="640" cy="142" r="1.1"/><circle cx="840" cy="96" r="1.5"/><circle cx="1080" cy="138" r="1.2"/><circle cx="1140" cy="310" r="1.4"/><circle cx="260" cy="340" r="1.1"/><circle cx="1010" cy="450" r="1.2"/><circle cx="480" cy="230" r="1"/><circle cx="720" cy="275" r="1.3"/></g></svg>',
     washi: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_ws" cx="76%" cy="22%" r="28%"><stop offset="0%" stop-color="#D96B52" stop-opacity="0.22"/><stop offset="55%" stop-color="#E5B98A" stop-opacity="0.1"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></radialGradient><linearGradient id="ag_m1" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#4A4A46" stop-opacity="0.14"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></linearGradient><linearGradient id="ag_m2" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2D2D29" stop-opacity="0.24"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0.02"/></linearGradient><linearGradient id="ag_m3" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1E1D1A" stop-opacity="0.19"/><stop offset="100%" stop-color="#F6F1E7" stop-opacity="0"/></linearGradient></defs><rect width="1280" height="800" fill="#F6F1E7"/><rect width="1280" height="800" fill="url(#ag_ws)"/><circle cx="965" cy="175" r="64" fill="#C83E2B" fill-opacity="0.11"/><circle cx="965" cy="175" r="42" fill="#C83E2B" fill-opacity="0.09"/><path d="M-20 475 Q 190 320, 360 405 T 710 345 T 1050 400 T 1300 325 L 1300 800 L -20 800 Z" fill="url(#ag_m1)"/><path d="M-20 550 Q 240 395, 445 480 T 860 415 T 1300 485 L 1300 800 L -20 800 Z" fill="url(#ag_m2)"/><path d="M-20 635 Q 290 530, 560 590 T 1100 520 T 1300 580 L 1300 800 L -20 800 Z" fill="url(#ag_m3)"/><g stroke="#2B2722" stroke-opacity="0.22" fill="none" stroke-linecap="round"><path d="M210 125 C 295 118, 365 86, 445 102 C 490 112, 535 88, 575 72" stroke-width="2.4"/><path d="M365 96 C 388 68, 422 48, 460 40" stroke-width="1.5"/><path d="M425 100 C 455 124, 480 138, 512 142" stroke-width="1.2"/></g><g fill="#C83E2B" fill-opacity="0.34"><circle cx="448" cy="44" r="3.8"/><circle cx="468" cy="38" r="2.8"/><circle cx="505" cy="92" r="3.5"/><circle cx="560" cy="75" r="3.1"/><circle cx="490" cy="136" r="2.9"/></g><g stroke="#2C2924" stroke-opacity="0.32" stroke-width="1.6" fill="none" stroke-linecap="round"><path d="M815 182 q 8 -7 16 0 q 8 -7 16 0"/><path d="M862 206 q 6 -5 12 0 q 6 -5 12 0"/><path d="M780 214 q 5 -4 10 0 q 5 -4 10 0"/></g></svg>',
     cyber: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="ag_cs" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#050814"/><stop offset="56%" stop-color="#0C1129"/><stop offset="100%" stop-color="#190B26"/></linearGradient><radialGradient id="ag_cg" cx="56%" cy="54%" r="46%"><stop offset="0%" stop-color="#FF2A85" stop-opacity="0.24"/><stop offset="55%" stop-color="#00F0FF" stop-opacity="0.1"/><stop offset="100%" stop-color="#050814" stop-opacity="0"/></radialGradient><linearGradient id="ag_gf" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#00F0FF" stop-opacity="0.02"/><stop offset="40%" stop-color="#00F0FF" stop-opacity="0.24"/><stop offset="100%" stop-color="#FF2A85" stop-opacity="0.32"/></linearGradient></defs><rect width="1280" height="800" fill="url(#ag_cs)"/><rect width="1280" height="800" fill="url(#ag_cg)"/><g fill="#080D1D" stroke="rgba(0,240,255,0.14)" stroke-width="1"><rect x="260" y="270" width="76" height="235"/><rect x="348" y="205" width="64" height="300"/><rect x="424" y="305" width="90" height="200"/><rect x="965" y="230" width="74" height="275"/><rect x="1052" y="170" width="86" height="335"/><rect x="1152" y="260" width="96" height="245"/></g><g fill="#00F0FF" opacity="0.35"><rect x="364" y="230" width="32" height="2.5"/><rect x="364" y="244" width="22" height="2.5"/><rect x="1068" y="198" width="50" height="2.5"/><rect x="1068" y="214" width="34" height="2.5"/><rect x="1172" y="288" width="48" height="2.5"/></g><g fill="#FF2A85" opacity="0.45"><rect x="278" y="296" width="38" height="2.5"/><rect x="984" y="260" width="36" height="2.5"/><rect x="1068" y="232" width="52" height="2.5"/></g><g stroke="url(#ag_gf)" stroke-width="1"><line x1="0" y1="505" x2="1280" y2="505"/><line x1="0" y1="540" x2="1280" y2="540"/><line x1="0" y1="585" x2="1280" y2="585"/><line x1="0" y1="645" x2="1280" y2="645"/><line x1="0" y1="720" x2="1280" y2="720"/><line x1="720" y1="505" x2="720" y2="800"/><line x1="720" y1="505" x2="500" y2="800"/><line x1="720" y1="505" x2="260" y2="800"/><line x1="720" y1="505" x2="-40" y2="800"/><line x1="720" y1="505" x2="940" y2="800"/><line x1="720" y1="505" x2="1180" y2="800"/><line x1="720" y1="505" x2="1460" y2="800"/></g><circle cx="720" cy="300" r="185" fill="none" stroke="rgba(0,240,255,0.12)" stroke-width="1" stroke-dasharray="6 8"/><circle cx="720" cy="300" r="245" fill="none" stroke="rgba(255,42,133,0.1)" stroke-width="1" stroke-dasharray="2 10"/></svg>',
-    botanical: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_bs" cx="82%" cy="16%" r="55%"><stop offset="0%" stop-color="#F6DFB7" stop-opacity="0.56"/><stop offset="55%" stop-color="#E7F0DF" stop-opacity="0.24"/><stop offset="100%" stop-color="#FAF6EE" stop-opacity="0"/></radialGradient><radialGradient id="ag_bg" cx="20%" cy="84%" r="48%"><stop offset="0%" stop-color="#CBE0C8" stop-opacity="0.45"/><stop offset="100%" stop-color="#FAF6EE" stop-opacity="0"/></radialGradient><pattern id="ag_dg" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#6F8C74" fill-opacity="0.16"/></pattern></defs><rect width="1280" height="800" fill="#FAF6EE"/><rect width="1280" height="800" fill="url(#ag_bs)"/><rect width="1280" height="800" fill="url(#ag_bg)"/><rect width="1280" height="800" fill="url(#ag_dg)"/><g fill="#538462" fill-opacity="0.07"><path d="M1040 -20 C 950 95, 1005 215, 1150 250 C 1185 135, 1155 35, 1040 -20 Z"/><path d="M1230 45 C 1085 112, 1040 245, 1155 340 C 1245 258, 1285 148, 1230 45 Z"/><path d="M880 35 C 835 122, 885 205, 995 218 C 1008 135, 962 68, 880 35 Z"/></g><g stroke="#538462" stroke-opacity="0.26" stroke-width="1.7" fill="none" stroke-linecap="round"><path d="M1260 18 C 1170 86, 1105 160, 1055 268"/><path d="M1165 92 C 1120 74, 1082 84, 1066 112 C 1106 122, 1142 114, 1165 92 Z" fill="#A9CCA9" fill-opacity="0.24"/><path d="M1122 148 C 1158 158, 1192 178, 1198 208 C 1156 202, 1128 182, 1122 148 Z" fill="#EBB896" fill-opacity="0.22"/><path d="M1088 204 C 1042 192, 1008 202, 996 228 C 1032 238, 1068 228, 1088 204 Z" fill="#A9CCA9" fill-opacity="0.24"/></g><ellipse cx="320" cy="680" rx="140" ry="80" fill="#E39B6D" fill-opacity="0.1"/></svg>',
-    pixel: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges"><defs><pattern id="ag_pd" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#EFE9D8"/><rect x="0" y="0" width="2" height="2" fill="#E1D8C1"/><rect x="4" y="4" width="2" height="2" fill="#E1D8C1"/></pattern></defs><rect width="1280" height="800" fill="url(#ag_pd)"/><rect x="1028" y="96" width="64" height="64" fill="#FFD43B"/><rect x="1038" y="86" width="44" height="84" fill="#FFD43B"/><rect x="1018" y="106" width="84" height="44" fill="#FFD43B"/><rect x="1042" y="106" width="36" height="36" fill="#FFF3B0"/><g fill="#FFFDF7"><rect x="340" y="120" width="112" height="18"/><rect x="358" y="102" width="76" height="18"/><rect x="376" y="88" width="40" height="14"/><rect x="780" y="156" width="92" height="16"/><rect x="798" y="140" width="56" height="16"/></g><g fill="#D7CEB7"><rect x="340" y="138" width="112" height="6"/><rect x="780" y="172" width="92" height="6"/></g><g fill="#DCD3BC"><rect x="0" y="540" width="1280" height="260"/><rect x="290" y="502" width="180" height="38"/><rect x="326" y="466" width="108" height="36"/><rect x="362" y="438" width="36" height="28"/><rect x="890" y="484" width="250" height="56"/><rect x="944" y="444" width="144" height="40"/><rect x="990" y="412" width="54" height="32"/></g></svg>'
+    botanical: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="ag_bs" cx="82%" cy="16%" r="55%"><stop offset="0%" stop-color="#F6DFB7" stop-opacity="0.56"/><stop offset="55%" stop-color="#E7F0DF" stop-opacity="0.24"/><stop offset="100%" stop-color="#FAF6EE" stop-opacity="0"/></radialGradient><radialGradient id="ag_bg" cx="20%" cy="84%" r="48%"><stop offset="0%" stop-color="#CBE0C8" stop-opacity="0.45"/><stop offset="100%" stop-color="#FAF6EE" stop-opacity="0"/></radialGradient></defs><rect width="1280" height="800" fill="url(#ag_bs)"/><rect width="1280" height="800" fill="url(#ag_bg)"/><g fill="#538462" fill-opacity="0.07"><path d="M1040 -20 C 950 95, 1005 215, 1150 250 C 1185 135, 1155 35, 1040 -20 Z"/><path d="M1230 45 C 1085 112, 1040 245, 1155 340 C 1245 258, 1285 148, 1230 45 Z"/><path d="M880 35 C 835 122, 885 205, 995 218 C 1008 135, 962 68, 880 35 Z"/></g><g stroke="#538462" stroke-opacity="0.26" stroke-width="1.7" fill="none" stroke-linecap="round"><path d="M1260 18 C 1170 86, 1105 160, 1055 268"/><path d="M1165 92 C 1120 74, 1082 84, 1066 112 C 1106 122, 1142 114, 1165 92 Z" fill="#A9CCA9" fill-opacity="0.24"/><path d="M1122 148 C 1158 158, 1192 178, 1198 208 C 1156 202, 1128 182, 1122 148 Z" fill="#EBB896" fill-opacity="0.22"/><path d="M1088 204 C 1042 192, 1008 202, 996 228 C 1032 238, 1068 228, 1088 204 Z" fill="#A9CCA9" fill-opacity="0.24"/></g><ellipse cx="320" cy="680" rx="140" ry="80" fill="#E39B6D" fill-opacity="0.1"/></svg>',
+    pixel: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges"><rect x="1028" y="96" width="64" height="64" fill="#FFD43B"/><rect x="1038" y="86" width="44" height="84" fill="#FFD43B"/><rect x="1018" y="106" width="84" height="44" fill="#FFD43B"/><rect x="1042" y="106" width="36" height="36" fill="#FFF3B0"/><g fill="#FFFDF7"><rect x="340" y="120" width="112" height="18"/><rect x="358" y="102" width="76" height="18"/><rect x="376" y="88" width="40" height="14"/><rect x="780" y="156" width="92" height="16"/><rect x="798" y="140" width="56" height="16"/></g><g fill="#D7CEB7"><rect x="340" y="138" width="112" height="6"/><rect x="780" y="172" width="92" height="6"/></g><g fill="#DCD3BC"><rect x="0" y="540" width="1280" height="260"/><rect x="290" y="502" width="180" height="38"/><rect x="326" y="466" width="108" height="36"/><rect x="362" y="438" width="36" height="28"/><rect x="890" y="484" width="250" height="56"/><rect x="944" y="444" width="144" height="40"/><rect x="990" y="412" width="54" height="32"/></g></svg>'
   });
 
   // Classify an icon element (SVG or static non-composer SVG IMG) into one of the 26 semantic icon keys.
@@ -356,7 +356,7 @@
     if (/(本地检出|local checkout|checkout|worktree)/i.test(combined)) return 'checkout';
     if (/(configure branch|branch|分支)/i.test(combined) || /git-branch/.test(cls)) return 'gitBranch';
     if (/(麦克风|语音输入|microphone|dictate|voice input)/i.test(combined) || /lucide-mic\b/.test(cls)) return 'mic';
-    if (inComposer && (/(语音对话|发送|send|submit|audio|voice mode|start voice)/i.test(combined) || /audio-lines|waveform|lucide-send|arrow-up/.test(cls))) return 'sendVoice';
+    if (inComposer && !/(stop|cancel|abort|停止|取消)/i.test(combined) && (/(语音对话|发送|send|submit|audio|voice mode|start voice)/i.test(combined) || /audio-lines|waveform|lucide-send|arrow-up/.test(cls))) return 'sendVoice';
     const isExistingAttachment = /\b(attached|attachments?)\b/i.test(combined) && !/\b(add|upload|attach\s+a?)\b/i.test(combined);
     if (
       inComposer &&
@@ -484,11 +484,14 @@
   let lastAppearanceSig = '';
   let ignoredIcons = new WeakSet();
   let ignoredSurfaces = new WeakSet();
+  let checkedCtaNodes = new WeakSet();
+  let dynamicModeIcons = new WeakSet();
   const stateListeners = new Set();
 
   function resetScanCaches() {
     ignoredIcons = new WeakSet();
     ignoredSurfaces = new WeakSet();
+    checkedCtaNodes = new WeakSet();
   }
 
   function detectNativeAppearanceSig() {
@@ -540,6 +543,19 @@
         height: 100%;
         display: block;
       }
+      html[data-aglaunch-theme="botanical"] #${BACKDROP_ID} {
+        background-color: #FAF6EE;
+        background-image: radial-gradient(circle at 2px 2px, rgba(111, 140, 116, 0.16) 1px, transparent 0);
+        background-size: 24px 24px;
+        background-repeat: repeat;
+      }
+      html[data-aglaunch-theme="pixel"] #${BACKDROP_ID} {
+        background-color: #EFE9D8;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect x='0' y='0' width='2' height='2' fill='%23E1D8C1'/%3E%3Crect x='4' y='4' width='2' height='2' fill='%23E1D8C1'/%3E%3C/svg%3E");
+        background-size: 8px 8px;
+        background-repeat: repeat;
+        image-rendering: pixelated;
+      }
       html[data-aglaunch-theme-active="1"][data-aglaunch-theme-backdrop="1"]:not([data-aglaunch-skin-mode="blend"][data-aglaunch-skin-scope="full"]) #${BACKDROP_ID} {
         display: block;
       }
@@ -566,20 +582,20 @@
         -webkit-backdrop-filter: var(--aglt-sidebar-backdrop-filter, none) !important;
       }
       /* When custom wallpaper skin is also active, blend the theme's sidebar hue with user's surfaceOpacity slider */
-      html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"] [data-aglaunch-theme-surface="sidebar"],
-      html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"] [data-aglaunch-surface="sidebar"] {
+      html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"][data-aglaunch-skin-scope="full"] [data-aglaunch-theme-surface="sidebar"],
+      html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"][data-aglaunch-skin-scope="full"] [data-aglaunch-surface="sidebar"] {
         background-color: rgba(var(--aglt-sidebar-rgb), max(0.32, var(--aglaunch-surface-alpha, 0.45))) !important;
       }
       /* Prevent nested neutral/sticky sidebar wrappers & headers from showing mismatched cool-gray patches */
       /* Exclusions live inside :where() so the hover/selected rules below always out-rank this reset. */
-      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where(div, section, header, footer, nav, ul, li, a, button):where(:not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-ui]):not([aria-selected="true"]):not([aria-current="page"]):not([data-active="true"]):not([data-state="active"]):not([data-selected="true"])) {
+      html[data-aglaunch-theme-active="1"] [data-aglt-sidebar="1"] :where(div, section, header, footer, nav, ul, li, a, button):where(:not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-ui]):not([aria-selected="true"]):not([aria-current="page"]):not([data-active="true"]):not([data-state="active"]):not([data-selected="true"])) {
         background-color: transparent !important;
         background-image: none !important;
       }
-      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where(a, button, [role="button"], [role="treeitem"], [role="listitem"]):not([data-aglaunch-theme-cta="1"]):hover {
+      html[data-aglaunch-theme-active="1"] [data-aglt-sidebar="1"] :where(a, button, [role="button"], [role="treeitem"], [role="listitem"]):not([data-aglaunch-theme-cta="1"]):hover {
         background-color: var(--aglt-hover-bg) !important;
       }
-      html[data-aglaunch-theme-active="1"] :is([data-aglaunch-theme-surface="sidebar"], [data-aglaunch-surface="sidebar"]) :where([aria-selected="true"], [aria-current="page"], [data-active="true"], [data-state="active"], [data-selected="true"]):not([data-aglaunch-theme-cta="1"]) {
+      html[data-aglaunch-theme-active="1"] [data-aglt-sidebar="1"] :where([aria-selected="true"], [aria-current="page"], [data-active="true"], [data-state="active"], [data-selected="true"]):not([data-aglaunch-theme-cta="1"]) {
         background-color: var(--aglt-accent-soft) !important;
       }
       html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-surface="panel"] {
@@ -591,7 +607,7 @@
       html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-surface="inset"] {
         background-color: var(--aglt-panel-bg) !important;
       }
-      html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"] :is([data-aglaunch-theme-surface="panel"], [data-aglaunch-theme-surface="inset"]) {
+      html[data-aglaunch-theme-active="1"][data-aglaunch-skin-active="1"][data-aglaunch-skin-mode="blend"] :is([data-aglaunch-theme-surface="panel"], [data-aglaunch-theme-surface="inset"]):not([data-aglaunch-theme-composer="1"]) {
         background-color: rgba(var(--aglt-panel-rgb), max(0.36, var(--aglaunch-surface-alpha, 0.45))) !important;
       }
       html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-surface="modal"] {
@@ -621,7 +637,7 @@
       }
 
       /* High-legibility text & input harmonization (excluding code editors & launcher overlay UI) */
-      html[data-aglaunch-theme-active="1"] :where(h1, h2, h3, button, a, input, textarea, [contenteditable="true"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-ui]):not(:is([data-aglaunch-ui], .monaco-editor, .xterm, .cm-editor, pre) *):not(code) {
+      html[data-aglaunch-theme-active="1"] :where(h1, h2, h3, button, a, input, textarea, [contenteditable="true"]):not([data-aglaunch-theme-cta="1"]):not([data-aglaunch-theme-send="1"]):not([data-aglaunch-ui]):not([data-aglaunch-ui] *):not(.monaco-editor *):not(.xterm *):not(.cm-editor *):not(pre *) {
         color: var(--aglt-fg);
       }
       html[data-aglaunch-theme-active="1"] :where(input, textarea):not([data-aglaunch-ui] *)::placeholder {
@@ -658,7 +674,7 @@
         border-radius: var(--aglt-cta-radius) !important;
         box-shadow: var(--aglt-cta-shadow, none) !important;
       }
-      html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-cta="1"] * {
+      html[data-aglaunch-theme-active="1"] [data-aglaunch-theme-cta="1"] :where(span, div, p, svg, kbd) {
         color: var(--aglt-cta-fg) !important;
       }
 
@@ -961,6 +977,8 @@
   function clearThemeMarkers(clearIcons) {
     const surfs = document.querySelectorAll('[data-aglaunch-theme-surface]');
     for (let i = 0; i < surfs.length; i++) surfs[i].removeAttribute('data-aglaunch-theme-surface');
+    const sbs = document.querySelectorAll('[data-aglt-sidebar]');
+    for (let i = 0; i < sbs.length; i++) sbs[i].removeAttribute('data-aglt-sidebar');
     const ctas = document.querySelectorAll('[data-aglaunch-theme-cta]');
     for (let i = 0; i < ctas.length; i++) ctas[i].removeAttribute('data-aglaunch-theme-cta');
     const suggs = document.querySelectorAll('[data-aglaunch-theme-sugg]');
@@ -999,7 +1017,8 @@
 
   function parseThemeAlpha(tok) {
     if (tok === undefined || tok === null || tok === '') return 1;
-    const s = String(tok).trim();
+    const s = String(tok).trim().toLowerCase();
+    if (s === 'none') return 0;
     const n = s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
     return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
   }
@@ -1009,25 +1028,35 @@
     const trimmed = bgStr.trim();
     if (themeColorCache.has(trimmed)) return themeColorCache.get(trimmed);
     let parsed = null;
-    const m = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
+    const m = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?|none))?\s*\)$/i.exec(trimmed);
     if (m) {
       parsed = { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: parseThemeAlpha(m[4]) };
     } else {
-      const srgb = /^color\(\s*srgb\s+([\d.]+%?)\s+([\d.]+%?)\s+([\d.]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/i.exec(trimmed);
+      const srgb = /^color\(\s*srgb\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)(?:\s*\/\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none))?\s*\)$/i.exec(trimmed);
       if (srgb) {
         const ch = (v) => {
-          const num = v.endsWith('%') ? Number(v.slice(0, -1)) / 100 : Number(v);
-          return Math.max(0, Math.min(255, Math.round(num * 255)));
+          const low = v.toLowerCase();
+          if (low === 'none') return 0;
+          const num = low.endsWith('%') ? Number(low.slice(0, -1)) / 100 : Number(low);
+          return Number.isFinite(num) ? Math.max(0, Math.min(255, Math.round(num * 255))) : NaN;
         };
-        parsed = { r: ch(srgb[1]), g: ch(srgb[2]), b: ch(srgb[3]), a: parseThemeAlpha(srgb[4]) };
+        const r = ch(srgb[1]);
+        const g = ch(srgb[2]);
+        const b = ch(srgb[3]);
+        if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+          parsed = { r, g, b, a: parseThemeAlpha(srgb[4]) };
+        }
       } else {
         const oklabM = /^oklab\(\s*([^)]+)\s*\)$/i.exec(trimmed);
         if (oklabM) {
           const parts = oklabM[1].split(/[\s/]+/).filter(Boolean);
           if (parts.length >= 3) {
-            const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
-            const a = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
-            const b = parts[2] === 'none' ? 0 : (parts[2].endsWith('%') ? parseFloat(parts[2]) * 0.004 : parseFloat(parts[2]));
+            const p0 = parts[0].toLowerCase();
+            const p1 = parts[1].toLowerCase();
+            const p2 = parts[2].toLowerCase();
+            const L = p0 === 'none' ? 0 : (p0.endsWith('%') ? parseFloat(p0) / 100 : parseFloat(p0));
+            const a = p1 === 'none' ? 0 : (p1.endsWith('%') ? parseFloat(p1) * 0.004 : parseFloat(p1));
+            const b = p2 === 'none' ? 0 : (p2.endsWith('%') ? parseFloat(p2) * 0.004 : parseFloat(p2));
             if (Number.isFinite(L) && Number.isFinite(a) && Number.isFinite(b)) {
               parsed = oklabToSrgb(L, a, b, parseThemeAlpha(parts[3]));
             }
@@ -1037,13 +1066,17 @@
           if (oklchM) {
             const parts = oklchM[1].split(/[\s/]+/).filter(Boolean);
             if (parts.length >= 3) {
-              const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
-              const C = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
+              const p0 = parts[0].toLowerCase();
+              const p1 = parts[1].toLowerCase();
+              const p2 = parts[2].toLowerCase();
+              const L = p0 === 'none' ? 0 : (p0.endsWith('%') ? parseFloat(p0) / 100 : parseFloat(p0));
+              const C = p1 === 'none' ? 0 : (p1.endsWith('%') ? parseFloat(p1) * 0.004 : parseFloat(p1));
               let hRad = 0;
-              if (parts[2] !== 'none') {
-                if (parts[2].endsWith('rad')) hRad = parseFloat(parts[2]);
-                else if (parts[2].endsWith('turn')) hRad = parseFloat(parts[2]) * Math.PI * 2;
-                else hRad = parseFloat(parts[2]) * (Math.PI / 180);
+              if (p2 !== 'none') {
+                if (p2.endsWith('grad')) hRad = parseFloat(p2) * (Math.PI / 200);
+                else if (p2.endsWith('rad')) hRad = parseFloat(p2);
+                else if (p2.endsWith('turn')) hRad = parseFloat(p2) * Math.PI * 2;
+                else hRad = parseFloat(p2) * (Math.PI / 180);
               }
               if (Number.isFinite(L) && Number.isFinite(C) && Number.isFinite(hRad)) {
                 parsed = oklabToSrgb(L, C * Math.cos(hRad), C * Math.sin(hRad), parseThemeAlpha(parts[3]));
@@ -1093,8 +1126,14 @@
 
       const queueAttr = (el, attr, val) => {
         pendingAttrs.push({ el, attr, val });
-        if (attr === 'data-aglaunch-theme-surface') queuedSurfaces.set(el, val);
-        else if (attr === 'data-aglaunch-theme-composer') queuedComposers.add(el);
+        if (attr === 'data-aglaunch-theme-surface') {
+          queuedSurfaces.set(el, val);
+          if (val === 'sidebar') {
+            pendingAttrs.push({ el, attr: 'data-aglt-sidebar', val: '1' });
+          } else if (el.hasAttribute && el.hasAttribute('data-aglt-sidebar')) {
+            pendingRemovals.push({ el, attr: 'data-aglt-sidebar' });
+          }
+        } else if (attr === 'data-aglaunch-theme-composer') queuedComposers.add(el);
         else if (attr === 'data-aglaunch-theme-cta') queuedCtas.add(el);
         else if (attr === 'data-agl-icon') queuedIcons.add(el);
       };
@@ -1118,6 +1157,67 @@
         return false;
       };
 
+      // Pre-scan composers before the main TreeWalker so controls/SVGs appearing BEFORE
+      // <textarea>/[contenteditable="true"] in DOM order still get inComposer === true and complete staleSendSvgs.
+      const composerInputs = document.querySelectorAll('textarea, [contenteditable="true"]');
+      for (let i = 0; i < composerInputs.length; i++) {
+        const inputEl = composerInputs[i];
+        if (!inputEl || inputEl.closest('[data-aglaunch-ui], [data-aglaunch-skip], [role="dialog"], .monaco-editor, .xterm, .cm-editor')) continue;
+        let p = inputEl.parentElement;
+        for (let d = 0; d < 5 && p && p !== document.body; d++) {
+          const pr = p.getBoundingClientRect();
+          if (pr.width >= 320 && pr.width <= vw * 0.78 && pr.height >= 64 && pr.height <= 280) {
+            queueAttr(p, 'data-aglaunch-theme-composer', '1');
+            const cBtns = p.querySelectorAll('button, [role="button"]');
+            let rightmost = null;
+            let maxRight = -1;
+            let hasStopBtn = false;
+            for (let b = 0; b < cBtns.length; b++) {
+              const btn = cBtns[b];
+              const br = btn.getBoundingClientRect();
+              const bLabel = [
+                btn.getAttribute('aria-label'),
+                btn.getAttribute('title'),
+                btn.textContent
+              ].filter(Boolean).join(' ').trim();
+              if (br.width > 0 && br.height > 0 && /(stop|cancel|abort|停止|取消)/i.test(bLabel)) {
+                hasStopBtn = true;
+                const stopSvgs = btn.querySelectorAll('svg');
+                for (let s = 0; s < stopSvgs.length; s++) {
+                  queuedIcons.add(stopSvgs[s]);
+                }
+              }
+              if (br.width >= 22 && br.width <= 46 && br.height >= 22 && br.height <= 46 && br.top >= pr.top + pr.height * 0.45 && br.right > maxRight) {
+                maxRight = br.right;
+                rightmost = btn;
+              }
+            }
+            const tagSend = Boolean(rightmost && !hasStopBtn);
+            for (let b = 0; b < cBtns.length; b++) {
+              if ((!tagSend || cBtns[b] !== rightmost) && cBtns[b].hasAttribute('data-aglaunch-theme-send')) {
+                pendingRemovals.push({ el: cBtns[b], attr: 'data-aglaunch-theme-send' });
+                const oldSvg = cBtns[b].querySelector('svg[data-agl-icon="sendVoice"]');
+                if (oldSvg) {
+                  staleSendSvgs.add(oldSvg);
+                  dynamicModeIcons.add(oldSvg);
+                  pendingRemovals.push({ el: oldSvg, attr: 'data-agl-icon' });
+                }
+              }
+            }
+            if (tagSend) {
+              queueAttr(rightmost, 'data-aglaunch-theme-send', '1');
+              const sSvg = rightmost.querySelector('svg');
+              if (sSvg && themeConfig.replaceIcons) {
+                dynamicModeIcons.add(sSvg);
+                queueAttr(sSvg, 'data-agl-icon', 'sendVoice');
+              }
+            }
+            break;
+          }
+          p = p.parentElement;
+        }
+      }
+
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, {
         acceptNode(n) {
           if (n.namespaceURI === 'http://www.w3.org/2000/svg' && n.tagName.toLowerCase() !== 'svg') {
@@ -1136,55 +1236,27 @@
         visited++;
         const tag = node.tagName;
 
-        // Tag Composer container around main textarea/contenteditable
-        if ((tag === 'TEXTAREA' || node.getAttribute('contenteditable') === 'true') && !node.closest('[role="dialog"]')) {
-          let p = node.parentElement;
-          for (let d = 0; d < 5 && p && p !== document.body; d++) {
-            const pr = p.getBoundingClientRect();
-            if (pr.width >= 320 && pr.width <= vw * 0.78 && pr.height >= 64 && pr.height <= 280) {
-              queueAttr(p, 'data-aglaunch-theme-composer', '1');
-              const cBtns = p.querySelectorAll('button, [role="button"]');
-              let rightmost = null;
-              let maxRight = -1;
-              for (let b = 0; b < cBtns.length; b++) {
-                const br = cBtns[b].getBoundingClientRect();
-                if (br.width >= 22 && br.width <= 46 && br.height >= 22 && br.height <= 46 && br.top >= pr.top + pr.height * 0.45 && br.right > maxRight) {
-                  maxRight = br.right;
-                  rightmost = cBtns[b];
-                }
-              }
-              if (rightmost) {
-                for (let b = 0; b < cBtns.length; b++) {
-                  if (cBtns[b] !== rightmost && cBtns[b].hasAttribute('data-aglaunch-theme-send')) {
-                    pendingRemovals.push({ el: cBtns[b], attr: 'data-aglaunch-theme-send' });
-                    const oldSvg = cBtns[b].querySelector('svg[data-agl-icon="sendVoice"]');
-                    if (oldSvg) {
-                      staleSendSvgs.add(oldSvg);
-                      pendingRemovals.push({ el: oldSvg, attr: 'data-agl-icon' });
-                    }
-                  }
-                }
-                queueAttr(rightmost, 'data-aglaunch-theme-send', '1');
-                const sSvg = rightmost.querySelector('svg');
-                if (sSvg && themeConfig.replaceIcons) queueAttr(sSvg, 'data-agl-icon', 'sendVoice');
-              }
-              break;
-            }
-            p = p.parentElement;
-          }
-        }
-
         // Tag interactive CTA / quick suggestion controls (supports button, a, div[role="button"], div[tabindex])
-        if (tag === 'BUTTON' || tag === 'A' || node.getAttribute('role') === 'button' || node.getAttribute('tabindex') === '0') {
+        if ((tag === 'BUTTON' || tag === 'A' || node.getAttribute('role') === 'button' || node.getAttribute('tabindex') === '0') && !checkedCtaNodes.has(node)) {
           const txt = (node.textContent || '').replace(/\s+/g, ' ').trim();
-          if (txt.length > 0 && txt.length <= 48) {
-            if (/^(新建对话|新对话|New conversation|New chat)(\s|$)/i.test(txt)) {
-              const nr = node.getBoundingClientRect();
-              if (nr.top < 140 && nr.left < 280 && nr.width >= 100 && nr.height >= 26 && nr.height <= 52) {
-                queueAttr(node, 'data-aglaunch-theme-cta', '1');
+          if (txt.length > 0) {
+            if (txt.length <= 48) {
+              if (/^(新建对话|新对话|New conversation|New chat)(\s|$)/i.test(txt)) {
+                const nr = node.getBoundingClientRect();
+                if (nr.width > 0 && nr.height > 0) {
+                  if (nr.top < 140 && nr.left < 280 && nr.width >= 100 && nr.height >= 26 && nr.height <= 52) {
+                    queueAttr(node, 'data-aglaunch-theme-cta', '1');
+                  }
+                  checkedCtaNodes.add(node);
+                }
+              } else {
+                if (/(帮我构建一个\s*Web|Build a web app|添加\s*Gemini|Add Gemini|迁移我的配置|Migrate)/i.test(txt)) {
+                  queueAttr(node, 'data-aglaunch-theme-sugg', '1');
+                }
+                checkedCtaNodes.add(node);
               }
-            } else if (/(帮我构建一个\s*Web|Build a web app|添加\s*Gemini|Add Gemini|迁移我的配置|Migrate)/i.test(txt)) {
-              queueAttr(node, 'data-aglaunch-theme-sugg', '1');
+            } else {
+              checkedCtaNodes.add(node);
             }
           }
         }
@@ -1193,18 +1265,34 @@
         if (themeConfig.replaceIcons && (tag === 'svg' || tag === 'SVG' || tag === 'IMG')) {
           if (queuedIcons.has(node)) continue;
           const existingKey = node.getAttribute('data-agl-icon');
-          const isDynamicModeIcon = existingKey === 'speed' || existingKey === 'permReview' || existingKey === 'permDefault' || existingKey === 'permAuto' || staleSendSvgs.has(node);
+          const isDynamicModeIcon = existingKey === 'speed' || existingKey === 'permReview' || existingKey === 'permDefault' || existingKey === 'permAuto' || staleSendSvgs.has(node) || dynamicModeIcons.has(node);
+          if (isDynamicModeIcon) dynamicModeIcons.add(node);
           if ((!existingKey && !ignoredIcons.has(node)) || isDynamicModeIcon) {
             const rect = node.getBoundingClientRect();
             if (rect.width === 0 || rect.height === 0) continue;
             if (rect.width >= 10 && rect.width <= 34 && rect.height >= 10 && rect.height <= 34) {
               const interactive = node.closest('button, a, [role="button"], [role="menuitem"], [role="menuitemradio"], [role="option"], [role="tab"], li') || node.parentElement;
 
+              let sibSvgs = null;
               if (interactive && (tag === 'svg' || tag === 'SVG')) {
-                const sibSvgs = interactive.querySelectorAll('svg');
+                sibSvgs = interactive.querySelectorAll('svg');
                 if (sibSvgs.length > 1 && sibSvgs[0] !== node && (interactive.textContent || '').trim().length > 0) {
-                  ignoredIcons.add(node);
-                  continue;
+                  const firstSvg = sibSvgs[0];
+                  const firstCls = typeof firstSvg.className === 'string'
+                    ? firstSvg.className
+                    : (firstSvg.className && typeof firstSvg.className.baseVal === 'string' ? firstSvg.className.baseVal : '');
+                  const firstHint = [
+                    firstCls,
+                    firstSvg.getAttribute('data-icon'),
+                    firstSvg.getAttribute('data-lucide'),
+                    firstSvg.getAttribute('aria-label')
+                  ].filter(Boolean).join(' ');
+                  const firstIsDisclosure = /(chevron|caret|triangle|arrow|expand|collapse|disclosure)/i.test(firstHint) ||
+                    Boolean(interactive.hasAttribute && interactive.hasAttribute('aria-expanded'));
+                  if (!firstIsDisclosure || sibSvgs[1] !== node) {
+                    if (!isDynamicModeIcon) ignoredIcons.add(node);
+                    continue;
+                  }
                 }
               }
 
@@ -1245,20 +1333,23 @@
               if (!key && isSvg && inSidebar && rect.left < 56 && cText && cText.length <= 44 && rect.top > 120 && rect.top < vh - 64) {
                 const disclosureHint = cls + ' ' + cAria + ' ' + (node.getAttribute('data-icon') || '') + ' ' + (node.getAttribute('data-lucide') || '');
                 const isDisclosure = /(chevron|caret|arrow|expand|collapse|disclosure|toggle)/i.test(disclosureHint) ||
-                  Boolean(interactive && interactive.hasAttribute && interactive.hasAttribute('aria-expanded') && interactive.querySelectorAll('svg').length > 1);
+                  Boolean(interactive && interactive.hasAttribute && interactive.hasAttribute('aria-expanded') && sibSvgs && sibSvgs.length > 1 && sibSvgs[0] === node);
                 if (!isDisclosure && !/(新建对话|自动化|自定义|设置|New|Automation|Custom|Setting|项目|对话列表|Projects|Conversations)/i.test(cText)) {
                   key = 'folder';
                 }
               }
 
               if (key) {
+                if (key === 'speed' || key === 'permReview' || key === 'permDefault' || key === 'permAuto' || key === 'sendVoice') {
+                  dynamicModeIcons.add(node);
+                }
                 queueAttr(node, 'data-agl-icon', key);
               } else {
                 if (existingKey) pendingRemovals.push({ el: node, attr: 'data-agl-icon' });
-                ignoredIcons.add(node);
+                if (!isDynamicModeIcon) ignoredIcons.add(node);
               }
             } else if (rect.width > 34 || rect.height > 34) {
-              ignoredIcons.add(node);
+              if (!isDynamicModeIcon) ignoredIcons.add(node);
             }
           }
           continue;
@@ -1524,6 +1615,7 @@
       ensureIconStyleForPreset('');
       clearThemeMarkers(true);
       resetScanCaches();
+      themeColorCache.clear();
     }
 
     emitStateChange();
@@ -1577,7 +1669,7 @@
         if (target && target.nodeType === 1) {
           if (target !== lastTarget) {
             lastTarget = target;
-            lastSkipped = Boolean(target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message, .monaco-editor, .xterm, .cm-editor, pre, code, svg'));
+            lastSkipped = Boolean(target.closest && target.closest('[data-aglaunch-ui], [data-message-id], .chat-message, .markdown, .markdown-body, .prose, .monaco-editor, .xterm, .cm-editor, pre, code, svg'));
           }
           if (lastSkipped) continue;
         }

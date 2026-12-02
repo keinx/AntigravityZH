@@ -188,23 +188,33 @@
         return { kind: 'char', ch: ch.toLowerCase() };
       }
       if (!regexStr || regexStr[0] !== '^') return { kind: 'fallback' };
+      if (hasUnescapedPipe(regexStr)) return { kind: 'fallback' };
       const next = regexStr[1];
       if (!next) return { kind: 'fallback' };
-      if (CJK_RE.test(next)) return { kind: 'cjk-only' };
+      if (CJK_RE.test(next)) {
+        const after = regexStr[2] || '';
+        if (after !== '?' && after !== '*' && after !== '{') {
+          return { kind: 'cjk-only' };
+        }
+        return { kind: 'fallback' };
+      }
       if (next === '\\' && regexStr.length >= 3 && !/[A-Za-z0-9]/.test(regexStr[2])) {
         const after = regexStr[3] || '';
-        if (after !== '?' && after !== '*' && after !== '|') {
+        if (after !== '?' && after !== '*' && after !== '|' && after !== '{') {
           return { kind: 'char', ch: regexStr[2] };
         }
       }
       if (/^[A-Za-z]$/.test(next)) {
         const after = regexStr[2] || '';
-        if (after !== '?' && after !== '*' && after !== '|') {
+        if (after !== '?' && after !== '*' && after !== '|' && after !== '{') {
           return { kind: 'char', ch: next.toLowerCase() };
         }
       }
       if (regexStr.startsWith('^(\\d') || regexStr.startsWith('^\\d')) {
-        return { kind: 'digit' };
+        const afterDigit = regexStr.startsWith('^(\\d') ? regexStr.slice(4) : regexStr.slice(3);
+        if (afterDigit[0] !== '?' && afterDigit[0] !== '*' && !afterDigit.startsWith('{0')) {
+          return { kind: 'digit' };
+        }
       }
       return { kind: 'fallback' };
     }
@@ -472,6 +482,10 @@
   let attrCache = new WeakMap();
   let originalTextMap = new WeakMap(); // TextNode -> original untranslated string
   let originalAttrMap = new WeakMap(); // Element -> { [attr]: originalVal }
+  let trackedTextNodes = new WeakSet(); // TextNode -> already tracked in trackedTextRefs
+  let trackedAttrNodes = new WeakSet(); // Element -> already tracked in trackedAttrRefs
+  let mergedRunNodes = new WeakSet(); // TextNode -> currently part of a multi-node merged translation
+  let dirtyMergedContainers = new WeakSet(); // Element -> had a mergedRunNodes child removed
   const hasWeakRef = typeof WeakRef === 'function';
   const trackedTextRefs = new Set(); // Set<WeakRef<Text>>
   const trackedAttrRefs = new Set(); // Set<WeakRef<Element>>
@@ -480,12 +494,12 @@
   const untranslatedSet = debug ? new Set() : null;
 
   function recordOriginalText(node, origVal) {
-    const isNew = !originalTextMap.has(node);
     originalTextMap.set(node, origVal);
-    if (isNew && hasWeakRef) {
+    if (hasWeakRef && !trackedTextNodes.has(node)) {
+      trackedTextNodes.add(node);
       trackedTextRefs.add(new WeakRef(node));
       if (trackedTextRefs.size >= nextTextPruneAt) {
-        pruneWeakRefs(trackedTextRefs);
+        pruneWeakRefs(trackedTextRefs, trackedTextNodes);
         nextTextPruneAt = Math.max(1024, trackedTextRefs.size * 2);
       }
     }
@@ -496,21 +510,23 @@
     if (!rec) {
       rec = Object.create(null);
       originalAttrMap.set(el, rec);
-      if (hasWeakRef) {
-        trackedAttrRefs.add(new WeakRef(el));
-        if (trackedAttrRefs.size >= nextAttrPruneAt) {
-          pruneWeakRefs(trackedAttrRefs);
-          nextAttrPruneAt = Math.max(512, trackedAttrRefs.size * 2);
-        }
+    }
+    if (hasWeakRef && !trackedAttrNodes.has(el)) {
+      trackedAttrNodes.add(el);
+      trackedAttrRefs.add(new WeakRef(el));
+      if (trackedAttrRefs.size >= nextAttrPruneAt) {
+        pruneWeakRefs(trackedAttrRefs, trackedAttrNodes);
+        nextAttrPruneAt = Math.max(512, trackedAttrRefs.size * 2);
       }
     }
     rec[attr] = origVal;
   }
 
-  function pruneWeakRefs(set) {
+  function pruneWeakRefs(set, trackedSet) {
     for (const ref of set) {
       const target = ref.deref();
       if (!target || !target.isConnected) {
+        if (target && trackedSet) trackedSet.delete(target);
         set.delete(ref);
       }
     }
@@ -550,6 +566,10 @@
     attrCache = new WeakMap();
     originalTextMap = new WeakMap();
     originalAttrMap = new WeakMap();
+    trackedTextNodes = new WeakSet();
+    trackedAttrNodes = new WeakSet();
+    mergedRunNodes = new WeakSet();
+    dirtyMergedContainers = new WeakSet();
     trackedTextRefs.clear();
     trackedAttrRefs.clear();
     nextTextPruneAt = 1024;
@@ -593,7 +613,16 @@
   let cachedPluginPageVal = false;
   let cachedPluginPageRoute = '';
   let cachedPluginPageAt = 0;
+  let cachedOpenDialogPass = 0;
+  let cachedOpenDialogVal = false;
   const dialogKindCache = new WeakMap();
+
+  function hasOpenDialogInPass() {
+    if (cachedOpenDialogPass === currentPassId) return cachedOpenDialogVal;
+    cachedOpenDialogPass = currentPassId;
+    cachedOpenDialogVal = Boolean(document.querySelector(DIALOG_SELECTOR));
+    return cachedOpenDialogVal;
+  }
 
   function getHeadText(root, maxChars) {
     if (!root) return '';
@@ -611,13 +640,15 @@
 
   function isOnPluginPageCached() {
     const route = location.pathname + location.hash;
-    const now = Date.now();
     if (cachedPluginPagePass === currentPassId && cachedPluginPageRoute === route) {
       return cachedPluginPageVal;
     }
-    if (cachedPluginPageRoute === route && now - cachedPluginPageAt < 400) {
+    const now = Date.now();
+    // Only cache positive (true) detections across passes; never stale-cache false
+    // so SPA navigation into Marketplace / Customizations detects immediately on the next pass.
+    if (cachedPluginPageVal && cachedPluginPageRoute === route && now - cachedPluginPageAt < 400) {
       cachedPluginPagePass = currentPassId;
-      return cachedPluginPageVal;
+      return true;
     }
     cachedPluginPagePass = currentPassId;
     cachedPluginPageRoute = route;
@@ -667,6 +698,7 @@
 
   function isInsidePluginItemModal(el) {
     if (!el || el.nodeType !== 1) return false;
+    if (!hasOpenDialogInPass()) return false;
     const dialog = el.closest(DIALOG_SELECTOR);
     if (!dialog) return false;
     return getDialogKind(dialog) === 'plugin-item-modal';
@@ -674,12 +706,14 @@
 
   function isInPluginPageContext(el) {
     if (!el || el.nodeType !== 1) return false;
-    const dialog = el.closest(DIALOG_SELECTOR);
-    if (dialog) {
-      return getDialogKind(dialog) === 'mcp-store';
+    if (el.closest('[data-message-id], .chat-message')) return false;
+    if (hasOpenDialogInPass()) {
+      const dialog = el.closest(DIALOG_SELECTOR);
+      if (dialog) {
+        return getDialogKind(dialog) === 'mcp-store';
+      }
     }
     if (!isOnPluginPageCached()) return false;
-    if (el.closest('[data-message-id], .chat-message')) return false;
     return true;
   }
 
@@ -843,7 +877,10 @@
     const alreadyProcessed = lastProcessed.get(node) === val;
     if (alreadyProcessed && !(recheckAuto && i18nConfig.autoTranslate && !originalTextMap.has(node))) return;
     // The host replaced our translation with new text: the old original no longer applies.
-    if (!alreadyProcessed) originalTextMap.delete(node);
+    if (!alreadyProcessed) {
+      originalTextMap.delete(node);
+      mergedRunNodes.delete(node);
+    }
     if (!ATTR_ASCII_RE.test(val)) {
       lastProcessed.set(node, val);
       return;
@@ -923,8 +960,19 @@
   function tryTranslateConsecutiveTextRuns(el, skipChecked) {
     if (!i18nConfig.enabled || !el || el.nodeType !== 1) return false;
     const childLen = el.childNodes.length;
-    if (childLen <= 1 || childLen > 24) return false;
-    if (!skipChecked && shouldSkipTextContainer(el)) return false;
+    if (childLen === 0 || childLen > 24) return false;
+    const forceRecheck = dirtyMergedContainers.has(el);
+    if (childLen === 1) {
+      const only = el.childNodes[0];
+      if (!only || only.nodeType !== 3 || !mergedRunNodes.has(only)) {
+        if (forceRecheck) dirtyMergedContainers.delete(el);
+        return false;
+      }
+    }
+    if (!skipChecked && shouldSkipTextContainer(el)) {
+      if (forceRecheck) dirtyMergedContainers.delete(el);
+      return false;
+    }
 
     const tx = ensureTranslator();
     let anyTranslated = false;
@@ -938,27 +986,41 @@
       const runStart = i;
       let combined = '';
       let anyChanged = false;
-      let hadPrevTranslation = false;
+      let hadPrevMerged = false;
+      let nonEmptyOrigCount = 0;
       const logicalOrigs = [];
       while (i < nodes.length && nodes[i].nodeType === 3) {
         const n = nodes[i];
         const cur = n.nodeValue || '';
         const unchanged = lastProcessed.has(n) && cur === lastProcessed.get(n);
         if (!unchanged) anyChanged = true;
+        if (mergedRunNodes.has(n)) hadPrevMerged = true;
         const hasPrev = unchanged && originalTextMap.has(n);
-        if (hasPrev) hadPrevTranslation = true;
         const orig = hasPrev ? originalTextMap.get(n) : cur;
+        if (orig.length > 0) nonEmptyOrigCount++;
         logicalOrigs.push(orig);
         combined += orig;
         i++;
       }
-      if (i - runStart <= 1) continue;
-      if (!anyChanged || !combined) continue;
+      if (i - runStart <= 1) {
+        if (hadPrevMerged) {
+          const n = nodes[runStart];
+          const orig = logicalOrigs[0];
+          mergedRunNodes.delete(n);
+          originalTextMap.delete(n);
+          lastProcessed.delete(n);
+          if (n.nodeValue !== orig) n.nodeValue = orig;
+          processTextNode(n, true);
+        }
+        continue;
+      }
+      if (!anyChanged && !(hadPrevMerged && forceRecheck)) continue;
 
-      const translated = tx.translateString(combined, false, false);
+      const translated = nonEmptyOrigCount > 1 ? tx.translateString(combined, false, false) : null;
       if (translated !== null && translated !== combined) {
         for (let k = runStart; k < i; k++) {
           recordOriginalText(nodes[k], logicalOrigs[k - runStart]);
+          mergedRunNodes.add(nodes[k]);
         }
         lastProcessed.set(nodes[runStart], translated);
         nodes[runStart].nodeValue = translated;
@@ -967,12 +1029,15 @@
           nodes[k].nodeValue = '';
         }
         anyTranslated = true;
-      } else if (hadPrevTranslation) {
-        // Merged translation no longer applies: restore every node, then let each one translate on its own.
+      } else if (hadPrevMerged) {
+        // Merged translation no longer applies: restore only previously merged nodes,
+        // preserving any sibling that was translated individually.
         const runNodes = [];
         for (let k = runStart; k < i; k++) {
           const n = nodes[k];
+          if (!mergedRunNodes.has(n)) continue;
           const orig = logicalOrigs[k - runStart];
+          mergedRunNodes.delete(n);
           originalTextMap.delete(n);
           lastProcessed.delete(n);
           if (n.nodeValue !== orig) n.nodeValue = orig;
@@ -983,6 +1048,7 @@
         }
       }
     }
+    if (forceRecheck) dirtyMergedContainers.delete(el);
     return anyTranslated;
   }
 
@@ -1108,8 +1174,10 @@
       if (m.type === 'characterData') {
         const t = m.target;
         const val = t && t.nodeValue;
-        if (!val || val.length > MAX_OBSERVED_TEXT_LEN || lastProcessed.get(t) === val) continue;
-        if (!ATTR_ASCII_RE.test(val)) {
+        const isMerged = Boolean(t && mergedRunNodes.has(t));
+        if (val == null || val.length > MAX_OBSERVED_TEXT_LEN || lastProcessed.get(t) === val) continue;
+        if (!val && !isMerged) continue;
+        if (!isMerged && !ATTR_ASCII_RE.test(val)) {
           const prev = t.previousSibling;
           const next = t.nextSibling;
           if ((!prev || prev.nodeType !== 3) && (!next || next.nodeType !== 3)) continue;
@@ -1124,12 +1192,38 @@
           processAttributes(el, true, m.attributeName);
         }
       } else if (m.type === 'childList') {
-        if (m.addedNodes.length === 0 || isHotSkipTarget(m.target)) continue;
+        if (isHotSkipTarget(m.target)) continue;
+        if (m.removedNodes && m.removedNodes.length > 0) {
+          let removedMerged = false;
+          for (let j = 0; j < m.removedNodes.length; j++) {
+            const removed = m.removedNodes[j];
+            if (removed && removed.nodeType === 3 && mergedRunNodes.has(removed)) {
+              mergedRunNodes.delete(removed);
+              removedMerged = true;
+            }
+          }
+          if (removedMerged && m.target && m.target.nodeType === 1) {
+            dirtyMergedContainers.add(m.target);
+            enqueue(m.target);
+          }
+        }
+        if (m.addedNodes.length === 0) continue;
         for (let j = 0; j < m.addedNodes.length; j++) {
           const added = m.addedNodes[j];
           const nt = added && added.nodeType;
           if (nt !== 1 && nt !== 3) continue;
-          if (nt === 1 && (ATTR_SKIP_TAGS.has(added.tagName) || added.tagName === 'PRE' || added.tagName === 'CODE')) continue;
+          if (nt === 1) {
+            if (m.target && m.target.nodeType === 1) {
+              const prev = added.previousSibling;
+              const next = added.nextSibling;
+              if ((prev && prev.nodeType === 3 && mergedRunNodes.has(prev)) ||
+                  (next && next.nodeType === 3 && mergedRunNodes.has(next))) {
+                dirtyMergedContainers.add(m.target);
+                enqueue(m.target);
+              }
+            }
+            if (ATTR_SKIP_TAGS.has(added.tagName) || added.tagName === 'PRE' || added.tagName === 'CODE') continue;
+          }
           if (nt === 3) {
             const val = added.nodeValue;
             if (!val || val.length > MAX_OBSERVED_TEXT_LEN || lastProcessed.get(added) === val) continue;
@@ -1188,6 +1282,11 @@
     const prevAuto = i18nConfig.autoTranslate;
     if (nextCfg.enabled !== undefined) i18nConfig.enabled = Boolean(nextCfg.enabled);
     if (nextCfg.autoTranslate !== undefined) i18nConfig.autoTranslate = Boolean(nextCfg.autoTranslate);
+
+    if (prevEnabled !== i18nConfig.enabled || prevAuto !== i18nConfig.autoTranslate) {
+      cachedPluginPagePass = -1;
+      cachedPluginPageAt = 0;
+    }
 
     if (prevEnabled !== i18nConfig.enabled) {
       if (i18nConfig.enabled) {
@@ -1264,6 +1363,10 @@
     pendingAutoTexts.clear();
     autoNodeBindings.clear();
     nextAutoBindPruneAt = 32;
+    if (autoFlushTimer) {
+      clearTimeout(autoFlushTimer);
+      autoFlushTimer = null;
+    }
   }
 
   function translateNode(node) {

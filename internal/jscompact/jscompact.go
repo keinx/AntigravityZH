@@ -41,6 +41,21 @@ func Compact(src []byte) ([]byte, error) {
 			return false
 		}
 	}
+	isStmtParenKeyword := func(word string) bool {
+		switch word {
+		case "if", "while", "for", "with":
+			return true
+		default:
+			return false
+		}
+	}
+
+	// Track parenthesized statement headers (if/while/for/with, including `for await (...)`)
+	// so the closing ')' allows a following regex literal (e.g. `if (cond) /'/.test(s)`).
+	var parenStack []bool
+	stmtParenPending := false
+	prevWasFor := false
+	afterDot := false
 
 	// Quote state survives line breaks so a backslash line continuation inside '...' or "..."
 	// keeps the next line verbatim (trimming it would change the string's value).
@@ -56,8 +71,12 @@ func Compact(src []byte) ([]byte, error) {
 		defer func() {
 			if inSingle || inDouble {
 				verbatimNext = true
-				if !strings.HasSuffix(s, "\\") {
-					// Not a continuation: unterminated literal (or a misparse). Don't let it leak further.
+				bs := 0
+				for j := len(s) - 1; j >= 0 && s[j] == '\\'; j-- {
+					bs++
+				}
+				if bs%2 == 0 {
+					// Not a continuation (even number of trailing backslashes): unterminated literal or misparse. Don't let it leak further.
 					inSingle, inDouble = false, false
 				}
 			}
@@ -84,11 +103,17 @@ func Compact(src []byte) ([]byte, error) {
 				if c == '`' {
 					tplStack = tplStack[:len(tplStack)-1]
 					regexAllowed = false
+					stmtParenPending = false
+					prevWasFor = false
+					afterDot = false
 					continue
 				}
 				if c == '$' && i+1 < len(s) && s[i+1] == '{' {
 					tplStack[len(tplStack)-1] = 0
 					regexAllowed = true
+					stmtParenPending = false
+					prevWasFor = false
+					afterDot = false
 					i++
 					continue
 				}
@@ -143,6 +168,9 @@ func Compact(src []byte) ([]byte, error) {
 				}
 			}
 			if c == '/' {
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 				if regexAllowed {
 					inRegex = true
 					inRegexClass = false
@@ -156,31 +184,68 @@ func Compact(src []byte) ([]byte, error) {
 				for i+1 < len(s) && isIdentPart(s[i+1]) {
 					i++
 				}
-				regexAllowed = isRegexKeyword(s[start : i+1])
+				word := s[start : i+1]
+				isProp := afterDot
+				afterDot = false
+				if isProp {
+					regexAllowed = false
+					stmtParenPending = false
+					prevWasFor = false
+				} else {
+					regexAllowed = isRegexKeyword(word)
+					if isStmtParenKeyword(word) {
+						stmtParenPending = true
+						prevWasFor = (word == "for")
+					} else if word == "await" && prevWasFor {
+						stmtParenPending = true
+						prevWasFor = false
+					} else {
+						stmtParenPending = false
+						prevWasFor = false
+					}
+				}
 				continue
 			}
 			if c >= '0' && c <= '9' {
 				regexAllowed = false
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 				continue
 			}
 			if (c == '+' || c == '-') && i+1 < len(s) && s[i+1] == c {
 				// Postfix ++ / -- followed by '/' is division (e.g. a++ / b).
 				regexAllowed = false
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 				i++
 				continue
 			}
 			switch c {
 			case '\'':
 				inSingle = true
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 			case '"':
 				inDouble = true
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 			case '`':
 				tplStack = append(tplStack, -1)
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 			case '{':
 				if len(tplStack) > 0 && tplStack[len(tplStack)-1] >= 0 {
 					tplStack[len(tplStack)-1]++
 				}
 				regexAllowed = true
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 			case '}':
 				if len(tplStack) > 0 && tplStack[len(tplStack)-1] >= 0 {
 					if tplStack[len(tplStack)-1] == 0 {
@@ -192,10 +257,47 @@ func Compact(src []byte) ([]byte, error) {
 				} else {
 					regexAllowed = true
 				}
-			case '(', '[', ',', ';', ':', '=', '!', '&', '|', '?', '+', '-', '*', '%', '^', '~', '<', '>':
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
+			case '(':
+				parenStack = append(parenStack, stmtParenPending)
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 				regexAllowed = true
-			case ')', ']', '.':
+			case ')':
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
+				if len(parenStack) > 0 {
+					isStmtParen := parenStack[len(parenStack)-1]
+					parenStack = parenStack[:len(parenStack)-1]
+					regexAllowed = isStmtParen
+				} else {
+					regexAllowed = false
+				}
+			case '.':
+				stmtParenPending = false
+				prevWasFor = false
+				if i+2 < len(s) && s[i+1] == '.' && s[i+2] == '.' {
+					afterDot = false
+					regexAllowed = true
+					i += 2
+				} else {
+					afterDot = true
+					regexAllowed = false
+				}
+			case '[', ',', ';', ':', '=', '!', '&', '|', '?', '+', '-', '*', '%', '^', '~', '<', '>':
+				regexAllowed = true
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
+			case ']':
 				regexAllowed = false
+				stmtParenPending = false
+				prevWasFor = false
+				afterDot = false
 			}
 		}
 	}
@@ -220,14 +322,14 @@ func Compact(src []byte) ([]byte, error) {
 			advanceState(line)
 			continue
 		}
-		trimmed := strings.TrimSpace(line)
+		trimmed := strings.TrimLeft(line, " \t\r")
 		if strippingBlockComment {
 			endIdx := strings.Index(trimmed, "*/")
 			if endIdx < 0 {
 				continue
 			}
 			strippingBlockComment = false
-			trimmed = strings.TrimSpace(trimmed[endIdx+2:])
+			trimmed = strings.TrimLeft(trimmed[endIdx+2:], " \t\r")
 			if trimmed == "" {
 				continue
 			}
@@ -236,12 +338,15 @@ func Compact(src []byte) ([]byte, error) {
 			if trimmed == "" {
 				continue
 			}
+			advanceState(trimmed)
+			if !inTemplateText() {
+				trimmed = strings.TrimRight(trimmed, " \t\r")
+			}
 			if !first {
 				out.WriteByte('\n')
 			}
 			out.WriteString(trimmed)
 			first = false
-			advanceState(trimmed)
 			continue
 		}
 		if trimmed == "" {
@@ -257,17 +362,20 @@ func Compact(src []byte) ([]byte, error) {
 				trimmed = ""
 				break
 			}
-			trimmed = strings.TrimSpace(trimmed[2+endIdx+2:])
+			trimmed = strings.TrimLeft(trimmed[2+endIdx+2:], " \t\r")
 		}
 		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
 			continue
+		}
+		advanceState(trimmed)
+		if !inTemplateText() {
+			trimmed = strings.TrimRight(trimmed, " \t\r")
 		}
 		if !first {
 			out.WriteByte('\n')
 		}
 		out.WriteString(trimmed)
 		first = false
-		advanceState(trimmed)
 	}
 	if len(tplStack) != 0 || inBlockComment || strippingBlockComment || inSingle || inDouble {
 		return nil, fmt.Errorf("unbalanced JS state after compaction (tplDepth=%d, inBlockComment=%v, strippingBlockComment=%v, inString=%v)",

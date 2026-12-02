@@ -14,6 +14,8 @@ const {
   isKnownSettingsTabLabel,
   shouldDeactivateOnSidebarClick,
   computeNativeLayoutMetrics,
+  computePaneWidthCompensation,
+  APP_MENU_HINT_RE,
   sanitizeNativeStyleTokens,
   computeSliderRatio,
   computePaneCornerRadii,
@@ -253,6 +255,17 @@ assert.strictEqual(sanitized.sliderValColor, 'rgb(10, 10, 12)');
 assert.strictEqual(sanitized.groupBg, 'rgb(255, 255, 255)');
 assert.strictEqual(sanitized.fg, undefined);
 assert.strictEqual(sanitized.pillSize, undefined);
+
+const badColors = sanitizeNativeStyleTokens({
+  secColor: 'rgb(1, 2, 3); background: url(evil)',
+  groupBg: 'red { color: blue }',
+  border: '<script>alert(1)</script>',
+  accent: 'a'.repeat(121)
+});
+assert.strictEqual(badColors.secColor, undefined, 'pickColor must reject semicolons');
+assert.strictEqual(badColors.groupBg, undefined, 'pickColor must reject braces');
+assert.strictEqual(badColors.border, undefined, 'pickColor must reject angle brackets');
+assert.strictEqual(badColors.accent, undefined, 'pickColor must reject strings longer than 120 chars');
 
 // 2b2. Custom native slider ratio helper & CSS regression checks
 assert.strictEqual(computeSliderRatio(0, 0, 1), 0);
@@ -512,5 +525,37 @@ assert.ok(hookSrc.includes('function isFrameAlive(frame)'), 'child frame registr
 assert.strictEqual((settingsSrc.match(/\[data-radix-popper-content-wrapper\], \[data-browser-occluder\]/g) || []).length, 3, 'Hub title-bar dropdown (data-browser-occluder, no role=menu, inside #root) must be detected as an app menu by the observer and the fallback query');
 assert.ok(settingsSrc.includes('padLeft: padLeft + outerPadL'), 'native container hints must keep outer horizontal padding above the max-width ancestor');
 assert.ok(settingsSrc.includes('paneClientW >= maxWNum + rightGutter)'), 'centered compensation threshold must use a single right gutter');
+
+// 9. Regression: pane width compensation (left-aligned wide, left-aligned overflow, centered 3-segment)
+const leftWideComp = computePaneWidthCompensation(900, 9, { maxWidth: '576px', marginLeft: '32px', marginRight: 'auto' });
+assert.deepStrictEqual(leftWideComp, { centerComp: 0, prComp: 0 }, 'left-aligned wide layout must not inflate .agl-inner width by rightGutter');
+const leftPartialOverflow = computePaneWidthCompensation(604, 9, { maxWidth: '576px', marginLeft: '32px', marginRight: 'auto' });
+assert.deepStrictEqual(leftPartialOverflow, { centerComp: 0, prComp: 4 }, 'left-aligned layout should only compensate actual overflow');
+const leftFullOverflow = computePaneWidthCompensation(550, 9, { maxWidth: '576px', marginLeft: '32px', marginRight: 'auto' });
+assert.deepStrictEqual(leftFullOverflow, { centerComp: 0, prComp: 9 }, 'left-aligned full overflow should clamp prComp to rightGutter');
+
+const centeredWideComp = computePaneWidthCompensation(800, 9, { maxWidth: '720px', marginLeft: 'auto', marginRight: 'auto' });
+assert.deepStrictEqual(centeredWideComp, { centerComp: 9, prComp: 0 }, 'centered wide layout uses full rightGutter centerComp');
+const centeredTransComp = computePaneWidthCompensation(724, 9, { maxWidth: '720px', marginLeft: 'auto', marginRight: 'auto' });
+assert.deepStrictEqual(centeredTransComp, { centerComp: 6.5, prComp: 2.5 }, 'centered transition band must split compensation without over-expanding width');
+const centeredNarrowEdge = computePaneWidthCompensation(716, 9, { maxWidth: '720px', marginLeft: 'auto', marginRight: 'auto' });
+assert.deepStrictEqual(centeredNarrowEdge, { centerComp: 2.5, prComp: 6.5 }, 'centered narrow upper edge must keep zero overflow inflation');
+const centeredNarrowFull = computePaneWidthCompensation(600, 9, { maxWidth: '720px', marginLeft: 'auto', marginRight: 'auto' });
+assert.deepStrictEqual(centeredNarrowFull, { centerComp: 0, prComp: 9 }, 'centered narrow viewport below maxWNum - rightGutter uses prComp = rightGutter');
+
+// 10. Regression: APP_MENU_HINT_RE matches non-idle updater states
+for (const label of [
+  'Check for Updates',
+  'Checking for Updates...',
+  'Downloading Update',
+  'Restart to Update',
+  '检查更新',
+  '正在检查更新中',
+  '正在下载更新',
+  '重启以更新',
+  '重启以完成更新'
+]) {
+  assert.ok(APP_MENU_HINT_RE.test(label), `APP_MENU_HINT_RE must match "${label}"`);
+}
 
 console.log('ALL JS LAUNCHER SETTINGS & HOOK TESTS PASSED');

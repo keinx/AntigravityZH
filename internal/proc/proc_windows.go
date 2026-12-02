@@ -16,6 +16,7 @@ var (
 	enumCloseOnce   sync.Once
 	enumCloseCB     uintptr
 	enumCloseTarget map[uint32]struct{}
+	enumClosePosted int
 )
 
 func getEnumCloseCallback() uintptr {
@@ -24,7 +25,9 @@ func getEnumCloseCallback() uintptr {
 			var wpid uint32
 			procGetWindowThreadPID.Call(hwnd, uintptr(unsafe.Pointer(&wpid)))
 			if _, ok := enumCloseTarget[wpid]; ok {
-				procPostMessageW.Call(hwnd, wmClose, 0, 0)
+				if r, _, _ := procPostMessageW.Call(hwnd, wmClose, 0, 0); r != 0 {
+					enumClosePosted++
+				}
 			}
 			return 1
 		})
@@ -112,17 +115,21 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 	// Send WM_CLOSE to all top-level windows owned by target PIDs using a single reusable callback.
 	enumCloseMu.Lock()
 	enumCloseTarget = pidSet
+	enumClosePosted = 0
 	procEnumWindows.Call(getEnumCloseCallback(), 0)
+	posted := enumClosePosted
 	enumCloseTarget = nil
 	enumCloseMu.Unlock()
 
-	deadline := time.Now().Add(timeout)
-	for wait := pollStart; time.Now().Before(deadline); wait = nextPoll(wait) {
-		remaining, findErr := FindPIDsByName(exeName)
-		if findErr == nil && len(remaining) == 0 {
-			return nil
+	if posted > 0 {
+		deadline := time.Now().Add(timeout)
+		for wait := pollStart; time.Now().Before(deadline); wait = nextPoll(wait) {
+			remaining, findErr := FindPIDsByName(exeName)
+			if findErr == nil && len(remaining) == 0 {
+				return nil
+			}
+			time.Sleep(wait)
 		}
-		time.Sleep(wait)
 	}
 
 	// Force terminate any lingering processes concurrently, then reap in a shared loop.

@@ -3,6 +3,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 const { createTranslator } = require('./renderer_i18n.js');
 
 const dict = JSON.parse(fs.readFileSync(path.join(__dirname, 'dict_zh_cn.json'), 'utf8'));
@@ -162,6 +163,596 @@ const { translateString: txWithCache } = createTranslator(dict, {
 });
 assert.strictEqual(txWithCache('Google Docs', false, false), null);
 assert.strictEqual(txWithCache('Read and edit your documents easily.', false, true), '轻松阅读和编辑您的文档。');
+
+// Dictionary fixes & cleanup assertions (Batch 3).
+assert.strictEqual(dict.menus['Paste and Match Style'], '粘贴并匹配样式');
+assert.strictEqual(dict.exact['MCP'], undefined);
+assert.strictEqual(translateString('2 active conversations and 1 archived conversation.', false), '2 个活跃对话和 1 个已归档对话。');
+assert.strictEqual(translateString('2 active conversations.', false), '2 个活跃对话。');
+assert.strictEqual(translateString('1 archived conversation.', false), '1 个已归档对话。');
+assert.strictEqual(translateString('2 active conversations', false), '2 个活跃对话');
+assert.strictEqual(translateString('Running build', false), '正在运行 build');
+assert.strictEqual(translateString('Running npm test', false), '正在运行 npm test');
+assert.strictEqual(
+  translateString('Guidelines for interacting with GitHub and request permissions from the user when needed', false),
+  '与 GitHub 交互的指南，并在命令因环境权限受限失败时向用户请求授权。'
+);
+
+// Verify the 3 tightened conversation-count regexes carry literal "." suffix filters.
+const { patterns: compiledPatterns } = createTranslator(dict);
+for (const reStr of [
+  '^(\\d+)\\s+active conversations? and (\\d+)\\s+archived conversations?\\.$',
+  '^(\\d+)\\s+active conversations?\\.$',
+  '^(\\d+)\\s+archived conversations?\\.$'
+]) {
+  const match = compiledPatterns.find((p) => p.re && p.re.source === reStr);
+  assert.ok(match, 'expected pattern ' + reStr);
+  assert.strictEqual(match.suffix, '.', 'pattern should extract "." literal suffix: ' + reStr);
+}
+
+// --- Lightweight DOM harness for renderer_i18n runtime regression tests ---
+function createMockDomEnv(customDict, customCache, config) {
+  let activeObserver = null;
+  let rafQueue = [];
+  let dialogQueryCount = 0;
+  let dialogClosestCount = 0;
+  let mainQueryCount = 0;
+  let openDialogEl = null;
+  const weakRefCounts = new WeakMap();
+
+  class CountingWeakRef extends WeakRef {
+    constructor(target) {
+      super(target);
+      weakRefCounts.set(target, (weakRefCounts.get(target) || 0) + 1);
+    }
+  }
+
+  class MockNode {
+    constructor(nodeType) {
+      this.nodeType = nodeType;
+      this.parentNode = null;
+      this.childNodes = [];
+    }
+    get parentElement() {
+      return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null;
+    }
+    get isConnected() {
+      let p = this;
+      while (p) {
+        if (p === body) return true;
+        p = p.parentNode;
+      }
+      return false;
+    }
+    get previousSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.childNodes.indexOf(this);
+      return idx > 0 ? this.parentNode.childNodes[idx - 1] : null;
+    }
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const idx = this.parentNode.childNodes.indexOf(this);
+      return idx >= 0 && idx + 1 < this.parentNode.childNodes.length ? this.parentNode.childNodes[idx + 1] : null;
+    }
+  }
+
+  class MockText extends MockNode {
+    constructor(val) {
+      super(3);
+      this._val = val;
+      this.writeCount = 0;
+    }
+    get nodeValue() { return this._val; }
+    set nodeValue(v) {
+      this._val = String(v);
+      this.writeCount++;
+    }
+  }
+
+  class MockElement extends MockNode {
+    constructor(tagName) {
+      super(1);
+      this.tagName = String(tagName || 'DIV').toUpperCase();
+      this.isContentEditable = false;
+      this._attrs = new Map();
+    }
+    appendChild(child) {
+      if (child.parentNode) child.parentNode.removeChild(child);
+      child.parentNode = this;
+      this.childNodes.push(child);
+      return child;
+    }
+    insertBefore(child, refChild) {
+      if (!refChild) return this.appendChild(child);
+      if (child.parentNode) child.parentNode.removeChild(child);
+      const idx = this.childNodes.indexOf(refChild);
+      if (idx < 0) return this.appendChild(child);
+      child.parentNode = this;
+      this.childNodes.splice(idx, 0, child);
+      return child;
+    }
+    removeChild(child) {
+      const idx = this.childNodes.indexOf(child);
+      if (idx >= 0) {
+        this.childNodes.splice(idx, 1);
+        child.parentNode = null;
+      }
+      return child;
+    }
+    hasAttributes() { return this._attrs.size > 0; }
+    getAttribute(name) { return this._attrs.has(name) ? this._attrs.get(name) : null; }
+    setAttribute(name, val) { this._attrs.set(name, String(val)); }
+    matches(sel) {
+      if (!sel) return false;
+      const parts = sel.split(',').map((s) => s.trim()).filter(Boolean);
+      for (const p of parts) {
+        if (/^[a-z0-9]+$/i.test(p) && this.tagName === p.toUpperCase()) return true;
+        if (p.startsWith('.')) {
+          const cls = (this.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+          if (cls.includes(p.slice(1))) return true;
+        }
+        const attrEq = /^\[([^=\]]+)="([^"]*)"\]$/.exec(p);
+        if (attrEq && this.getAttribute(attrEq[1]) === attrEq[2]) return true;
+        const attrHas = /^\[([^\]]+)\]$/.exec(p);
+        if (attrHas && this._attrs.has(attrHas[1])) return true;
+      }
+      return false;
+    }
+    closest(sel) {
+      if (sel && sel.includes('[role="dialog"]')) dialogClosestCount++;
+      let cur = this;
+      while (cur && cur.nodeType === 1) {
+        if (cur.matches(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    querySelector(sel) {
+      if (sel && sel.includes('[role="dialog"]')) {
+        dialogQueryCount++;
+        return openDialogEl;
+      }
+      const stack = [...this.childNodes];
+      while (stack.length) {
+        const n = stack.shift();
+        if (n.nodeType === 1) {
+          if (n.matches(sel)) return n;
+          stack.unshift(...n.childNodes);
+        }
+      }
+      return null;
+    }
+  }
+
+  const body = new MockElement('BODY');
+  const main = new MockElement('MAIN');
+  body.appendChild(main);
+
+  const NodeFilter = {
+    SHOW_ELEMENT: 1,
+    SHOW_TEXT: 4,
+    FILTER_ACCEPT: 1,
+    FILTER_REJECT: 2,
+    FILTER_SKIP: 3
+  };
+
+  function createTreeWalker(root, whatToShow, filter) {
+    const list = [];
+    const visit = (node) => {
+      for (const child of [...node.childNodes]) {
+        const matchType =
+          (child.nodeType === 1 && (whatToShow & NodeFilter.SHOW_ELEMENT)) ||
+          (child.nodeType === 3 && (whatToShow & NodeFilter.SHOW_TEXT));
+        if (matchType) {
+          const decision = filter && typeof filter.acceptNode === 'function'
+            ? filter.acceptNode(child)
+            : NodeFilter.FILTER_ACCEPT;
+          if (decision === NodeFilter.FILTER_REJECT) continue;
+          if (decision === NodeFilter.FILTER_ACCEPT) list.push(child);
+        }
+        if (child.nodeType === 1) visit(child);
+      }
+    };
+    visit(root);
+    let idx = 0;
+    return { nextNode: () => (idx < list.length ? list[idx++] : null) };
+  }
+
+  class MockMutationObserver {
+    constructor(cb) {
+      this._cb = cb;
+      this.observing = false;
+      activeObserver = this;
+    }
+    observe() { this.observing = true; }
+    disconnect() { this.observing = false; }
+    dispatch(records) {
+      if (this.observing) this._cb(records);
+    }
+  }
+
+  const document = {
+    title: 'Antigravity',
+    readyState: 'complete',
+    body,
+    createTreeWalker,
+    querySelector: (sel) => {
+      if (sel && sel.includes('[role="dialog"]')) {
+        dialogQueryCount++;
+        return openDialogEl;
+      }
+      if (sel && sel.includes('main')) {
+        mainQueryCount++;
+      }
+      return body.querySelector(sel);
+    },
+    addEventListener: () => {}
+  };
+  const location = { protocol: 'http:', hostname: '127.0.0.1', pathname: '/', hash: '' };
+  const window = { document, location };
+  const sandbox = {
+    window,
+    document,
+    location,
+    NodeFilter,
+    MutationObserver: MockMutationObserver,
+    WeakRef: CountingWeakRef,
+    WeakMap,
+    WeakSet,
+    Set,
+    Map,
+    Date,
+    Object,
+    Array,
+    RegExp,
+    Boolean,
+    String,
+    Math,
+    JSON,
+    console: { debug: () => {}, log: () => {}, warn: () => {}, error: () => {} },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    requestAnimationFrame: (fn) => { rafQueue.push(fn); return rafQueue.length; },
+    __AGL_I18N_INIT__: {
+      dict: customDict,
+      cache: customCache || {},
+      config: config || { enabled: true, autoTranslate: true },
+      allowFrame: true
+    }
+  };
+  vm.runInNewContext(i18nSrc, sandbox);
+
+  function flushRaf() {
+    while (rafQueue.length > 0) {
+      const q = rafQueue;
+      rafQueue = [];
+      for (const fn of q) fn();
+    }
+  }
+
+  return {
+    api: window.__AGL_I18N__,
+    body,
+    main,
+    MockElement,
+    MockText,
+    weakRefCounts,
+    dispatchMutations: (recs) => activeObserver && activeObserver.dispatch(recs),
+    flushRaf,
+    resetDialogCounters: () => { dialogQueryCount = 0; dialogClosestCount = 0; mainQueryCount = 0; },
+    getDialogCounters: () => ({ dialogQueryCount, dialogClosestCount, mainQueryCount }),
+    setOpenDialog: (el) => { openDialogEl = el; }
+  };
+}
+
+// Regression Test 1: trackedTextRefs WeakRef deduplication & prune cleanup.
+{
+  const env = createMockDomEnv(dict);
+  const div = new env.MockElement('DIV');
+  const timerNode = new env.MockText('Thinking for 1s');
+  div.appendChild(timerNode);
+  env.main.appendChild(div);
+
+  for (let sec = 1; sec <= 10; sec++) {
+    timerNode.nodeValue = `Thinking for ${sec}s`;
+    env.api.translateNode(timerNode);
+    assert.strictEqual(timerNode.nodeValue, `已思考 ${sec} 秒`);
+  }
+  assert.strictEqual(
+    env.weakRefCounts.get(timerNode),
+    1,
+    're-translating the same live text node must NOT allocate duplicate WeakRef entries'
+  );
+
+  // Disabling restores original text and resets trackedTextNodes; re-enabling tracks cleanly once.
+  env.api.applyConfig({ enabled: false });
+  assert.strictEqual(timerNode.nodeValue, 'Thinking for 10s');
+  env.api.applyConfig({ enabled: true });
+  assert.strictEqual(timerNode.nodeValue, '已思考 10 秒');
+  assert.strictEqual(env.weakRefCounts.get(timerNode), 2);
+
+  // Disconnected node removed by pruneWeakRefs can be re-tracked when reconnected.
+  const transient = new env.MockText('Settings');
+  div.appendChild(transient);
+  env.api.translateNode(transient);
+  assert.strictEqual(env.weakRefCounts.get(transient), 1);
+  div.removeChild(transient);
+
+  // Trigger pruneWeakRefs by translating 1030 distinct connected text nodes.
+  const bulk = new env.MockElement('DIV');
+  env.main.appendChild(bulk);
+  for (let i = 0; i < 1030; i++) {
+    bulk.appendChild(new env.MockText('Settings'));
+  }
+  env.api.translateNode(bulk);
+
+  // Reconnect transient node and mutate it so it re-translates; trackedTextNodes must have deleted it on prune.
+  transient.nodeValue = 'Appearance';
+  div.appendChild(transient);
+  env.api.translateNode(transient);
+  assert.strictEqual(transient.nodeValue, '外观');
+  assert.strictEqual(env.weakRefCounts.get(transient), 2, 'pruned disconnected node must be re-trackable on reconnect');
+}
+
+// Regression Test 2: mergedRunNodes isolation & stale merged run cleanup.
+{
+  const testDict = {
+    exact: { Settings: '设置', Browser: '浏览器' },
+    patterns: [
+      { regex: '^Open\\s+Settings$', replace: '打开设置' },
+      { regex: '^(\\d+)%\\s+left$', flags: 'i', replace: '剩余 $1%' },
+      { regex: '^Resets in\\s+(\\d+)d\\s+(\\d+)h$', flags: 'i', replace: '距重置还有 $1 天 $2 小时' },
+      { regex: '^Resets in\\s+(\\d+)d$', flags: 'i', replace: '距重置还有 $1 天' }
+    ]
+  };
+  const env = createMockDomEnv(testDict);
+
+  // 2a: Individually translated sibling is NOT clobbered when adjacent text node mutates.
+  const p1 = new env.MockElement('P');
+  const s0 = new env.MockText('Settings');
+  const s1 = new env.MockText('alpha');
+  p1.appendChild(s0);
+  p1.appendChild(s1);
+  env.main.appendChild(p1);
+  env.api.translateNode(p1);
+  assert.strictEqual(s0.nodeValue, '设置');
+  assert.strictEqual(s1.nodeValue, 'alpha');
+
+  const writesBefore = s0.writeCount;
+  s1.nodeValue = 'beta';
+  env.dispatchMutations([{ type: 'characterData', target: s1 }]);
+  env.flushRaf();
+  assert.strictEqual(s0.nodeValue, '设置');
+  assert.strictEqual(s0.writeCount, writesBefore, 'individually translated sibling must not be rewritten/clobbered');
+
+  // 2b: Mutating a merged run node to "" restores & re-translates its sibling cleanly.
+  const p2 = new env.MockElement('P');
+  const m0 = new env.MockText('Open ');
+  const m1 = new env.MockText('Settings');
+  p2.appendChild(m0);
+  p2.appendChild(m1);
+  env.main.appendChild(p2);
+  env.api.translateNode(p2);
+  assert.strictEqual(m0.nodeValue, '打开设置');
+  assert.strictEqual(m1.nodeValue, '');
+
+  m0.nodeValue = '';
+  env.dispatchMutations([{ type: 'characterData', target: m0 }]);
+  env.flushRaf();
+  assert.strictEqual(m0.nodeValue, '');
+  assert.strictEqual(m1.nodeValue, '设置', 'emptying first merged node must restore & re-translate remaining sibling');
+
+  // 2c: Removing second node of a 2-node merged run restores remaining first node (no stale merged Chinese).
+  const p3 = new env.MockElement('P');
+  const r0 = new env.MockText('97');
+  const r1 = new env.MockText('% left');
+  p3.appendChild(r0);
+  p3.appendChild(r1);
+  env.main.appendChild(p3);
+  env.api.translateNode(p3);
+  assert.strictEqual(r0.nodeValue, '剩余 97%');
+  assert.strictEqual(r1.nodeValue, '');
+
+  p3.removeChild(r1);
+  env.dispatchMutations([{ type: 'childList', target: p3, addedNodes: [], removedNodes: [r1] }]);
+  env.flushRaf();
+  assert.strictEqual(r0.nodeValue, '97', 'removing merged sibling must restore remaining node instead of keeping stale merged text');
+
+  // 2d: Removing first node of a 2-node merged run restores & translates remaining blanked sibling.
+  const p4 = new env.MockElement('P');
+  const q0 = new env.MockText('Open ');
+  const q1 = new env.MockText('Settings');
+  p4.appendChild(q0);
+  p4.appendChild(q1);
+  env.main.appendChild(p4);
+  env.api.translateNode(p4);
+  assert.strictEqual(q0.nodeValue, '打开设置');
+  assert.strictEqual(q1.nodeValue, '');
+
+  p4.removeChild(q0);
+  env.dispatchMutations([{ type: 'childList', target: p4, addedNodes: [], removedNodes: [q0] }]);
+  env.flushRaf();
+  assert.strictEqual(q1.nodeValue, '设置', 'removing lead merged node must restore & re-translate remaining blanked sibling');
+
+  // 2e: Removing 3rd node of a 3-node merged run re-evaluates remaining 2 nodes cleanly.
+  const p5 = new env.MockElement('P');
+  const t0 = new env.MockText('Resets in ');
+  const t1 = new env.MockText('6d');
+  const t2 = new env.MockText(' 20h');
+  p5.appendChild(t0);
+  p5.appendChild(t1);
+  p5.appendChild(t2);
+  env.main.appendChild(p5);
+  env.api.translateNode(p5);
+  assert.strictEqual(t0.nodeValue, '距重置还有 6 天 20 小时');
+  assert.strictEqual(t1.nodeValue, '');
+  assert.strictEqual(t2.nodeValue, '');
+
+  p5.removeChild(t2);
+  env.dispatchMutations([{ type: 'childList', target: p5, addedNodes: [], removedNodes: [t2] }]);
+  env.flushRaf();
+  assert.strictEqual(t0.nodeValue, '距重置还有 6 天');
+  assert.strictEqual(t1.nodeValue, '');
+}
+
+// Regression Test 3: isOnPluginPageCached() must NOT stale-cache false across passes,
+// and applyConfig must invalidate the plugin-page cache.
+{
+  const desc = 'A helpful plugin description for testing.';
+  const env = createMockDomEnv(
+    { exact: {}, patterns: [] },
+    { [desc]: '用于测试的插件描述。' },
+    { enabled: true, autoTranslate: true }
+  );
+
+  // Pass 1: Not on plugin page (Chat view, same SPA route "/").
+  const header = new env.MockElement('DIV');
+  const headerText = new env.MockText('Chat');
+  header.appendChild(headerText);
+  env.main.appendChild(header);
+
+  const pChat = new env.MockElement('P');
+  const chatDesc = new env.MockText(desc);
+  pChat.appendChild(chatDesc);
+  env.main.appendChild(pChat);
+  env.api.translateNode(pChat);
+  assert.strictEqual(chatDesc.nodeValue, desc, 'must not auto-translate outside plugin page');
+
+  // Pass 2 immediately (same ms, same route "/", well within 400ms): SPA switches to Marketplace.
+  headerText.nodeValue = 'Marketplace Overview';
+  const pMarket = new env.MockElement('P');
+  const marketDesc = new env.MockText(desc);
+  pMarket.appendChild(marketDesc);
+  env.main.appendChild(pMarket);
+  env.api.translateNode(pMarket);
+  assert.strictEqual(
+    marketDesc.nodeValue,
+    '用于测试的插件描述。',
+    'isOnPluginPageCached must not stale-cache false across passes'
+  );
+
+  // Verify applyConfig toggling autoTranslate invalidates positive cache when leaving Marketplace.
+  env.api.applyConfig({ autoTranslate: false });
+  headerText.nodeValue = 'Chat';
+  const pChat2 = new env.MockElement('P');
+  const chatDesc2 = new env.MockText(desc);
+  pChat2.appendChild(chatDesc2);
+  env.main.appendChild(pChat2);
+  env.api.applyConfig({ autoTranslate: true });
+  assert.strictEqual(chatDesc2.nodeValue, desc, 'applyConfig toggle must invalidate plugin-page cache');
+}
+
+// Regression Test 4: hasOpenDialogInPass() short-circuits closest(DIALOG_SELECTOR) when no dialog is open.
+{
+  const env = createMockDomEnv({ exact: {}, patterns: [] }, {}, { enabled: true, autoTranslate: true });
+  const container = new env.MockElement('DIV');
+  for (let i = 0; i < 5; i++) {
+    const p = new env.MockElement('P');
+    p.appendChild(new env.MockText('Some unmatched streaming English sentence number ' + i + '.'));
+    container.appendChild(p);
+  }
+  env.main.appendChild(container);
+  env.resetDialogCounters();
+  env.api.translateNode(container);
+  const counts = env.getDialogCounters();
+  assert.strictEqual(counts.dialogClosestCount, 0, 'must not call closest(DIALOG_SELECTOR) when no dialog is open');
+  assert.strictEqual(counts.dialogQueryCount, 1, 'must query DIALOG_SELECTOR at most once per pass');
+}
+
+// Regression Test 5: Inserting an Element between two mergedRunNodes text nodes restores & re-translates cleanly.
+{
+  const testDict = {
+    exact: { Settings: '设置' },
+    patterns: [{ regex: '^Open\\s+Settings$', replace: '打开设置' }]
+  };
+  const env = createMockDomEnv(testDict);
+  const p = new env.MockElement('P');
+  const m0 = new env.MockText('Open ');
+  const m1 = new env.MockText('Settings');
+  p.appendChild(m0);
+  p.appendChild(m1);
+  env.main.appendChild(p);
+  env.api.translateNode(p);
+  assert.strictEqual(m0.nodeValue, '打开设置');
+  assert.strictEqual(m1.nodeValue, '');
+
+  const sep = new env.MockElement('SPAN');
+  p.insertBefore(sep, m1);
+  env.dispatchMutations([{ type: 'childList', target: p, addedNodes: [sep], removedNodes: [] }]);
+  env.flushRaf();
+  assert.strictEqual(m0.nodeValue, 'Open ', 'inserting an element between merged text nodes must restore the first node');
+  assert.strictEqual(m1.nodeValue, '设置', 'inserting an element between merged text nodes must restore & re-translate the second node');
+}
+
+// Regression Test 6: trackedAttrNodes detach/reattach still restores attribute on restoreOriginalDom().
+{
+  const env = createMockDomEnv({
+    exact: {},
+    attributes: { 'Search...': '搜索...', 'Filter...': '筛选...' },
+    patterns: []
+  });
+  const input = new env.MockElement('INPUT');
+  input.setAttribute('placeholder', 'Search...');
+  env.main.appendChild(input);
+  env.api.translateNode(input);
+  assert.strictEqual(input.getAttribute('placeholder'), '搜索...');
+  assert.strictEqual(env.weakRefCounts.get(input), 1);
+
+  // Detach and trigger pruneWeakRefs on trackedAttrRefs (> 512 distinct elements).
+  env.main.removeChild(input);
+  const bulk = new env.MockElement('DIV');
+  env.main.appendChild(bulk);
+  for (let i = 0; i < 520; i++) {
+    const el = new env.MockElement('INPUT');
+    el.setAttribute('placeholder', 'Search...');
+    bulk.appendChild(el);
+  }
+  env.api.translateNode(bulk);
+
+  // Reattach and translate another attribute value; trackedAttrNodes must allow re-tracking.
+  input.setAttribute('placeholder', 'Filter...');
+  env.main.appendChild(input);
+  env.api.translateNode(input);
+  assert.strictEqual(input.getAttribute('placeholder'), '筛选...');
+  assert.strictEqual(env.weakRefCounts.get(input), 2, 'pruned detached element must be re-tracked on reattach');
+
+  // Disabling i18n must restore the reattached element's attribute.
+  env.api.applyConfig({ enabled: false });
+  assert.strictEqual(input.getAttribute('placeholder'), 'Filter...', 'restoreOriginalDom must restore reattached element attribute');
+}
+
+// Regression Test 7: isInPluginPageContext short-circuits on .chat-message without querying main or dialog.
+{
+  const env = createMockDomEnv({ exact: {}, patterns: [] }, {}, { enabled: true, autoTranslate: true });
+  const chatMsg = new env.MockElement('DIV');
+  chatMsg.setAttribute('class', 'chat-message');
+  const p = new env.MockElement('P');
+  p.appendChild(new env.MockText('Some streaming English reply inside a chat message.'));
+  chatMsg.appendChild(p);
+  env.main.appendChild(chatMsg);
+
+  env.resetDialogCounters();
+  env.api.translateNode(chatMsg);
+  const counts = env.getDialogCounters();
+  assert.strictEqual(counts.mainQueryCount, 0, 'isInPluginPageContext must short-circuit on .chat-message without querying main');
+}
+
+// Regression Test 8: extractBucket hardening for unescaped pipes, brace quantifiers, and optional leading digits.
+{
+  const { translateString: txHard } = createTranslator({
+    exact: {},
+    patterns: [
+      { regex: '^foo|bar$', replace: '命中管道' },
+      { regex: '^a{0,1}bc$', replace: '命中花括号' },
+      { regex: '^\\d?items$', replace: '命中可选数字' },
+      { regex: '^(\\d{0,2})boxes$', replace: '命中零次数字' }
+    ]
+  });
+  assert.strictEqual(txHard('bar', false), '命中管道');
+  assert.strictEqual(txHard('bc', false), '命中花括号');
+  assert.strictEqual(txHard('items', false), '命中可选数字');
+  assert.strictEqual(txHard('boxes', false), '命中零次数字');
+}
 
 // Performance check (5000 unmatched lookups).
 const t0 = Date.now();

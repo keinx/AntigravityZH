@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"antigravity-zh/internal/fsutil"
 	"antigravity-zh/internal/jscompact"
 )
 
@@ -31,10 +32,6 @@ func main() {
 		fmt.Fprintf(os.Stderr, "packassets error: %v\n", err)
 		os.Exit(1)
 	}
-}
-
-func safeCompactJS(src []byte) ([]byte, error) {
-	return jscompact.Compact(src)
 }
 
 func pack(dir, outPath string) error {
@@ -59,7 +56,7 @@ func pack(dir, outPath string) error {
 			}
 			data = compact.Bytes()
 		case ".js":
-			compacted, err := safeCompactJS(data)
+			compacted, err := jscompact.Compact(data)
 			if err != nil {
 				return fmt.Errorf("compact js %s: %w", srcPath, err)
 			}
@@ -85,13 +82,7 @@ func pack(dir, outPath string) error {
 		return err
 	}
 
-	tmp := fmt.Sprintf("%s.%d.tmp", outPath, os.Getpid())
-	if err := os.WriteFile(tmp, compressed.Bytes(), 0o644); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, outPath); err != nil {
-		_ = os.Remove(tmp)
+	if err := fsutil.AtomicWriteFile(outPath, compressed.Bytes(), 0o644); err != nil {
 		return err
 	}
 	fmt.Printf("Packed %d runtime assets (src %d B -> compact %d B -> flate %d B, saved %d B)\n",

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"antigravity-zh/assets"
+	"antigravity-zh/internal/fsutil"
 	"antigravity-zh/internal/launcher"
 	"antigravity-zh/internal/locator"
 	"antigravity-zh/internal/minijson"
@@ -58,14 +59,7 @@ func main() {
 		if pretty, pErr := minijson.Indent(dictBytes, "  "); pErr == nil {
 			dictBytes = append(pretty, '\n')
 		}
-		tmpPath := fmt.Sprintf("%s.%d.tmp", outPath, os.Getpid())
-		if err := os.WriteFile(tmpPath, dictBytes, 0o644); err != nil {
-			_ = os.Remove(tmpPath)
-			winui.MessageBoxError(appTitle, fmt.Sprintf("导出词库失败：%v", err))
-			os.Exit(1)
-		}
-		if err := os.Rename(tmpPath, outPath); err != nil {
-			_ = os.Remove(tmpPath)
+		if err := fsutil.AtomicWriteFile(outPath, dictBytes, 0o644); err != nil {
 			winui.MessageBoxError(appTitle, fmt.Sprintf("导出词库失败：%v", err))
 			os.Exit(1)
 		}
@@ -170,5 +164,9 @@ func getRuntimeDir() string {
 	if base := os.Getenv("LOCALAPPDATA"); base != "" {
 		return filepath.Join(base, "AntigravityZH", "runtime")
 	}
-	return filepath.Join(os.TempDir(), "AntigravityZH", "runtime")
+	dirName := "AntigravityZH"
+	if uid := os.Getuid(); uid >= 0 {
+		dirName = fmt.Sprintf("AntigravityZH-%d", uid)
+	}
+	return filepath.Join(os.TempDir(), dirName, "runtime")
 }

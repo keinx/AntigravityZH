@@ -371,7 +371,6 @@ func buildSysoFromICO(icoPath, sysoPath string) error {
 		coffHdrSize     = 20
 		secHdrSize      = 40
 		relocSize       = 10
-		symSize         = 18
 		machineAMD64    = 0x8664
 		relAMD64Addr32N = 0x0003 // IMAGE_REL_AMD64_ADDR32NB
 		secFlags        = 0x40000040 // IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ

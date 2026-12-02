@@ -23,6 +23,10 @@ VERSION="${VERSION#v}"
 if [[ -z "$VERSION" ]]; then
   VERSION="1.0.0"
 fi
+if [[ ! "$VERSION" =~ ^[0-9A-Za-z._-]+$ ]]; then
+  echo "error: invalid version string: $VERSION" >&2
+  exit 1
+fi
 
 APP_NAME="AntigravityZH"
 BUNDLE_ID="com.antigravityzh.launcher"
@@ -43,8 +47,10 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-echo "==> Packing embedded runtime assets..."
-go generate ./assets
+if [[ "${SKIP_PACK:-0}" != "1" ]]; then
+  echo "==> Packing embedded runtime assets..."
+  go generate ./assets
+fi
 
 echo "==> Building darwin/${ARCH} binary (version ${VERSION})..."
 CGO_ENABLED=0 GOOS=darwin GOARCH="$ARCH" \

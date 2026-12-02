@@ -112,6 +112,15 @@ assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: '移�
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Preview attachment', inComposer: true }), '');
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Attached image', inComposer: true }), '');
 
+// 5b. BUG-1: Stop/Cancel buttons with voice/send labels or classes must never be classified as sendVoice
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Stop voice mode', inComposer: true }), '');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Cancel send', inComposer: true }), '');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: '停止语音对话', inComposer: true }), '');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: '取消发送', inComposer: true }), '');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', className: 'lucide lucide-send', containerAria: 'Stop generating', inComposer: true }), '');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Start voice mode', inComposer: true }), 'sendVoice');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: '发送', inComposer: true }), 'sendVoice');
+
 // 6. Regression: never override direct body children's position/z-index (breaks fixed modal/dialog portals)
 const fs = require('fs');
 const path = require('path');
@@ -120,5 +129,15 @@ assert.ok(!/body\s*>\s*:not\([^)]+\)\s*\{[^}]*position\s*:\s*relative/i.test(the
   'must not force position:relative on direct body children (clobbers fixed modals)');
 assert.ok(/html\[data-aglaunch-theme-active="1"\]\s+body\s*\{[^}]*isolation\s*:\s*isolate/i.test(themeSrc),
   'active theme should isolate body stacking context instead of repositioning body children');
+assert.ok(themeSrc.includes('[data-aglaunch-skin-scope="full"]'), 'sidebar alpha override must be scoped to full-window skin');
+assert.ok(themeSrc.includes(':not([data-aglaunch-theme-composer="1"])'), 'panel/inset skin alpha rule must not override composer background');
+assert.ok(themeSrc.includes('data-aglt-sidebar'), 'sidebar descendant rules must use dedicated data-aglt-sidebar attribute');
+assert.ok(!themeSrc.includes('[data-aglaunch-theme-cta="1"] *'), 'must not use universal * selector under CTA');
+assert.ok(!THEME_BACKDROPS.pixel.includes('<pattern'), 'pixel backdrop must use lightweight CSS tiling instead of 16000-tile SVG pattern');
+assert.ok(!THEME_BACKDROPS.botanical.includes('<pattern'), 'botanical backdrop must use lightweight CSS radial-gradient tile instead of SVG pattern');
+assert.ok(/html\[data-aglaunch-theme="botanical"\]\s+#\$\{BACKDROP_ID\}\s*\{[^}]*radial-gradient\(/i.test(themeSrc), 'botanical backdrop CSS must define radial-gradient dot tile');
+assert.ok(themeSrc.includes('let hasStopBtn = false;') && themeSrc.includes('const tagSend = Boolean(rightmost && !hasStopBtn);'), 'wide Stop/Cancel button must prevent hijacking adjacent Mic button as sendVoice');
+assert.ok(themeSrc.includes('themeColorCache.clear();'), 'disabling theme must clear themeColorCache');
+assert.ok(THEME_BACKDROPS.aurora.includes('<ellipse') && !THEME_BACKDROPS.aurora.includes('fill="url(#ag_au1)"/><rect'), 'aurora backdrop must use bounded ellipses for radial gradients');
 
 console.log('ALL JS THEME ENGINE TESTS PASSED');

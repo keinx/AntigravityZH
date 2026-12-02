@@ -42,17 +42,22 @@ func CloseAndWait(exeName string, timeout time.Duration) error {
 	}
 
 	// Send SIGTERM directly so Electron exits gracefully without triggering macOS TCC Automation prompts.
+	signaled := 0
 	for _, pid := range pids {
-		_ = syscall.Kill(int(pid), syscall.SIGTERM)
+		if syscall.Kill(int(pid), syscall.SIGTERM) == nil {
+			signaled++
+		}
 	}
 
-	deadline := time.Now().Add(timeout)
-	for wait := pollStart; time.Now().Before(deadline); wait = nextPoll(wait) {
-		remaining, findErr := FindPIDsByName(exeName)
-		if findErr == nil && len(remaining) == 0 {
-			return nil
+	if signaled > 0 {
+		deadline := time.Now().Add(timeout)
+		for wait := pollStart; time.Now().Before(deadline); wait = nextPoll(wait) {
+			remaining, findErr := FindPIDsByName(exeName)
+			if findErr == nil && len(remaining) == 0 {
+				return nil
+			}
+			time.Sleep(wait)
 		}
-		time.Sleep(wait)
 	}
 
 	remaining, findErr := FindPIDsByName(exeName)

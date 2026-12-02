@@ -2,6 +2,7 @@ package inspector
 
 import (
 	"bufio"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -154,11 +155,31 @@ func PickFreePort() (int, error) {
 // It returns resumed=true once execution has been resumed so callers know whether a failed
 // process is still frozen at --inspect-brk and needs termination.
 func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed bool, err error) {
-	overallDeadline := time.Now().Add(timeout)
+	return InjectAndResumeContext(context.Background(), port, hookPath, timeout)
+}
 
-	wsURL, err := waitForInspectorWS(port, overallDeadline, timeout)
+// InjectAndResumeContext behaves like InjectAndResume while honoring ctx cancellation
+// during inspector discovery, WebSocket dial, and post-resume polling.
+func InjectAndResumeContext(ctx context.Context, port int, hookPath string, timeout time.Duration) (resumed bool, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+
+	overallDeadline := time.Now().Add(timeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(overallDeadline) {
+		overallDeadline = d
+	}
+
+	wsURL, err := waitForInspectorWS(ctx, port, overallDeadline, timeout)
 	if err != nil {
 		return false, fmt.Errorf("wait for inspector: %w", err)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return false, err
 	}
 
 	dialTimeout := time.Until(overallDeadline)
@@ -168,11 +189,16 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 	if dialTimeout > 3*time.Second {
 		dialTimeout = 3 * time.Second
 	}
-	ws, err := dialWS(wsURL, dialTimeout)
+	ws, err := dialWS(ctx, wsURL, port, dialTimeout)
 	if err != nil {
 		return false, fmt.Errorf("dial inspector ws: %w", err)
 	}
 	defer ws.Close()
+
+	stop := context.AfterFunc(ctx, func() {
+		_ = ws.conn.SetDeadline(time.Now())
+	})
+	defer stop()
 
 	_ = ws.conn.SetDeadline(overallDeadline)
 
@@ -215,6 +241,9 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 				if ackErr := waitForAck(ws, resumeID, 300*time.Millisecond); ackErr == nil || errors.Is(ackErr, io.EOF) {
 					resumed = true
 				}
+			}
+			if !resumed && err == nil {
+				err = errors.New("failed to confirm Debugger.resume")
 			}
 		}
 	}()
@@ -310,7 +339,6 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 	// Always resume debugger so Electron never stays frozen!
 	_ = ws.conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
 	if resumeID, rErr := send("Debugger.resume", nil); rErr == nil {
-		resumed = true
 		ackTimeout := time.Until(overallDeadline)
 		if ackTimeout > time.Second {
 			ackTimeout = time.Second
@@ -318,11 +346,13 @@ func InjectAndResume(port int, hookPath string, timeout time.Duration) (resumed 
 		if ackTimeout < 200*time.Millisecond {
 			ackTimeout = 200 * time.Millisecond
 		}
-		_ = waitForAck(ws, resumeID, ackTimeout)
+		if ackErr := waitForAck(ws, resumeID, ackTimeout); ackErr == nil || errors.Is(ackErr, io.EOF) {
+			resumed = true
+		}
 	}
 
 	if evalErr == nil && resumed {
-		evalErr = checkHookLoaded(ws, send, overallDeadline)
+		evalErr = checkHookLoaded(ctx, ws, send, overallDeadline)
 	}
 	return resumed, evalErr
 }
@@ -338,12 +368,15 @@ const hookStatusExpr = `(function(){
 // checkHookLoaded polls the resumed main process briefly so a hook that throws while loading is
 // reported instead of silently launching an un-localized app. A hook still pending when the
 // budget runs out (slow startup) is treated as success; only definite failures are returned.
-func checkHookLoaded(ws *wsConn, send func(string, *minijson.Object) (int, error), overallDeadline time.Time) error {
+func checkHookLoaded(ctx context.Context, ws *wsConn, send func(string, *minijson.Object) (int, error), overallDeadline time.Time) error {
 	budget := time.Now().Add(1200 * time.Millisecond)
 	if budget.After(overallDeadline) {
 		budget = overallDeadline
 	}
 	for time.Now().Before(budget) {
+		if err := ctx.Err(); err != nil {
+			return nil
+		}
 		_ = ws.conn.SetDeadline(budget)
 		id, err := send("Runtime.evaluate", &minijson.Object{
 			Fields: []minijson.Field{
@@ -364,7 +397,13 @@ func checkHookLoaded(ws *wsConn, send func(string, *minijson.Object) (int, error
 		case strings.HasPrefix(status, "ERR:"):
 			return fmt.Errorf("launcher hook failed to load: %s", strings.TrimPrefix(status, "ERR:"))
 		}
-		time.Sleep(60 * time.Millisecond)
+		timer := time.NewTimer(60 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
 	}
 	return nil
 }
@@ -451,12 +490,15 @@ func waitForAck(ws *wsConn, targetID int, timeout time.Duration) error {
 	return errors.New("no acknowledgement received from inspector")
 }
 
-func waitForInspectorWS(port int, deadline time.Time, totalTimeout time.Duration) (string, error) {
+func waitForInspectorWS(ctx context.Context, port int, deadline time.Time, totalTimeout time.Duration) (string, error) {
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	pollInterval := 10 * time.Millisecond
 
 	var lastErr error
 	for time.Now().Before(deadline) {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		reqTimeout := 300 * time.Millisecond
 		if rem := time.Until(deadline); rem < reqTimeout {
 			if rem <= 0 {
@@ -464,8 +506,11 @@ func waitForInspectorWS(port int, deadline time.Time, totalTimeout time.Duration
 			}
 			reqTimeout = rem
 		}
-		body, err := rawHTTPGet(addr, "/json/list", reqTimeout)
+		body, err := rawHTTPGet(ctx, addr, "/json/list", reqTimeout)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return "", ctxErr
+			}
 			lastErr = err
 		} else {
 			parsed, pErr := minijson.Parse(body)
@@ -484,16 +529,26 @@ func waitForInspectorWS(port int, deadline time.Time, totalTimeout time.Duration
 				lastErr = fmt.Errorf("no ws target in %s", string(body))
 			}
 		}
-		time.Sleep(pollInterval)
+		timer := time.NewTimer(pollInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return "", ctx.Err()
+		case <-timer.C:
+		}
 		if pollInterval < 25*time.Millisecond {
 			pollInterval += 5 * time.Millisecond
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	return "", fmt.Errorf("inspector endpoint http://%s/json/list did not respond within %v (lastErr: %v)", addr, totalTimeout, lastErr)
 }
 
-func rawHTTPGet(addr, path string, timeout time.Duration) ([]byte, error) {
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+func rawHTTPGet(ctx context.Context, addr, path string, timeout time.Duration) ([]byte, error) {
+	dialer := net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -550,14 +605,11 @@ type wsConn struct {
 	r    *bufio.Reader
 }
 
-func parseWSURL(rawURL string) (host, reqURI string, err error) {
-	rest := ""
-	switch {
-	case strings.HasPrefix(rawURL, "ws://"):
-		rest = rawURL[len("ws://"):]
-	default:
+func parseWSURL(rawURL string, expectedPort int) (host, reqURI string, err error) {
+	if !strings.HasPrefix(rawURL, "ws://") {
 		return "", "", fmt.Errorf("unsupported ws scheme: %s", rawURL)
 	}
+	rest := rawURL[len("ws://"):]
 	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
 		host = rest[:slash]
 		reqURI = rest[slash:]
@@ -568,15 +620,29 @@ func parseWSURL(rawURL string) (host, reqURI string, err error) {
 	if host == "" {
 		return "", "", fmt.Errorf("empty ws host: %s", rawURL)
 	}
+	if strings.ContainsAny(host, "\r\n") || strings.ContainsAny(reqURI, "\r\n") {
+		return "", "", fmt.Errorf("invalid control character in ws url: %q", rawURL)
+	}
+	h, p, splitErr := net.SplitHostPort(host)
+	if splitErr != nil {
+		return "", "", fmt.Errorf("invalid ws host %q: %w", host, splitErr)
+	}
+	if h != "127.0.0.1" && h != "localhost" && h != "::1" {
+		return "", "", fmt.Errorf("non-loopback ws host rejected: %q", host)
+	}
+	if expectedPort > 0 && p != strconv.Itoa(expectedPort) {
+		return "", "", fmt.Errorf("unexpected ws port %q (want %d)", p, expectedPort)
+	}
 	return host, reqURI, nil
 }
 
-func dialWS(rawURL string, timeout time.Duration) (*wsConn, error) {
-	host, path, err := parseWSURL(rawURL)
+func dialWS(ctx context.Context, rawURL string, expectedPort int, timeout time.Duration) (*wsConn, error) {
+	host, path, err := parseWSURL(rawURL, expectedPort)
 	if err != nil {
 		return nil, err
 	}
-	conn, err := net.DialTimeout("tcp", host, timeout)
+	dialer := net.Dialer{Timeout: timeout}
+	conn, err := dialer.DialContext(ctx, "tcp", host)
 	if err != nil {
 		return nil, err
 	}

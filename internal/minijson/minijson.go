@@ -51,15 +51,6 @@ func (o *Object) GetString(key string) (string, bool) {
 	return s, ok
 }
 
-func (o *Object) GetBool(key string) (bool, bool) {
-	v, ok := o.Get(key)
-	if !ok {
-		return false, false
-	}
-	b, ok := v.(bool)
-	return b, ok
-}
-
 func (o *Object) GetInt64(key string) (int64, bool) {
 	v, ok := o.Get(key)
 	if !ok {

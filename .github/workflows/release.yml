@@ -134,13 +134,20 @@ jobs:
             VER="${VER:-1.0.0}"
           fi
           VER="${VER#v}"
+          if [[ ! "${VER}" =~ ^[0-9A-Za-z._-]+$ ]]; then
+            echo "error: invalid version string: ${VER}" >&2
+            exit 1
+          fi
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
 
       - name: Package macOS arm64 & amd64 (binary, .app.zip, .dmg)
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          SKIP_PACK: "1"
         run: |
           chmod +x scripts/package-macos.sh
-          ./scripts/package-macos.sh arm64 "${{ steps.meta.outputs.version }}"
-          ./scripts/package-macos.sh amd64 "${{ steps.meta.outputs.version }}"
+          ./scripts/package-macos.sh arm64 "$VERSION"
+          ./scripts/package-macos.sh amd64 "$VERSION"
 
       - name: Upload macOS arm64 artifacts
         uses: actions/upload-artifact@v4

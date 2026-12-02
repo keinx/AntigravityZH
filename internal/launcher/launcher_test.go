@@ -1,13 +1,32 @@
 package launcher
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"antigravity-zh/assets"
 )
+
+type PatternRule struct {
+	Regex         string `json:"regex"`
+	Flags         string `json:"flags,omitempty"`
+	Replace       string `json:"replace"`
+	AllowMixedCJK bool   `json:"allowMixedCJK,omitempty"`
+}
+
+type Dictionary struct {
+	Version       string            `json:"version"`
+	Menus         map[string]string `json:"menus"`
+	Exact         map[string]string `json:"exact"`
+	Attributes    map[string]string `json:"attributes"`
+	Patterns      []PatternRule     `json:"patterns"`
+	SkipSelectors []string          `json:"skipSelectors"`
+}
 
 func TestSyncRuntimeFilesAndExternalOverride(t *testing.T) {
 	dir := t.TempDir()
@@ -191,5 +210,50 @@ func TestSyncRuntimeFilesDetectsSameSizeSameMtimeEdit(t *testing.T) {
 	}
 	if merged.Exact["Settings"] != "设置乙" {
 		t.Fatalf("expected re-merge after content change, got %q", merged.Exact["Settings"])
+	}
+}
+
+func TestReadExternalDict(t *testing.T) {
+	dir := t.TempDir()
+
+	// Empty path is ignored cleanly.
+	if data, sig, err := readExternalDict(""); err != nil || data != nil || sig != "" {
+		t.Fatalf("empty path: got data=%v sig=%q err=%v, want nil, \"\", nil", data, sig, err)
+	}
+
+	// Missing file is ignored cleanly.
+	missing := filepath.Join(dir, "missing.json")
+	if data, sig, err := readExternalDict(missing); err != nil || data != nil || sig != "" {
+		t.Fatalf("missing file: got data=%v sig=%q err=%v, want nil, \"\", nil", data, sig, err)
+	}
+
+	// Directory path is ignored cleanly.
+	if data, sig, err := readExternalDict(dir); err != nil || data != nil || sig != "" {
+		t.Fatalf("directory path: got data=%v sig=%q err=%v, want nil, \"\", nil", data, sig, err)
+	}
+
+	// Valid JSON file returns exact bytes and a consistent size:mtime:fnv64a signature.
+	extPath := filepath.Join(dir, "dict_zh_cn.json")
+	raw := []byte(`{"exact":{"Settings":"自定义设置"}}`)
+	if err := os.WriteFile(extPath, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(extPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, sig, err := readExternalDict(extPath)
+	if err != nil {
+		t.Fatalf("readExternalDict valid file failed: %v", err)
+	}
+	if !bytes.Equal(data, raw) {
+		t.Fatalf("bytes mismatch: got %q, want %q", data, raw)
+	}
+	h := fnv.New64a()
+	_, _ = h.Write(raw)
+	wantSig := fmt.Sprintf("%d:%d:%016x", len(raw), info.ModTime().UnixNano(), h.Sum64())
+	if sig != wantSig {
+		t.Fatalf("sig mismatch: got %q, want %q", sig, wantSig)
 	}
 }

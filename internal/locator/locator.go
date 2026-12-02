@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"antigravity-zh/internal/fsutil"
 	"antigravity-zh/internal/minijson"
 )
 
@@ -75,20 +76,7 @@ func SaveConfig(configPath, exePath string) error {
 		return err
 	}
 
-	return writeFileAtomic(configPath, data)
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return fsutil.AtomicWriteFile(configPath, data, 0o644)
 }
 
 // LocateAntigravity searches config, platform default installation paths, and platform discovery.
@@ -207,7 +195,7 @@ func CheckInspectFuseCached(exePath, cachePath string) (FuseStatus, error) {
 			},
 		}
 		if data, mErr := minijson.Marshal(entry); mErr == nil {
-			_ = writeFileAtomic(cachePath, data)
+			_ = fsutil.AtomicWriteFile(cachePath, data, 0o644)
 		}
 	}
 	return status, err

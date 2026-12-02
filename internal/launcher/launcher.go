@@ -2,9 +2,11 @@ package launcher
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,25 +14,10 @@ import (
 	"time"
 
 	"antigravity-zh/assets"
+	"antigravity-zh/internal/fsutil"
 	"antigravity-zh/internal/inspector"
 	"antigravity-zh/internal/minijson"
 )
-
-type PatternRule struct {
-	Regex         string `json:"regex"`
-	Flags         string `json:"flags,omitempty"`
-	Replace       string `json:"replace"`
-	AllowMixedCJK bool   `json:"allowMixedCJK,omitempty"`
-}
-
-type Dictionary struct {
-	Version       string            `json:"version"`
-	Menus         map[string]string `json:"menus"`
-	Exact         map[string]string `json:"exact"`
-	Attributes    map[string]string `json:"attributes"`
-	Patterns      []PatternRule     `json:"patterns"`
-	SkipSelectors []string          `json:"skipSelectors"`
-}
 
 type RuntimePaths struct {
 	HookPath             string
@@ -45,7 +32,7 @@ type RuntimePaths struct {
 // SyncRuntimeFiles materializes embedded JS hooks and merged dictionary into runtimeDir.
 // Warm launches use a lightweight stamp check to skip inflate, JSON merge, and full file reads.
 func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error) {
-	if err := os.MkdirAll(runtimeDir, 0o755); err != nil {
+	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
 		return RuntimePaths{}, fmt.Errorf("create runtime dir: %w", err)
 	}
 
@@ -69,7 +56,10 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 
 	stampPath := filepath.Join(runtimeDir, "runtime_stamp.json")
 	bundleFP := assets.BundleFingerprint() + "|merge-v" + dictMergeVersion
-	extSig := externalDictSig(externalDictPath)
+	extBytes, extSig, err := readExternalDict(externalDictPath)
+	if err != nil {
+		return RuntimePaths{}, fmt.Errorf("read external dict: %w", err)
+	}
 
 	if runtimeStampMatches(stampPath, bundleFP, extSig, outPaths) {
 		return paths, nil
@@ -80,7 +70,7 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 		return RuntimePaths{}, fmt.Errorf("extract runtime assets: %w", err)
 	}
 
-	mergedDict, err := buildMergedDict(bundled[assets.FileDefaultDictJSON], externalDictPath)
+	mergedDict, err := buildMergedDict(bundled[assets.FileDefaultDictJSON], externalDictPath, extBytes)
 	if err != nil {
 		return RuntimePaths{}, fmt.Errorf("build dictionary: %w", err)
 	}
@@ -113,20 +103,37 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 // so warm launches regenerate the merged dictionary instead of trusting a stale stamp.
 const dictMergeVersion = "2"
 
-// externalDictSig adds a content hash to size+mtime: editors and sync tools can rewrite a file
-// with identical size and a preserved/coarse mtime, which would otherwise skip the re-merge.
-func externalDictSig(path string) string {
-	sig := statFileSig(path)
-	if sig == "" {
-		return ""
+// readExternalDict reads the optional external dictionary once and computes a size+mtime+content
+// signature from the exact bytes read, avoiding a double-read and TOCTOU between stamp check and merge.
+// Missing paths, empty paths, and directories are ignored (returning nil bytes and empty signature).
+func readExternalDict(path string) ([]byte, string, error) {
+	if path == "" {
+		return nil, "", nil
 	}
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
-		return sig
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, "", nil
+		}
+		return nil, "", err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return nil, "", err
+	}
+	if info.IsDir() {
+		return nil, "", nil
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, "", err
 	}
 	h := fnv.New64a()
 	_, _ = h.Write(data)
-	return fmt.Sprintf("%s:%016x", sig, h.Sum64())
+	sig := fmt.Sprintf("%d:%d:%016x", len(data), info.ModTime().UnixNano(), h.Sum64())
+	return data, sig, nil
 }
 
 func statFileSig(path string) string {
@@ -222,16 +229,9 @@ func mergeStringMap(baseObj, extObj *minijson.Object, key string) error {
 	return nil
 }
 
-func buildMergedDict(baseBytes []byte, externalDictPath string) ([]byte, error) {
-	if externalDictPath == "" {
+func buildMergedDict(baseBytes []byte, externalDictPath string, extBytes []byte) ([]byte, error) {
+	if extBytes == nil {
 		return baseBytes, nil
-	}
-	extBytes, err := os.ReadFile(externalDictPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return baseBytes, nil
-		}
-		return nil, err
 	}
 	// Strip UTF-8 BOM so external dictionaries edited in Windows Notepad parse cleanly.
 	extBytes = bytes.TrimPrefix(extBytes, []byte{0xEF, 0xBB, 0xBF})
@@ -305,16 +305,7 @@ func writeIfChanged(path string, content []byte) error {
 			return nil
 		}
 	}
-	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
-	if err := os.WriteFile(tmp, content, 0o644); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return fsutil.AtomicWriteFile(path, content, 0o600)
 }
 
 // Launch starts Antigravity with a temporary local V8 inspector (--inspect-brk),
@@ -386,27 +377,34 @@ func launchOnce(exePath string, args []string, rt RuntimePaths, debug bool) (ret
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
 	type injectResult struct {
 		resumed bool
 		err     error
 	}
 	injected := make(chan injectResult, 1)
 	go func() {
-		resumed, err := inspector.InjectAndResume(port, filepath.ToSlash(rt.HookPath), injectTimeout)
+		resumed, err := inspector.InjectAndResumeContext(ctx, port, filepath.ToSlash(rt.HookPath), injectTimeout)
 		injected <- injectResult{resumed, err}
 	}()
 
 	select {
 	case waitErr := <-exited:
+		cancel()
 		if waitErr != nil {
 			return true, fmt.Errorf("%w: %v", errExitedEarly, waitErr)
 		}
 		return true, errExitedEarly
 	case res := <-injected:
-		if res.err != nil {
+		if res.err != nil || !res.resumed {
 			if !res.resumed && cmd.Process != nil {
 				_ = cmd.Process.Kill()
 				<-exited
+			}
+			if res.err == nil {
+				return false, errors.New("inject launcher hook: failed to confirm debugger resume")
 			}
 			return false, fmt.Errorf("inject launcher hook: %w", res.err)
 		}
