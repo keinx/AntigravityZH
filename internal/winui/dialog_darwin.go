@@ -9,6 +9,7 @@ import (
 )
 
 func escapeAppleScript(s string) string {
+	s = strings.ReplaceAll(s, "\x00", "")
 	s = strings.ReplaceAll(s, `\`, `\\`)
 	s = strings.ReplaceAll(s, `"`, `\"`)
 	s = strings.ReplaceAll(s, "\r", `\r`)

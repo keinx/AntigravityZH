@@ -297,6 +297,16 @@
     pixel: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" preserveAspectRatio="xMidYMid slice" shape-rendering="crispEdges"><rect x="1028" y="96" width="64" height="64" fill="#FFD43B"/><rect x="1038" y="86" width="44" height="84" fill="#FFD43B"/><rect x="1018" y="106" width="84" height="44" fill="#FFD43B"/><rect x="1042" y="106" width="36" height="36" fill="#FFF3B0"/><g fill="#FFFDF7"><rect x="340" y="120" width="112" height="18"/><rect x="358" y="102" width="76" height="18"/><rect x="376" y="88" width="40" height="14"/><rect x="780" y="156" width="92" height="16"/><rect x="798" y="140" width="56" height="16"/></g><g fill="#D7CEB7"><rect x="340" y="138" width="112" height="6"/><rect x="780" y="172" width="92" height="6"/></g><g fill="#DCD3BC"><rect x="0" y="540" width="1280" height="260"/><rect x="290" y="502" width="180" height="38"/><rect x="326" y="466" width="108" height="36"/><rect x="362" y="438" width="36" height="28"/><rect x="890" y="484" width="250" height="56"/><rect x="944" y="444" width="144" height="40"/><rect x="990" y="412" width="54" height="32"/></g></svg>'
   });
 
+  const STOP_CANCEL_RE = /\b(?:stop|cancel|abort)\b|(?:停止|取消)/i;
+
+  function isComposerStopButton(label, btnRect, composerRect) {
+    if (!label || !btnRect || !composerRect) return false;
+    if (btnRect.width <= 0 || btnRect.height <= 0) return false;
+    if (btnRect.top < composerRect.top + composerRect.height * 0.45) return false;
+    if (btnRect.left < composerRect.left + composerRect.width * 0.5) return false;
+    return STOP_CANCEL_RE.test(label);
+  }
+
   // Classify an icon element (SVG or static non-composer SVG IMG) into one of the 26 semantic icon keys.
   // Pure function usable in Node.js tests with minimal mock objects.
   function classifyIconDescriptor(desc) {
@@ -356,7 +366,7 @@
     if (/(本地检出|local checkout|checkout|worktree)/i.test(combined)) return 'checkout';
     if (/(configure branch|branch|分支)/i.test(combined) || /git-branch/.test(cls)) return 'gitBranch';
     if (/(麦克风|语音输入|microphone|dictate|voice input)/i.test(combined) || /lucide-mic\b/.test(cls)) return 'mic';
-    if (inComposer && !/(stop|cancel|abort|停止|取消)/i.test(combined) && (/(语音对话|发送|send|submit|audio|voice mode|start voice)/i.test(combined) || /audio-lines|waveform|lucide-send|arrow-up/.test(cls))) return 'sendVoice';
+    if (inComposer && !STOP_CANCEL_RE.test(combined) && (/(语音对话|发送|send|submit|audio|voice mode|start voice)/i.test(combined) || /audio-lines|waveform|lucide-send|arrow-up/.test(cls))) return 'sendVoice';
     const isExistingAttachment = /\b(attached|attachments?)\b/i.test(combined) && !/\b(add|upload|attach\s+a?)\b/i.test(combined);
     if (
       inComposer &&
@@ -431,10 +441,12 @@
       THEME_PRESETS,
       THEME_ICONS,
       THEME_BACKDROPS,
+      STOP_CANCEL_RE,
       normalizeThemeConfig,
       getPresetById,
       encodeSvgDataUri,
       classifyIconDescriptor,
+      isComposerStopButton,
       buildIconCssRules
     };
     return;
@@ -1180,11 +1192,15 @@
                 btn.getAttribute('title'),
                 btn.textContent
               ].filter(Boolean).join(' ').trim();
-              if (br.width > 0 && br.height > 0 && /(stop|cancel|abort|停止|取消)/i.test(bLabel)) {
+              if (isComposerStopButton(bLabel, br, pr)) {
                 hasStopBtn = true;
                 const stopSvgs = btn.querySelectorAll('svg');
                 for (let s = 0; s < stopSvgs.length; s++) {
                   queuedIcons.add(stopSvgs[s]);
+                  if (stopSvgs[s].hasAttribute('data-agl-icon')) {
+                    dynamicModeIcons.add(stopSvgs[s]);
+                    pendingRemovals.push({ el: stopSvgs[s], attr: 'data-agl-icon' });
+                  }
                 }
               }
               if (br.width >= 22 && br.width <= 46 && br.height >= 22 && br.height <= 46 && br.top >= pr.top + pr.height * 0.45 && br.right > maxRight) {
@@ -1258,6 +1274,8 @@
             } else {
               checkedCtaNodes.add(node);
             }
+          } else if (node.querySelector('svg, img')) {
+            checkedCtaNodes.add(node);
           }
         }
 
@@ -1461,12 +1479,10 @@
           if (!prev) continue;
           if (prev.w < 0) {
             prev.w = rect.width;
-            prev.h = rect.height;
             continue;
           }
-          if (Math.abs(prev.w - rect.width) >= 2 || Math.abs(prev.h - rect.height) >= 2) {
+          if (Math.abs(prev.w - rect.width) >= 2) {
             prev.w = rect.width;
-            prev.h = rect.height;
             changed = true;
           }
         }
@@ -1489,7 +1505,7 @@
     for (let i = 0; i < targets.length && layoutObservedSizes.size < 12; i++) {
       const el = targets[i];
       if (layoutObservedSizes.has(el)) continue;
-      layoutObservedSizes.set(el, { w: -1, h: -1 });
+      layoutObservedSizes.set(el, { w: -1 });
       layoutResizeObs.observe(el);
     }
   }

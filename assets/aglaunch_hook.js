@@ -6,7 +6,7 @@
 (function initAntigravityZH() {
   const MAX_SKIN_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
   const MAX_SPLASH_MEDIA_BYTES = 200 * 1024 * 1024; // 200 MB
-  const LAUNCHER_VERSION = '2.37.0.0';
+  const LAUNCHER_VERSION = '2.37.0.1';
   const HOMEPAGE_URL = 'https://github.com/keinx/AntigravityZH';
 
   const STATIC_IMAGE_MIME_BY_EXT = {
@@ -505,6 +505,68 @@
     return null;
   }
 
+  const LOOPBACK_IPV4_RE = /^127\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)\.(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
+  const NON_APP_PROTOCOLS = new Set([
+    'http:', 'https:', 'file:', 'ftp:', 'ftps:', 'ws:', 'wss:',
+    'javascript:', 'vbscript:', 'data:', 'blob:', 'about:',
+    'devtools:', 'chrome:', 'chrome-extension:', 'chrome-untrusted:',
+    'view-source:', 'mailto:', 'tel:'
+  ]);
+
+  function isLoopbackHostname(hostname) {
+    if (!hostname || typeof hostname !== 'string') return false;
+    const h = hostname.toLowerCase();
+    return h === 'localhost' ||
+      h.endsWith('.localhost') ||
+      h === '127.0.0.1' ||
+      h === '[::1]' ||
+      h === '::1' ||
+      LOOPBACK_IPV4_RE.test(h);
+  }
+
+  function isCustomAppProtocol(protocol) {
+    if (!protocol || typeof protocol !== 'string') return false;
+    const p = protocol.toLowerCase();
+    if (NON_APP_PROTOCOLS.has(p)) return false;
+    return /^[a-z][a-z0-9+.-]*:$/.test(p);
+  }
+
+  // Read-only i18n child-frame injection allowlist (e.g. Swarm / MCP App isolated iframes
+  // on fresh *.localhost / 127.x / [::1] / custom Electron app-scheme origins, or opaque
+  // about:blank / about:srcdoc / data:text/html / blob: frames). Never used for privileged IPC.
+  function isInjectableChildFrameUrl(rawUrl, splashPort, splashToken) {
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    if (rawUrl === 'about:srcdoc' || rawUrl === 'about:blank' || rawUrl.startsWith('data:text/html') || rawUrl.startsWith('blob:null/')) {
+      return true;
+    }
+    const target = rawUrl.startsWith('blob:') ? rawUrl.slice(5) : rawUrl;
+    try {
+      const u = new URL(target);
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        if (!isLoopbackHostname(u.hostname)) return false;
+        if (splashPort > 0 && String(u.port) === String(splashPort)) return false;
+        if (splashToken && u.pathname && u.pathname.startsWith('/' + splashToken + '/')) return false;
+        return true;
+      }
+      return isCustomAppProtocol(u.protocol);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Dedicated UI plugin / MCP App WebContents (not Hub, not built-in browser http(s)://localhost:<devPort>).
+  function isDedicatedUiPluginUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    if (rawUrl === 'about:srcdoc' || rawUrl.startsWith('data:text/html')) return true;
+    const target = rawUrl.startsWith('blob:') ? rawUrl.slice(5) : rawUrl;
+    try {
+      const u = new URL(target);
+      return isCustomAppProtocol(u.protocol);
+    } catch (_) {
+      return false;
+    }
+  }
+
   // Export pure helpers for Node.js unit testing when loaded outside Electron.
   if ((!process.versions || !process.versions.electron) && typeof module !== 'undefined' && module.exports) {
     module.exports = {
@@ -525,7 +587,11 @@
       detectSplashMedia,
       parseByteRange,
       buildSplashPageHtml,
-      translateMenuLabelText
+      translateMenuLabelText,
+      isLoopbackHostname,
+      isCustomAppProtocol,
+      isInjectableChildFrameUrl,
+      isDedicatedUiPluginUrl
     };
     return;
   }
@@ -655,6 +721,7 @@
   let cacheDiskDirty = false;
   let cacheSaving = false;
   let cacheSaveEpoch = 0;
+  let cacheSavingEpoch = -1;
   let cachePendingUnlink = false;
   let cacheSaveTimer = null;
   let cacheInflightTmp = '';
@@ -690,6 +757,7 @@
       }
       cacheSaving = true;
       const epoch = cacheSaveEpoch;
+      cacheSavingEpoch = epoch;
       const serialized = JSON.stringify(autoCache);
       if (serialized !== cacheJsonStr) {
         cacheJsonStr = serialized;
@@ -715,10 +783,17 @@
         })
         .finally(() => {
           cacheSaving = false;
+          cacheSavingEpoch = -1;
           if (cacheInflightTmp === tmp) cacheInflightTmp = '';
           if (cachePendingUnlink && !cacheDiskDirty) {
-            cachePendingUnlink = false;
-            fs.promises.unlink(cachePath).catch(() => {});
+            const unlinkEpoch = cacheSaveEpoch;
+            fs.promises.unlink(cachePath)
+              .catch(() => {})
+              .finally(() => {
+                if (unlinkEpoch === cacheSaveEpoch && !cacheDiskDirty && !cacheSaving) {
+                  cachePendingUnlink = false;
+                }
+              });
             return;
           }
           if (cacheDiskDirty && !saveFailed) scheduleSaveCache();
@@ -732,11 +807,13 @@
   function flushCacheSync() {
     if (!cachePath) return;
     if (cachePendingUnlink && !cacheDiskDirty) {
-      cachePendingUnlink = false;
       cacheSaveEpoch++;
       if (cacheSaveTimer) {
         clearTimeout(cacheSaveTimer);
         cacheSaveTimer = null;
+      }
+      if (!cacheSaving) {
+        cachePendingUnlink = false;
       }
       if (cacheInflightTmp) {
         try { fs.unlinkSync(cacheInflightTmp); } catch (_) {}
@@ -745,7 +822,7 @@
       try { fs.unlinkSync(cachePath); } catch (_) {}
       return;
     }
-    if (!cacheDiskDirty && !cacheSaving) return;
+    if (!cacheDiskDirty && !(cacheSaving && cacheSavingEpoch === cacheSaveEpoch)) return;
     if (cacheSaveTimer) {
       clearTimeout(cacheSaveTimer);
       cacheSaveTimer = null;
@@ -779,18 +856,26 @@
   const skinPayloadCache = { key: '', payload: '' };
   let skinImageLoadPromise = null;
   let skinImageLoadPath = '';
+  let skinImageLoadEpoch = 0;
   const skinImageWaiters = new Set();
   let skinMeta = { imageName: '', imageError: '' };
   let splashMeta = { mediaName: '', mediaKind: '', mediaSize: 0, mediaError: '', valid: false };
+  let splashMetaVersion = 0;
   let cachedSplashInspection = null; // { resolvedPath, mtimeMs, size, result }
   let configDiskDirty = false;
   let configSaving = false;
   let configSaveEpoch = 0;
+  let configSavingEpoch = -1;
   let configSaveTimer = null;
   let configInflightTmp = '';
   let configSaveRetries = 0;
   let skinDialogOpen = false;
   let splashDialogOpen = false;
+
+  function setSplashMeta(nextMeta) {
+    splashMeta = nextMeta;
+    return ++splashMetaVersion;
+  }
 
   function setSkinImageDataUrl(val) {
     const str = typeof val === 'string' ? val : '';
@@ -851,7 +936,13 @@
   }
 
   function validateSplashStat(resolved, mediaName, stat) {
+    const clearCached = () => {
+      if (cachedSplashInspection && cachedSplashInspection.resolvedPath === resolved) {
+        cachedSplashInspection = null;
+      }
+    };
     if (!stat.isFile()) {
+      clearCached();
       return {
         done: true,
         result: makeSplashInvalidResult(
@@ -862,6 +953,7 @@
       };
     }
     if (stat.size <= 0) {
+      clearCached();
       return {
         done: true,
         result: makeSplashInvalidResult(
@@ -872,6 +964,7 @@
       };
     }
     if (stat.size > MAX_SPLASH_MEDIA_BYTES) {
+      clearCached();
       return {
         done: true,
         result: makeSplashInvalidResult(
@@ -1071,15 +1164,14 @@
     if (senderWc && !senderWc.isDestroyed()) {
       skinImageWaiters.add(senderWc);
     }
+    const epoch = ++skinImageLoadEpoch;
     skinImageLoadPath = targetPath;
     skinImageLoadPromise = loadStaticSkinImageAsync(targetPath)
       .then((loaded) => {
-        if (launcherConfig.skin.imagePath !== targetPath) return false;
+        if (epoch !== skinImageLoadEpoch || launcherConfig.skin.imagePath !== targetPath) return false;
         skinMeta = { imageName: loaded.imageName, imageError: loaded.error };
         const waiters = Array.from(skinImageWaiters);
-        if (skinImageLoadPath === targetPath) {
-          skinImageWaiters.clear();
-        }
+        skinImageWaiters.clear();
         if (launcherConfig.skin.enabled) {
           setSkinImageDataUrl(loaded.dataUrl);
           broadcastSkinUpdate({
@@ -1114,7 +1206,7 @@
         return Boolean(loaded.dataUrl);
       })
       .finally(() => {
-        if (skinImageLoadPath === targetPath) {
+        if (epoch === skinImageLoadEpoch) {
           skinImageLoadPromise = null;
           skinImageLoadPath = '';
           skinImageWaiters.clear();
@@ -1151,14 +1243,16 @@
     }
     if (launcherConfig.splash.mediaPath) {
       const targetSplashPath = launcherConfig.splash.mediaPath;
-      splashMeta = { mediaName: path.basename(targetSplashPath), mediaKind: '', mediaSize: 0, mediaError: '', valid: false };
-      inspectSplashMediaAsync(targetSplashPath)
-        .then((inspected) => {
-          if (launcherConfig.splash.mediaPath !== targetSplashPath) return;
-          splashMeta = inspected.meta;
-          broadcastSplashUpdate(null);
-        })
-        .catch(() => {});
+      const ver = setSplashMeta({ mediaName: path.basename(targetSplashPath), mediaKind: '', mediaSize: 0, mediaError: '', valid: false });
+      if (!launcherConfig.splash.enabled) {
+        inspectSplashMediaAsync(targetSplashPath)
+          .then((inspected) => {
+            if (ver !== splashMetaVersion || launcherConfig.splash.mediaPath !== targetSplashPath) return;
+            setSplashMeta(inspected.meta);
+            broadcastSplashUpdate(null);
+          })
+          .catch(() => {});
+      }
     }
   }
 
@@ -1190,6 +1284,7 @@
       }
       configSaving = true;
       const epoch = configSaveEpoch;
+      configSavingEpoch = epoch;
       configDiskDirty = false;
       let saveFailed = false;
       const serialized = buildSerializedConfig();
@@ -1211,6 +1306,7 @@
         })
         .finally(() => {
           configSaving = false;
+          configSavingEpoch = -1;
           if (configInflightTmp === tmp) configInflightTmp = '';
           if (!saveFailed) {
             configSaveRetries = 0;
@@ -1227,7 +1323,7 @@
   }
 
   function flushLauncherConfigSync() {
-    if (!launcherConfigPath || (!configDiskDirty && !configSaving)) return;
+    if (!launcherConfigPath || (!configDiskDirty && !(configSaving && configSavingEpoch === configSaveEpoch))) return;
     if (configSaveTimer) {
       clearTimeout(configSaveTimer);
       configSaveTimer = null;
@@ -1274,6 +1370,7 @@
   const menuItemOriginals = new WeakMap();
 
   const hubWebContents = new Set();
+  const i18nWebviews = new Set();
   const childFrameRegistry = new Map(); // wc -> Set<WebFrameMain>
   const wcNavGenMap = new WeakMap(); // wc -> committed navigation generation
   const inflight = new Map();
@@ -1318,17 +1415,26 @@
     }
   }
 
-  function safeExecChildFrame(frame, frames, jsCode) {
+  function removeChildFrame(wc, frame) {
+    const frameSet = childFrameRegistry.get(wc);
+    if (!frameSet) return;
+    frameSet.delete(frame);
+    if (frameSet.size === 0) {
+      childFrameRegistry.delete(wc);
+    }
+  }
+
+  function safeExecChildFrame(wc, frame, jsCode) {
     if (!isFrameAlive(frame)) {
-      if (frames) frames.delete(frame);
+      removeChildFrame(wc, frame);
       return;
     }
     try {
       frame.executeJavaScript(jsCode, true).catch(() => {
-        if (frames && !isFrameAlive(frame)) frames.delete(frame);
+        if (!isFrameAlive(frame)) removeChildFrame(wc, frame);
       });
     } catch (_) {
-      if (frames) frames.delete(frame);
+      removeChildFrame(wc, frame);
     }
   }
 
@@ -1379,15 +1485,15 @@
     const batchGen = translateGeneration;
     const out = Object.create(null);
     const failed = [];
-    const seen = new Set();
     const missing = [];
-    for (const t of texts) {
-      if (typeof t !== 'string' || !t || seen.has(t)) continue;
-      seen.add(t);
-      if (autoCache[t]) {
-        out[t] = autoCache[t];
-      } else {
-        missing.push(t);
+    if (Array.isArray(texts)) {
+      for (let i = 0; i < texts.length; i++) {
+        const t = texts[i];
+        if (autoCache[t]) {
+          out[t] = autoCache[t];
+        } else {
+          missing.push(t);
+        }
       }
     }
     if (missing.length === 0) return { out, failed, stale: batchGen !== translateGeneration };
@@ -1405,7 +1511,7 @@
   // --- Renderer Broadcast Helpers ---
   function getLauncherMeta() {
     return {
-      launcherVersion: dictVersion || LAUNCHER_VERSION,
+      launcherVersion: dictVersion,
       dictVersion,
       cacheCount: autoCacheSize,
       configPath: launcherConfigPath,
@@ -1445,23 +1551,30 @@
     }
   }
 
-  function broadcastI18nConfig(excludeWc) {
+  function broadcastI18nConfig() {
     const payload = JSON.stringify({
       config: launcherConfig.i18n,
       meta: getLauncherMeta()
     });
     const js = `window.__AGL_I18N__ && window.__AGL_I18N__.applyConfig(${JSON.stringify(launcherConfig.i18n)}); window.__AGL_SETTINGS__ && window.__AGL_SETTINGS__.applyState(${payload});`;
-    broadcastToHubs(js, excludeWc);
+    broadcastToHubs(js);
 
-    // Also update live child frames (e.g. Swarm UI panels).
+    // Also update live local webviews and child frames (e.g. Swarm UI panels).
     const childJs = `window.__AGL_I18N__ && window.__AGL_I18N__.applyConfig(${JSON.stringify(launcherConfig.i18n)});`;
+    for (const target of i18nWebviews) {
+      if (!target || target.isDestroyed()) {
+        i18nWebviews.delete(target);
+        continue;
+      }
+      target.executeJavaScript(childJs, true).catch(() => {});
+    }
     for (const [wc, frames] of childFrameRegistry.entries()) {
       if (!wc || wc.isDestroyed()) {
         childFrameRegistry.delete(wc);
         continue;
       }
       for (const frame of frames) {
-        safeExecChildFrame(frame, frames, childJs);
+        safeExecChildFrame(wc, frame, childJs);
       }
     }
   }
@@ -1553,8 +1666,16 @@
   let splashServerPromise = null;
   let splashServerIdleTimer = null;
   const splashServerToken = crypto.randomBytes(16).toString('hex');
+  const splashServerTokenBuf = Buffer.from(splashServerToken, 'utf8');
   const activeSplashSessions = new Map(); // sessionId -> { html, mediaPath, mime }
   const activeSplashByWindow = new WeakMap(); // BrowserWindow -> disposeFn
+
+  function isValidSplashToken(token) {
+    if (typeof token !== 'string') return false;
+    const buf = Buffer.from(token, 'utf8');
+    if (buf.length !== splashServerTokenBuf.length) return false;
+    return crypto.timingSafeEqual(buf, splashServerTokenBuf);
+  }
 
   function closeSplashServerNow() {
     if (splashServerIdleTimer) {
@@ -1609,7 +1730,7 @@
           }
           const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
           const parts = reqUrl.pathname.split('/').filter(Boolean);
-          if (parts.length !== 3 || parts[0] !== splashServerToken) {
+          if (parts.length !== 3 || !isValidSplashToken(parts[0])) {
             res.writeHead(403);
             res.end();
             return;
@@ -1744,23 +1865,24 @@
     return splashServerPromise;
   }
 
-  function resolveHubWebContentsForWindow(win) {
+  function resolveHubWebContentsForWindow(win, predicate) {
     if (!win) return null;
+    const matches = (wc) => Boolean(wc && !wc.isDestroyed() && (predicate ? predicate(wc) : !splashWebContentsSet.has(wc)));
     try {
       if (typeof antigravityGetHubWebContents === 'function') {
         const wc = antigravityGetHubWebContents(win);
-        if (wc && !wc.isDestroyed()) return wc;
+        if (matches(wc)) return wc;
       }
     } catch (_) {}
     try {
-      if (win.webContents && !win.webContents.isDestroyed()) {
+      if (matches(win.webContents)) {
         return win.webContents;
       }
     } catch (_) {}
     try {
       if (win.contentView && Array.isArray(win.contentView.children)) {
         for (const child of win.contentView.children) {
-          if (child && child.webContents && !child.webContents.isDestroyed() && !splashWebContentsSet.has(child.webContents)) {
+          if (child && matches(child.webContents)) {
             return child.webContents;
           }
         }
@@ -1780,10 +1902,11 @@
     }
 
     // Re-validate media file right before playback so moved/deleted files degrade cleanly.
+    let hadPrevMediaError = Boolean(splashMeta.mediaError);
     const inspected = (o.inspected && typeof o.inspected === 'object')
       ? o.inspected
       : inspectSplashMedia(launcherConfig.splash.mediaPath);
-    splashMeta = inspected.meta;
+    setSplashMeta(inspected.meta);
     if (!inspected.valid || !inspected.resolvedPath || !inspected.mime) {
       broadcastSplashUpdate(null);
       if (isPreview && senderWc) {
@@ -1965,7 +2088,7 @@
       const errText = launcherConfig.i18n.enabled
         ? '视频解码或播放失败，请尝试转换为 H.264 MP4 或 WebM 格式。'
         : 'Failed to decode or play video. Please convert to H.264 MP4 or WebM.';
-      splashMeta = Object.assign({}, splashMeta, { mediaError: errText });
+      setSplashMeta(Object.assign({}, splashMeta, { mediaError: errText }));
       broadcastSplashUpdate(null);
       if (isPreview && senderWc) {
         sendToast(senderWc, errText, 'error');
@@ -2213,8 +2336,11 @@
               clearTimeout(loadWatchdogTimer);
               loadWatchdogTimer = null;
             }
-            if (splashMeta.mediaError) {
-              splashMeta = Object.assign({}, splashMeta, { mediaError: '' });
+            if (hadPrevMediaError || splashMeta.mediaError) {
+              hadPrevMediaError = false;
+              if (splashMeta.mediaError) {
+                setSplashMeta(Object.assign({}, splashMeta, { mediaError: '' }));
+              }
               broadcastSplashUpdate(null);
             }
             if (isPreview) evaluateDismiss();
@@ -2307,35 +2433,15 @@
     ).catch(() => {});
   }
 
-  function resolveHubWebContentsFromWindow(win) {
-    if (!win) return null;
-    try {
-      if (win.webContents && !win.webContents.isDestroyed() && hubWebContents.has(win.webContents)) {
-        return win.webContents;
-      }
-      if (antigravityGetHubWebContents) {
-        const hw = antigravityGetHubWebContents(win);
-        if (hw && !hw.isDestroyed() && hubWebContents.has(hw)) return hw;
-      }
-      if (win.contentView && Array.isArray(win.contentView.children)) {
-        for (const child of win.contentView.children) {
-          if (child && child.webContents && !child.webContents.isDestroyed() && hubWebContents.has(child.webContents)) {
-            return child.webContents;
-          }
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
-
   function openLauncherSettingsInFocusedWindow() {
     let targetWc = null;
+    const isHubWc = (wc) => hubWebContents.has(wc);
     try {
       if (electronBrowserWindow && typeof electronBrowserWindow.getFocusedWindow === 'function') {
-        targetWc = resolveHubWebContentsFromWindow(electronBrowserWindow.getFocusedWindow());
+        targetWc = resolveHubWebContentsForWindow(electronBrowserWindow.getFocusedWindow(), isHubWc);
       }
       if (!targetWc && electronBaseWindow && typeof electronBaseWindow.getFocusedWindow === 'function') {
-        targetWc = resolveHubWebContentsFromWindow(electronBaseWindow.getFocusedWindow());
+        targetWc = resolveHubWebContentsForWindow(electronBaseWindow.getFocusedWindow(), isHubWc);
       }
     } catch (_) {}
     if (!targetWc) {
@@ -2599,6 +2705,10 @@
         broadcastSkinUpdate({ meta: { imageError: loaded.error } });
         return;
       }
+      skinImageLoadEpoch++;
+      skinImageLoadPromise = null;
+      skinImageLoadPath = '';
+      skinImageWaiters.clear();
       launcherConfig.skin = normalizeSkinConfig(Object.assign({}, launcherConfig.skin, {
         imagePath: picked,
         enabled: true
@@ -2642,7 +2752,7 @@
       const picked = res.filePaths[0];
       const inspected = await inspectSplashMediaAsync(picked);
       if (!inspected.valid) {
-        splashMeta = Object.assign({}, splashMeta, { mediaError: inspected.meta.mediaError });
+        setSplashMeta(Object.assign({}, splashMeta, { mediaError: inspected.meta.mediaError }));
         broadcastSplashUpdate(null);
         return;
       }
@@ -2650,7 +2760,7 @@
         mediaPath: picked,
         enabled: true
       }));
-      splashMeta = inspected.meta;
+      setSplashMeta(inspected.meta);
       scheduleSaveLauncherConfig();
       broadcastSplashUpdate(null);
     } catch (e) {
@@ -2725,7 +2835,7 @@
     if (launcherConfig.splash.mediaPath !== targetPath) return;
     const targetWin = resolveBrowserWindowForWebContents(senderWc);
     if (!targetWin || (typeof targetWin.isDestroyed === 'function' && targetWin.isDestroyed())) {
-      splashMeta = inspected.meta;
+      setSplashMeta(inspected.meta);
       broadcastSplashUpdate(null);
       return;
     }
@@ -2792,7 +2902,7 @@
     cacheDiskDirty = false;
     cacheSaveEpoch++;
     cacheJsonVersion++;
-    cachePendingUnlink = cacheSaving;
+    cachePendingUnlink = true;
     cachedI18nSlots[0].key = '';
     cachedI18nSlots[0].payload = '';
     cachedI18nSlots[1].key = '';
@@ -2801,26 +2911,39 @@
       clearTimeout(cacheSaveTimer);
       cacheSaveTimer = null;
     }
-    if (cachePath && !cachePendingUnlink) {
+    if (cachePath && !cacheSaving) {
       const clearEpoch = cacheSaveEpoch;
-      fs.promises.unlink(cachePath).catch((e) => {
-        if (e && e.code === 'ENOENT') return;
-        if (clearEpoch === cacheSaveEpoch) {
-          logDebug('clear cache unlink error: ' + String(e));
-        }
-      });
+      fs.promises.unlink(cachePath)
+        .catch((e) => {
+          if (e && e.code === 'ENOENT') return;
+          if (clearEpoch === cacheSaveEpoch) {
+            logDebug('clear cache unlink error: ' + String(e));
+          }
+        })
+        .finally(() => {
+          if (clearEpoch === cacheSaveEpoch && !cacheDiskDirty && !cacheSaving) {
+            cachePendingUnlink = false;
+          }
+        });
     }
     broadcastToHubs(
       `window.__AGL_I18N__ && window.__AGL_I18N__.clearAutoCache(); window.__AGL_SETTINGS__ && window.__AGL_SETTINGS__.applyState(${JSON.stringify({ meta: getLauncherMeta() })});`
     );
     const childClearJs = 'window.__AGL_I18N__ && window.__AGL_I18N__.clearAutoCache();';
+    for (const target of i18nWebviews) {
+      if (!target || target.isDestroyed()) {
+        i18nWebviews.delete(target);
+        continue;
+      }
+      target.executeJavaScript(childClearJs, true).catch(() => {});
+    }
     for (const [wc, frames] of childFrameRegistry.entries()) {
       if (!wc || wc.isDestroyed()) {
         childFrameRegistry.delete(wc);
         continue;
       }
       for (const frame of frames) {
-        safeExecChildFrame(frame, frames, childClearJs);
+        safeExecChildFrame(wc, frame, childClearJs);
       }
     }
     sendToast(
@@ -2882,7 +3005,7 @@
         if (prevEnabled !== launcherConfig.i18n.enabled) {
           rebuildApplicationMenu();
         }
-        broadcastI18nConfig(null);
+        broadcastI18nConfig();
         return;
       }
       case 'i18n:translate-batch': {
@@ -2894,21 +3017,21 @@
         const navGen = wcNavGenMap.get(senderWc) || 0;
         translateBatch(texts).then(({ out, failed, stale }) => {
           if (stale || batchGen !== translateGeneration) return;
+          const outCount = Object.keys(out).length;
+          if (outCount > 0) {
+            scheduleCacheCountBroadcast();
+          }
           if (!launcherConfig.i18n.enabled || !launcherConfig.i18n.autoTranslate) return;
           if (!senderWc || senderWc.isDestroyed()) return;
           if ((wcNavGenMap.get(senderWc) || 0) !== navGen) return;
-          const outCount = Object.keys(out).length;
           if (outCount === 0 && failed.length === 0) return;
           const applyJs = `window.__AGL_I18N__ && window.__AGL_I18N__.applyTranslations(${JSON.stringify(out)},${JSON.stringify(failed)});`;
           senderWc.executeJavaScript(applyJs, true).catch(() => {});
           const frames = childFrameRegistry.get(senderWc);
           if (frames) {
             for (const frame of frames) {
-              safeExecChildFrame(frame, frames, applyJs);
+              safeExecChildFrame(senderWc, frame, applyJs);
             }
-          }
-          if (outCount > 0) {
-            scheduleCacheCountBroadcast();
           }
         }).catch(() => {});
         return;
@@ -2942,6 +3065,10 @@
         return;
       }
       case 'skin:clear-image':
+        skinImageLoadEpoch++;
+        skinImageLoadPromise = null;
+        skinImageLoadPath = '';
+        skinImageWaiters.clear();
         launcherConfig.skin = normalizeSkinConfig(Object.assign({}, launcherConfig.skin, {
           imagePath: '',
           enabled: false
@@ -2988,7 +3115,7 @@
           enabled: false
         }));
         cachedSplashInspection = null;
-        splashMeta = { mediaName: '', mediaKind: '', mediaSize: 0, mediaError: '', valid: false };
+        setSplashMeta({ mediaName: '', mediaKind: '', mediaSize: 0, mediaError: '', valid: false });
         scheduleSaveLauncherConfig();
         broadcastSplashUpdate(null);
         return;
@@ -3127,6 +3254,18 @@
     }
   }
 
+  function isInjectableChildFrame(rawUrl) {
+    return isInjectableChildFrameUrl(rawUrl, splashServerPort, splashServerToken);
+  }
+
+  function isI18nOnlyWebContents(wcType, rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    if (wcType === 'webview') {
+      return rawUrl !== 'about:blank' && isInjectableChildFrame(rawUrl);
+    }
+    return isDedicatedUiPluginUrl(rawUrl);
+  }
+
   // Pin the Hub origin once Antigravity's own getHubWebContents() confirms it, so other
   // localhost pages (e.g. the built-in browser) never receive injection or privileged IPC.
   let pinnedHubOrigin = '';
@@ -3163,6 +3302,9 @@
       if (!expectedOrigin || expectedOrigin === 'null') return true;
       for (const f of frames) {
         if (f === wc.mainFrame) continue;
+        let fOriginProp = '';
+        try { fOriginProp = f.origin; } catch (_) {}
+        if (typeof fOriginProp === 'string' && fOriginProp && fOriginProp !== expectedOrigin) return true;
         let fUrl = '';
         try { fUrl = f.url || ''; } catch (_) {}
         if (!fUrl || fUrl === 'about:blank') continue;
@@ -3194,9 +3336,17 @@
     return urlOrigin(rawUrl) === pinnedHubOrigin;
   }
 
+  let electronHooked = false;
+  let loadingOverlayHooked = false;
+  let utilsHooked = false;
+
   function attachElectronHooks(electron) {
-    if (!electron || electron.__AGLAUNCH_PATCHED__) return;
+    if (!electron || electron.__AGLAUNCH_PATCHED__) {
+      if (electron && electron.__AGLAUNCH_PATCHED__) electronHooked = true;
+      return;
+    }
     electron.__AGLAUNCH_PATCHED__ = true;
+    electronHooked = true;
     logDebug('Attaching Electron hooks (Menu + web-contents-created + unified IPC)');
 
     const { app, Menu, net, webFrameMain, shell, dialog, BrowserWindow, BaseWindow, WebContentsView, nativeTheme } = electron;
@@ -3317,6 +3467,10 @@
         closeSplashServerNow();
         flushCacheSync();
         flushLauncherConfigSync();
+        if (logStream) {
+          try { logStream.end(); } catch (_) {}
+          logStream = null;
+        }
       });
     }
 
@@ -3335,8 +3489,7 @@
           if (wc.isDestroyed()) return;
           const curUrl = typeof wc.getURL === 'function' ? wc.getURL() : '';
           const trustedHub = wcType !== 'webview' && isTrustedHub(wc, curUrl);
-          const localWebview = !trustedHub && wcType === 'webview' &&
-            (isAntigravityHubUrl(curUrl) || curUrl.startsWith('data:text/html'));
+          const localWebview = !trustedHub && isI18nOnlyWebContents(wcType, curUrl);
           if (!trustedHub && !localWebview) return;
           let isMainFrameMsg = trustedHub;
           const senderFrame = ev && ev.frame;
@@ -3345,7 +3498,7 @@
               isMainFrameMsg = false;
               let fUrl = '';
               try { fUrl = senderFrame.url || ''; } catch (_) {}
-              if (!isLocalUiFrameUrl(fUrl)) return;
+              if (!isInjectableChildFrame(fUrl)) return;
             }
           } else {
             // Without a verifiable sender frame, privileged messages are only trusted when no foreign frame could have sent them.
@@ -3353,7 +3506,8 @@
             const src = typeof sourceId === 'string'
               ? sourceId
               : (ev && typeof ev.sourceId === 'string' ? ev.sourceId : '');
-            if (src && !isLocalUiFrameUrl(src) && !src.startsWith('debugger') && !src.startsWith('VM')) {
+            const srcAllowed = isMainFrameMsg ? isLocalUiFrameUrl(src) : isInjectableChildFrame(src);
+            if (src && !srcAllowed && !src.startsWith('debugger') && !src.startsWith('VM')) {
               return;
             }
           }
@@ -3362,12 +3516,13 @@
 
         wc.once('destroyed', () => {
           hubWebContents.delete(wc);
+          i18nWebviews.delete(wc);
           childFrameRegistry.delete(wc);
         });
 
         const injectedChildFrames = new WeakMap();
 
-        const injectChildFrame = (frame) => {
+        const injectChildFrame = (frame, forceReinject) => {
           if (!i18nRendererCode) return;
           let frameSet = childFrameRegistry.get(wc);
           if (frameSet) {
@@ -3384,9 +3539,12 @@
           if (!isFrameAlive(frame)) return;
           let fUrl = '';
           try { fUrl = frame.url || ''; } catch (_) { return; }
-          if (!isLocalUiFrameUrl(fUrl)) return;
+          if (!isInjectableChildFrame(fUrl)) {
+            if (fUrl) logDebug(`wc skip child-frame url=${fUrl.slice(0, 80)}`);
+            return;
+          }
           const prev = injectedChildFrames.get(frame);
-          if (prev && prev.url === fUrl) return;
+          if (!forceReinject && prev && prev.url === fUrl) return;
           const entry = { url: fUrl, id: ++childInjectSeq };
           injectedChildFrames.set(frame, entry);
           if (!frameSet) {
@@ -3398,13 +3556,22 @@
           const onFail = (e) => {
             if (injectedChildFrames.get(frame) !== entry) return;
             injectedChildFrames.delete(frame);
-            frameSet.delete(frame);
+            removeChildFrame(wc, frame);
             logDebug('child frame executeJavaScript failed: ' + String(e));
           };
           try {
             frame.executeJavaScript(buildI18nPayload(true), true).catch(onFail);
           } catch (e) {
             onFail(e);
+          }
+        };
+
+        const sweepChildFrames = (rootFrame, forceReinject) => {
+          if (!rootFrame || !Array.isArray(rootFrame.framesInSubtree)) return;
+          for (const f of rootFrame.framesInSubtree) {
+            if (f !== wc.mainFrame && f !== rootFrame) {
+              injectChildFrame(f, forceReinject);
+            }
           }
         };
 
@@ -3417,8 +3584,7 @@
               : null);
           if (frame) {
             injectedChildFrames.delete(frame);
-            const frameSet = childFrameRegistry.get(wc);
-            if (frameSet) frameSet.delete(frame);
+            removeChildFrame(wc, frame);
           }
         });
 
@@ -3438,8 +3604,13 @@
           const navUrl = typeof url === 'string' && url
             ? url
             : (typeof wc.getURL === 'function' ? wc.getURL() : '');
-          if (wcType === 'webview' || !isTrustedHub(wc, navUrl)) {
+          const trustedHub = wcType !== 'webview' && isTrustedHub(wc, navUrl);
+          if (!trustedHub) {
             hubWebContents.delete(wc);
+          }
+          const isLocalWebview = !trustedHub && isI18nOnlyWebContents(wcType, navUrl);
+          if (!isLocalWebview) {
+            i18nWebviews.delete(wc);
           }
         });
 
@@ -3448,15 +3619,20 @@
           if (splashWebContentsSet.has(wc)) return;
           const url = typeof wc.getURL === 'function' ? wc.getURL() : '';
           logDebug(`wc event=${evName} type=${wcType} url=${url.slice(0, 80)}`);
-          const isLocalWebview = wcType === 'webview' && (isAntigravityHubUrl(url) || url.startsWith('data:text/html'));
           const trustedHub = wcType !== 'webview' && isTrustedHub(wc, url);
+          const isLocalWebview = !trustedHub && isI18nOnlyWebContents(wcType, url);
           if (!trustedHub) {
             hubWebContents.delete(wc);
+          }
+          if (!isLocalWebview) {
+            i18nWebviews.delete(wc);
           }
           if (!trustedHub && !isLocalWebview) return;
           if (trustedHub) {
             hubWebContents.add(wc);
             syncNativeThemeForPreset(launcherConfig.theme.preset);
+          } else if (isLocalWebview) {
+            i18nWebviews.add(wc);
           }
 
           const navGen = wcNavGenMap.get(wc) || 0;
@@ -3494,11 +3670,7 @@
           }
 
           // Sweep already-loaded local UI plugin child frames (e.g. Swarm panel).
-          if (wc.mainFrame && Array.isArray(wc.mainFrame.framesInSubtree)) {
-            for (const f of wc.mainFrame.framesInSubtree) {
-              if (f !== wc.mainFrame) injectChildFrame(f);
-            }
-          }
+          sweepChildFrames(wc.mainFrame, false);
         };
 
         wc.on('dom-ready', () => injectIfHub('dom-ready'));
@@ -3507,12 +3679,19 @@
         wc.on('did-frame-finish-load', (ev, isMainFrame, frameProcessId, frameRoutingId) => {
           if (isMainFrame || wc.isDestroyed()) return;
           const mainUrl = typeof wc.getURL === 'function' ? wc.getURL() : '';
-          if (wcType === 'webview' || !isTrustedHub(wc, mainUrl)) return;
+          const trustedHub = wcType !== 'webview' && isTrustedHub(wc, mainUrl);
+          const isLocalWebview = !trustedHub && isI18nOnlyWebContents(wcType, mainUrl);
+          if (!trustedHub && !isLocalWebview) return;
           const frame = (ev && ev.senderFrame) ||
             (webFrameMain && typeof webFrameMain.fromId === 'function'
               ? webFrameMain.fromId(frameProcessId, frameRoutingId)
               : null);
-          injectChildFrame(frame);
+          if (frame) {
+            injectChildFrame(frame, true);
+            sweepChildFrames(frame, false);
+          } else {
+            sweepChildFrames(wc.mainFrame, true);
+          }
         });
       });
     }
@@ -3521,8 +3700,6 @@
   try {
     attachElectronHooks(require('electron'));
   } catch (_) {}
-
-  let loadingOverlayHooked = false;
 
   function patchLoadingOverlayModule(exported) {
     if (!exported || typeof exported !== 'object' || exported.__AGLAUNCH_SPLASH_PATCHED__) return;
@@ -3552,7 +3729,7 @@
   }
 
   function inspectAndPatchLoadedModule(modId, exported) {
-    if (loadingOverlayHooked && antigravityGetHubWebContents) return;
+    if (loadingOverlayHooked && utilsHooked) return;
     if (!exported || typeof exported !== 'object' || typeof modId !== 'string') return;
     if (!loadingOverlayHooked && /loadingOverlay(?:\.js)?$/i.test(modId)) {
       try {
@@ -3564,13 +3741,14 @@
       }
       return;
     }
-    if (!antigravityGetHubWebContents && /(?:^|[\\/])utils(?:\.js)?$/i.test(modId)) {
+    if (!utilsHooked && /(?:^|[\\/])utils(?:\.js)?$/i.test(modId)) {
       try {
         if (typeof exported.getHubWebContents === 'function') {
           antigravityGetHubWebContents = exported.getHubWebContents;
           if (typeof exported.getHubWindows === 'function') {
             antigravityGetHubWindows = exported.getHubWindows;
           }
+          utilsHooked = true;
         }
       } catch (err) {
         logDebug('utils hook error: ' + String(err));
@@ -3597,20 +3775,28 @@
 
   scanRequireCacheForAppModules();
 
-  const origLoad = Module._load;
-  Module._load = function patchedLoad(request) {
-    const exported = origLoad.apply(this, arguments);
-    if (request === 'electron' && exported && typeof exported === 'object') {
-      try {
-        attachElectronHooks(exported);
-      } catch (err) {
-        logDebug('Hook error: ' + String(err));
+  if (!(electronHooked && loadingOverlayHooked && utilsHooked)) {
+    const origLoad = Module._load;
+    Module._load = function patchedLoad(request) {
+      const exported = origLoad.apply(this, arguments);
+      if (!electronHooked && request === 'electron' && exported && typeof exported === 'object') {
+        try {
+          attachElectronHooks(exported);
+        } catch (err) {
+          logDebug('Hook error: ' + String(err));
+        }
+      } else if ((!loadingOverlayHooked || !utilsHooked) && typeof request === 'string' && exported && typeof exported === 'object') {
+        try {
+          inspectAndPatchLoadedModule(request, exported);
+        } catch (_) {}
       }
-    } else if ((!loadingOverlayHooked || !antigravityGetHubWebContents) && typeof request === 'string' && exported && typeof exported === 'object') {
-      try {
-        inspectAndPatchLoadedModule(request, exported);
-      } catch (_) {}
-    }
-    return exported;
-  };
+      if (electronHooked && loadingOverlayHooked && utilsHooked) {
+        if (Module._load === patchedLoad) {
+          Module._load = origLoad;
+          logDebug('All hooks attached; restored Module._load');
+        }
+      }
+      return exported;
+    };
+  }
 })();

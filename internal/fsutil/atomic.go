@@ -33,7 +33,7 @@ func AtomicWriteFile(path string, data []byte, perm os.FileMode) error {
 			return err
 		}
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := renameFile(tmpName, path); err != nil {
 		return err
 	}
 	cleanup = false

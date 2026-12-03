@@ -22,7 +22,33 @@
     overlayOpacity: 0.18  // 0.03 - 0.50
   });
 
+  const VALID_SKIN_POSITIONS = new Set(['center', 'top', 'bottom', 'left', 'right']);
+  const SKIN_POSITION_MAP = Object.freeze({
+    center: 'center center',
+    top: 'center top',
+    bottom: 'center bottom',
+    left: 'left center',
+    right: 'right center'
+  });
+  const SKIN_CSS_VAR_KEYS = Object.freeze([
+    '--aglaunch-skin-size',
+    '--aglaunch-skin-position',
+    '--aglaunch-skin-opacity',
+    '--aglaunch-skin-overlay-opacity',
+    '--aglaunch-skin-scrim-rgb',
+    '--aglaunch-skin-scrim-opacity',
+    '--aglaunch-skin-filter',
+    '--aglaunch-surface-alpha',
+    '--aglaunch-panel-backdrop-filter',
+    '--aglaunch-modal-backdrop-filter',
+    '--aglaunch-skin-bleed',
+    '--aglaunch-modal-alpha'
+  ]);
+
   function clampNumber(val, min, max, fallback) {
+    if (val === null || val === undefined || typeof val === 'boolean' || (typeof val === 'string' && val.trim() === '')) {
+      return fallback;
+    }
     const num = typeof val === 'number' ? val : Number(val);
     if (!Number.isFinite(num)) return fallback;
     if (num < min) return min;
@@ -46,8 +72,7 @@
     const mode = src.mode === 'overlay' ? 'overlay' : 'blend';
     const scope = src.scope === 'main' ? 'main' : 'full';
     const fit = src.fit === 'contain' || src.fit === 'fill' ? src.fit : 'cover';
-    const validPos = new Set(['center', 'top', 'bottom', 'left', 'right']);
-    const position = validPos.has(src.position) ? src.position : 'center';
+    const position = VALID_SKIN_POSITIONS.has(src.position) ? src.position : 'center';
     return {
       version: 2,
       enabled: Boolean(src.enabled),
@@ -208,16 +233,9 @@
     return max - min <= 36;
   }
 
-  function resolveCssVars(config, isDark) {
-    const cfg = normalizeSkinConfig(config);
+  function resolveCssVars(config, isDark, alreadyNormalized) {
+    const cfg = alreadyNormalized ? config : normalizeSkinConfig(config);
     const bgSize = cfg.fit === 'fill' ? '100% 100%' : cfg.fit;
-    const posMap = {
-      center: 'center center',
-      top: 'center top',
-      bottom: 'center bottom',
-      left: 'left center',
-      right: 'right center'
-    };
     const scrimRgb = isDark ? '11, 13, 18' : '248, 250, 252';
     const modalAlpha = Math.max(0.84, Math.min(0.95, Math.round((0.76 + cfg.surfaceOpacity * 0.2) * 1000) / 1000));
     const skinFilter = cfg.blur > 0 ? `blur(${cfg.blur}px)` : 'none';
@@ -227,7 +245,7 @@
     const skinBleed = cfg.blur > 0 ? Math.max(12, Math.ceil(cfg.blur * 2)) + 'px' : '0px';
     return {
       '--aglaunch-skin-size': bgSize,
-      '--aglaunch-skin-position': posMap[cfg.position] || 'center center',
+      '--aglaunch-skin-position': SKIN_POSITION_MAP[cfg.position] || 'center center',
       '--aglaunch-skin-opacity': String(cfg.opacity),
       '--aglaunch-skin-overlay-opacity': String(cfg.overlayOpacity),
       '--aglaunch-skin-scrim-rgb': scrimRgb,
@@ -241,7 +259,7 @@
     };
   }
 
-  const ALLOWED_SKIN_URL_RE = /^(?:blob:|data:image\/)/i;
+  const ALLOWED_SKIN_URL_RE = /^(?:blob:|data:image\/(?!svg\+xml)(?:png|jpeg|webp|bmp|avif)[;,])/i;
 
   function escapeCssUrl(url) {
     if (typeof url !== 'string' || !url) return '';
@@ -253,7 +271,7 @@
     const comma = dataUrl.indexOf(',');
     if (comma <= 5) return null;
     const header = dataUrl.slice(0, comma);
-    const m = /^data:(image\/[a-z0-9.+-]+);base64$/i.exec(header);
+    const m = /^data:(image\/(?:png|jpeg|webp|bmp|avif));base64$/i.exec(header);
     if (!m) return null;
     const base64 = dataUrl.slice(comma + 1);
     if (!base64) return null;
@@ -292,6 +310,7 @@
     module.exports = {
       DEFAULT_SKIN_CONFIG,
       SUPPORTED_SKIN_EXTENSIONS,
+      clampNumber,
       normalizeSkinConfig,
       parseRgbColor,
       parseBase64DataUrl,
@@ -317,6 +336,7 @@
   let skinConfig = normalizeSkinConfig(init.config);
   let skinImageDataUrl = '';
   let skinImageIsBlob = false;
+  let skinImageDownsampled = false;
   let lastImageFingerprint = '';
   let downsampleToken = 0;
   let skinMeta = init.meta && typeof init.meta === 'object'
@@ -339,6 +359,7 @@
     }
     skinImageDataUrl = '';
     skinImageIsBlob = false;
+    skinImageDownsampled = false;
     lastImageFingerprint = '';
   }
 
@@ -397,15 +418,16 @@
     }).catch(() => {});
   }
 
-  function setSkinImageUrlFromData(rawUrl) {
+  function setSkinImageUrlFromData(rawUrl, skipDownsample) {
     const nextRaw = typeof rawUrl === 'string' && ALLOWED_SKIN_URL_RE.test(rawUrl) ? rawUrl : '';
     const nextFp = fingerprintImageUrl(nextRaw);
-    if (nextFp && nextFp === lastImageFingerprint && skinImageDataUrl) {
+    if (nextFp && nextFp === lastImageFingerprint && skinImageDataUrl && (skipDownsample || skinImageDownsampled)) {
       return;
     }
     const prevUrl = skinImageDataUrl;
     const prevWasBlob = skinImageIsBlob;
     lastImageFingerprint = nextFp;
+    skinImageDownsampled = Boolean(nextRaw && !skipDownsample);
     downsampleToken++;
     let converted = null;
     if (nextRaw) {
@@ -419,7 +441,7 @@
     if (prevWasBlob && prevUrl && prevUrl !== skinImageDataUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
       try { URL.revokeObjectURL(prevUrl); } catch (_) {}
     }
-    if (converted && converted.blob) maybeDownsampleSkinImage(converted.blob, converted.mime);
+    if (!skipDownsample && converted && converted.blob) maybeDownsampleSkinImage(converted.blob, converted.mime);
   }
 
   if (skinConfig.enabled && typeof init.imageDataUrl === 'string' && init.imageDataUrl) {
@@ -472,6 +494,8 @@
   let themeDarkInitialized = false;
   let currentScopeEl = null;
   let scopeResizeObserver = null;
+  let scopeRebindRafId = 0;
+  let scopeRebindBackoffUntil = 0;
   let resizeRafPending = false;
   let panelClampRafPending = false;
   let surfaceScanTimer = null;
@@ -858,13 +882,6 @@
     return null;
   }
 
-  function clearScopeRootMarkers() {
-    const prev = document.querySelectorAll('[data-aglaunch-skin-scope-root]');
-    for (let i = 0; i < prev.length; i++) {
-      prev[i].removeAttribute('data-aglaunch-skin-scope-root');
-    }
-  }
-
   function syncLayerBounds(preRect) {
     const layer = document.getElementById(LAYER_ID);
     if (!layer) return;
@@ -898,13 +915,41 @@
     return document.body;
   }
 
+  function cancelScheduledScopeRebind() {
+    if (scopeRebindRafId) {
+      cancelAnimationFrame(scopeRebindRafId);
+      scopeRebindRafId = 0;
+    }
+    scopeRebindBackoffUntil = 0;
+  }
+
+  function scheduleScopeRebind() {
+    if (scopeRebindRafId) return;
+    if (Date.now() < scopeRebindBackoffUntil) return;
+    scopeRebindRafId = requestAnimationFrame(() => {
+      scopeRebindRafId = 0;
+      if (!isSkinActive() || skinConfig.scope !== 'main') return;
+      if (currentScopeEl && currentScopeEl.isConnected && currentScopeEl !== document.body) return;
+      const found = findMainContentElement();
+      if (!found) {
+        scopeRebindBackoffUntil = Date.now() + 250;
+        if (!currentScopeEl || !currentScopeEl.isConnected) {
+          updateScopeBinding(document.body, null);
+        }
+        return;
+      }
+      scopeRebindBackoffUntil = 0;
+      const preRect = found.getBoundingClientRect();
+      updateScopeBinding(found, preRect);
+    });
+  }
+
   // `presolvedScope` and `preRect` let callers measure the layout before they start writing attributes.
   function updateScopeBinding(presolvedScope, preRect) {
     if (scopeResizeObserver) {
       scopeResizeObserver.disconnect();
       scopeResizeObserver = null;
     }
-    clearScopeRootMarkers();
 
     if (!isSkinActive()) {
       currentScopeEl = null;
@@ -913,13 +958,10 @@
 
     currentScopeEl = presolvedScope || resolveScopeElement();
 
-    if (currentScopeEl) {
-      currentScopeEl.setAttribute('data-aglaunch-skin-scope-root', '1');
-      if (skinConfig.scope === 'main' && currentScopeEl !== document.body && typeof ResizeObserver === 'function') {
-        scopeResizeObserver = new ResizeObserver(scheduleSyncLayerBounds);
-        scopeResizeObserver.observe(currentScopeEl);
-        if (document.body) scopeResizeObserver.observe(document.body);
-      }
+    if (currentScopeEl && skinConfig.scope === 'main' && currentScopeEl !== document.body && typeof ResizeObserver === 'function') {
+      scopeResizeObserver = new ResizeObserver(scheduleSyncLayerBounds);
+      scopeResizeObserver.observe(currentScopeEl);
+      if (document.body) scopeResizeObserver.observe(document.body);
     }
     syncLayerBounds(preRect);
   }
@@ -1175,6 +1217,7 @@
       domObs.disconnect();
       domObsAttached = false;
       cancelScheduledSurfaceScan();
+      cancelScheduledScopeRebind();
     }
   }
 
@@ -1202,8 +1245,10 @@
 
       ensureStyles();
       const layer = ensureLayer();
-      const vars = resolveCssVars(skinConfig, currentIsDark);
-      for (const [k, v] of Object.entries(vars)) {
+      const vars = resolveCssVars(skinConfig, currentIsDark, true);
+      for (let i = 0; i < SKIN_CSS_VAR_KEYS.length; i++) {
+        const k = SKIN_CSS_VAR_KEYS[i];
+        const v = vars[k];
         if (html.style.getPropertyValue(k) !== v) {
           html.style.setProperty(k, v);
         }
@@ -1236,9 +1281,8 @@
         html.removeAttribute('data-aglaunch-skin-active');
         html.removeAttribute('data-aglaunch-skin-mode');
         html.removeAttribute('data-aglaunch-skin-scope');
-        const defaultVars = resolveCssVars(DEFAULT_SKIN_CONFIG, true);
-        for (const k of Object.keys(defaultVars)) {
-          html.style.removeProperty(k);
+        for (let i = 0; i < SKIN_CSS_VAR_KEYS.length; i++) {
+          html.style.removeProperty(SKIN_CSS_VAR_KEYS[i]);
         }
         closeFloatingPanel();
         updateScopeBinding();
@@ -1254,8 +1298,8 @@
         }
         lastAppliedBgUrl = '';
       }
-      // Turning the skin off frees the decoded wallpaper; re-enabling asks the main process to reload it.
-      if (!skinConfig.enabled && skinImageIsBlob) revokeActiveSkinBlob();
+      // Turning the skin off frees the decoded wallpaper; keep thumbnail blobs pushed while already disabled.
+      if (activeChanged && !skinConfig.enabled && (skinImageIsBlob || skinImageDataUrl)) revokeActiveSkinBlob();
     }
 
     lastAppliedActive = active;
@@ -1388,13 +1432,13 @@
     let dragRafId = 0;
     let pendingLeft = 0;
     let pendingTop = 0;
+    let dragging = false;
 
     const applyDragPos = () => {
       dragRafId = 0;
-      panelPos = { left: pendingLeft, top: pendingTop };
-      panel.style.right = 'auto';
-      panel.style.left = pendingLeft + 'px';
-      panel.style.top = pendingTop + 'px';
+      const dx = pendingLeft - origLeft;
+      const dy = pendingTop - origTop;
+      panel.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
     };
 
     const onDragMove = (ev) => {
@@ -1408,7 +1452,17 @@
       if (dragRafId) {
         cancelAnimationFrame(dragRafId);
         dragRafId = 0;
-        if (flush) applyDragPos();
+      }
+      if (dragging) {
+        dragging = false;
+        panel.style.transform = '';
+        panel.style.willChange = '';
+        if (flush && (pendingLeft !== origLeft || pendingTop !== origTop)) {
+          panelPos = { left: pendingLeft, top: pendingTop };
+          panel.style.right = 'auto';
+          panel.style.left = pendingLeft + 'px';
+          panel.style.top = pendingTop + 'px';
+        }
       }
       window.removeEventListener('mousemove', onDragMove);
       window.removeEventListener('mouseup', onDragEnd);
@@ -1423,10 +1477,14 @@
       startY = ev.clientY;
       origLeft = rect.left;
       origTop = rect.top;
+      pendingLeft = origLeft;
+      pendingTop = origTop;
       dragW = panel.offsetWidth || 336;
       dragH = panel.offsetHeight || 320;
       dragVw = window.innerWidth || 1280;
       dragVh = window.innerHeight || 720;
+      dragging = true;
+      panel.style.willChange = 'transform';
       window.addEventListener('mousemove', onDragMove);
       window.addEventListener('mouseup', onDragEnd);
       window.addEventListener('blur', onDragEnd);
@@ -1575,11 +1633,11 @@
   function openFloatingPanel() {
     ensureStyles();
     const panel = buildFloatingPanel();
+    syncFloatingPanelUI();
     panel.setAttribute('data-open', '1');
     if (panelPos) {
       clampPanelPosition();
     }
-    syncFloatingPanelUI();
   }
 
   function closeFloatingPanel() {
@@ -1607,10 +1665,14 @@
     if (payload.config) {
       skinConfig = normalizeSkinConfig(payload.config);
     }
-    if (!skinConfig.enabled) {
-      if (skinImageIsBlob || skinImageDataUrl) revokeActiveSkinBlob();
-    } else if (typeof payload.imageDataUrl === 'string') {
-      setSkinImageUrlFromData(payload.imageDataUrl);
+    if (typeof payload.imageDataUrl === 'string') {
+      if (payload.imageDataUrl) {
+        setSkinImageUrlFromData(payload.imageDataUrl, !skinConfig.enabled);
+      } else {
+        revokeActiveSkinBlob();
+      }
+    } else if (prevEnabled && !skinConfig.enabled && (skinImageIsBlob || skinImageDataUrl)) {
+      revokeActiveSkinBlob();
     }
     if (payload.meta && typeof payload.meta === 'object') {
       skinMeta = Object.assign({}, skinMeta, payload.meta);
@@ -1762,7 +1824,7 @@
       }
       if (!sawElementAdd) return;
       if (skinConfig.scope === 'main' && (!currentScopeEl || !currentScopeEl.isConnected || currentScopeEl === document.body)) {
-        updateScopeBinding();
+        scheduleScopeRebind();
       }
       if (skinConfig.mode === 'blend') {
         scheduleSurfaceScan(false);
@@ -1782,7 +1844,13 @@
     startObservers();
     setTimeout(() => {
       if (isSkinActive()) {
-        updateScopeBinding();
+        if (skinConfig.scope === 'main') {
+          const presolvedScope = resolveScopeElement();
+          const preRect = presolvedScope && presolvedScope !== document.body
+            ? presolvedScope.getBoundingClientRect()
+            : null;
+          updateScopeBinding(presolvedScope, preRect);
+        }
         if (skinConfig.mode === 'blend') scanSurfaces(false);
       }
     }, 800);

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -91,7 +92,8 @@ func TestSaveConfigRefusesToOverwriteInvalidJSON(t *testing.T) {
 func TestCheckInspectFuseCached(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "app.exe")
-	cache := filepath.Join(dir, "fuse_cache.json")
+	cacheDir := filepath.Join(dir, "runtime")
+	cache := filepath.Join(cacheDir, "fuse_cache.json")
 
 	payload := append([]byte("PREFIX_DATA"), fuseSentinel...)
 	payload = append(payload, 1, 9, '1', '0', '1', '1', '0', '0', '0', '1', '1')
@@ -104,8 +106,19 @@ func TestCheckInspectFuseCached(t *testing.T) {
 	if err != nil || status != FuseEnabled {
 		t.Fatalf("first call: expected FuseEnabled, got status=%v err=%v", status, err)
 	}
-	if _, err := os.Stat(cache); err != nil {
+	info, err := os.Stat(cache)
+	if err != nil {
 		t.Fatalf("expected cache file to exist: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		if info.Mode().Perm() != 0o600 {
+			t.Fatalf("cache file perm = %o, want 600", info.Mode().Perm())
+		}
+		if dirInfo, err := os.Stat(cacheDir); err != nil {
+			t.Fatal(err)
+		} else if dirInfo.Mode().Perm() != 0o700 {
+			t.Fatalf("cache dir perm = %o, want 700", dirInfo.Mode().Perm())
+		}
 	}
 
 	// Second call hits cache.

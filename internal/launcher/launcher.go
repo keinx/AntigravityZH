@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -34,6 +35,9 @@ type RuntimePaths struct {
 func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error) {
 	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
 		return RuntimePaths{}, fmt.Errorf("create runtime dir: %w", err)
+	}
+	if runtime.GOOS != "windows" {
+		_ = os.Chmod(runtimeDir, 0o700)
 	}
 
 	paths := RuntimePaths{
@@ -393,6 +397,12 @@ func launchOnce(exePath string, args []string, rt RuntimePaths, debug bool) (ret
 	select {
 	case waitErr := <-exited:
 		cancel()
+		drainTimer := time.NewTimer(1 * time.Second)
+		select {
+		case <-injected:
+			drainTimer.Stop()
+		case <-drainTimer.C:
+		}
 		if waitErr != nil {
 			return true, fmt.Errorf("%w: %v", errExitedEarly, waitErr)
 		}

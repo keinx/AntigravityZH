@@ -2,7 +2,7 @@
 
 轻量级、高性能、无侵入式的 **Google Antigravity 2.0 桌面端（Windows / macOS）** 简体中文汉化与个性化增强启动器。
 
-> 当前版本：**`v2.37.0.0`**（适配 **Antigravity `2.37.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
+> 当前版本：**`v2.37.0.1`**（适配 **Antigravity `2.37.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
 
 ### 支持平台与全部 7 种 Release 编译产物
 
@@ -96,7 +96,7 @@
   - 原生 Go 编写、零第三方依赖、内置轻量零反射 JSON 解析器（`minijson`）与原始 Deflate 资源包（`runtime_bundle.flate`），Windows 单文件体积仅约 **2.9 MB**（无加壳，内置原版多分辨率图标）。
   - 完成注入并拉起 Antigravity 后立即退出，后台 **0 守护进程、0 MB 常驻内存**。
 - **极致流畅与低资源占用**：
-  - **渲染进程引擎**：词典精确查表 $O(1)$；330+ 条动态规则按首字符/数字/混合 CJK 预分桶，固定前缀免编译 `RegExp` 改为直接 `startsWith`，兜底正则自动提取字面后缀/子串守卫；`TreeWalker` 自检剪枝，终端（`.xterm`）、代码编辑区（`.monaco-editor` / `<pre>` / `<code>`）与 `contenteditable` 输入区在 `MutationObserver` 源头直接跳过。
+  - **渲染进程引擎**：词典精确查表 $O(1)$；340 条动态规则按首字符/数字/混合 CJK 预分桶，固定前缀免编译 `RegExp` 改为直接 `startsWith`，兜底正则自动提取字面后缀/子串守卫；`TreeWalker` 自检剪枝，终端（`.xterm`）、代码编辑区（`.monaco-editor` / `<pre>` / `<code>`）与 `contenteditable` 输入区在 `MutationObserver` 源头直接跳过。
   - **Electron 主进程**：启动时一次性预序列化词典并在初始化后释放冗余对象，消除主/子框架重复注入；自动翻译缓存隔离加载、防抖异步落盘、退出前安全刷盘并限制容量上限。
   - **Go 启动器**：Electron Fuse 检测按 `(路径, 文件大小, 修改时间)` 元数据缓存，平时启动 0 ms 跳过 ~180 MB 主程序扫描，官方升级后自动重检。
 - **版本升级自然降级**：Antigravity 官方升级后，已匹配文案继续保持中文，新增未收录文案自动保持英文，不会导致白屏或崩溃。
@@ -107,7 +107,7 @@
 
 - **主界面与导航**：顶部标题栏、左上角 `Antigravity` 菜单、标签页右键菜单、侧边栏、对话列表、分组/排序/筛选菜单、欢迎页与登录页。
 - **全部设置页面**：常规、应用程序（含远程控制设备设置）、外观（主题/字体/对话宽度/无障碍）、快捷键、系统通知、模型与用量（编排器/执行模型/配额倒计时）、浏览器与权限管理（全局权限/工具权限/文件权限/终端命令/MCP 工具/网络权限）、**启动器设置**、项目设置、提交反馈与账号页。
-- **插件与扩展生态**：自定义配置、插件市场分类与详情页、MCP 服务商店、内置技能列表、Swarm 蜂群 UI 插件子框架面板。
+- **插件与扩展生态**：自定义配置、插件市场分类与详情页、MCP 服务商店、内置技能列表、子智能体视图与卡片，以及 Swarm 蜂群等 MCP App 独立 Origin 隔离 iframe 子面板。
 - **效率工具**：命令面板（`Ctrl+Shift+P` / `Cmd+Shift+P`）、文件/对话/项目选择器、Worktree、自动化定时任务、SSH 远程主机连接与错误提示、语音模式、代码差异对比（Diff）、内置浏览器安全与下载弹窗等。
 
 ---
@@ -160,7 +160,7 @@ xattr -d com.apple.quarantine ./AntigravityZH-darwin-arm64 2>/dev/null || true
 | 参数 | 说明 |
 | :--- | :--- |
 | `--export-dict` | 将内置中文词库格式化导出为 `dict_zh_cn.json`（Windows 与 macOS 命令行模式导出至启动器同目录；macOS `.app` 模式导出至 `~/Library/Application Support/AntigravityZH/dict_zh_cn.json`）。修改后下次启动自动与内置词库合并去重（外部条目优先）。 |
-| `--debug` / `--agzh-debug` / `--aglaunch-debug` | 开启调试模式：在运行时目录输出 `debug.log`（Windows 为 `%LOCALAPPDATA%\AntigravityZH\runtime\debug.log`，macOS 为 `~/Library/Application Support/AntigravityZH/runtime/debug.log`），并在渲染进程暴露 `window.__AGZH_DUMP_UNTRANSLATED__()` 用于收集新版未翻译文案。 |
+| `--debug` / `--agzh-debug` / `--aglaunch-debug` | 开启调试模式：在运行时目录输出 `debug.log`（Windows 为 `%LOCALAPPDATA%\AntigravityZH\runtime\debug.log`，macOS 为 `~/Library/Application Support/AntigravityZH/runtime/debug.log`），并在渲染进程暴露 `window.__AGL_DUMP_UNTRANSLATED__()` 用于收集新版未翻译文案。 |
 | 其他参数 | 原样透传给目标 Antigravity 主程序。 |
 
 macOS `.app` 模式下也可通过终端传递参数，例如导出词库：
@@ -271,8 +271,8 @@ AntigravityZH/
 推送 `v*` 标签即可自动在 `windows-latest` 与 `macos-latest` 并行打包资源、运行全套 JS/Go 测试、构建全部 **7 种产物**并发布到 GitHub Release：
 
 ```bash
-git tag -a v2.37.0.0 -m "Release v2.37.0.0"
-git push origin v2.37.0.0
+git tag -a v2.37.0.1 -m "Release v2.37.0.1"
+git push origin v2.37.0.1
 ```
 
 也可以在 GitHub 仓库的 **Actions → Build & Release → Run workflow** 手动触发构建（可选填写 `version` 覆盖版本号，并勾选 `publish_release` 自动发布 Release）。

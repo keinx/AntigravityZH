@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"antigravity-zh/assets"
@@ -255,5 +256,30 @@ func TestReadExternalDict(t *testing.T) {
 	wantSig := fmt.Sprintf("%d:%d:%016x", len(raw), info.ModTime().UnixNano(), h.Sum64())
 	if sig != wantSig {
 		t.Fatalf("sig mismatch: got %q, want %q", sig, wantSig)
+	}
+}
+
+func TestSyncRuntimeFilesTightensPreexistingDirPerm(t *testing.T) {
+	dir := t.TempDir()
+	rtDir := filepath.Join(dir, "runtime")
+	if err := os.MkdirAll(rtDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(rtDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := SyncRuntimeFiles(rtDir, ""); err != nil {
+		t.Fatalf("SyncRuntimeFiles failed: %v", err)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(rtDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o700 {
+			t.Fatalf("runtimeDir perm = %o, want 700", info.Mode().Perm())
+		}
 	}
 }

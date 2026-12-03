@@ -138,6 +138,35 @@ assert.strictEqual(translateString('Enter Sends immediately', false), 'Enter：�
 assert.strictEqual(translateString('Alt+Enter Queues after the turn', false), 'Alt+Enter：当前轮次后排队发送');
 assert.strictEqual(translateString('Describe the bug you encountered...', true), '描述你遇到的缺陷...');
 assert.strictEqual(translateString('Please list the steps to reproduce the issue', true), '请列出复现该问题的步骤');
+assert.strictEqual(translateString('Full View', false), '完整视图');
+assert.strictEqual(translateString('Show 25 more subagents', false), '显示另外 25 个子智能体');
+assert.strictEqual(translateString('Show 1 more subagent', false), '显示另外 1 个子智能体');
+assert.strictEqual(translateString('Message from Parent Agent', false), '来自父智能体的消息');
+assert.strictEqual(translateString('Open Subagent:', false), '打开子智能体：');
+assert.strictEqual(translateString('Open Subagent: Codebase Researcher', false), '打开子智能体：Codebase Researcher');
+assert.strictEqual(translateString('Open Subagent: 代码库调研', false), '打开子智能体：代码库调研');
+assert.strictEqual(translateString('Message subagent, @ to mention, / for actions', true), '向子智能体发送消息，@ 提及上下文，/ 调用指令');
+assert.strictEqual(translateString('Message subagent, @ to mention, / for actions', false), '向子智能体发送消息，@ 提及上下文，/ 调用指令');
+assert.strictEqual(translateString('research', false), '研究');
+assert.strictEqual(translateString('(research)', false), '（研究）');
+assert.strictEqual(translateString('Codebase Researcher (research)', false), 'Codebase Researcher（研究）');
+assert.strictEqual(translateString('代码库调研 (research)', false), '代码库调研（研究）');
+assert.strictEqual(translateString('self', false), '自身');
+assert.strictEqual(translateString('(self)', false), '（自身）');
+assert.strictEqual(translateString('Task Runner (self)', false), 'Task Runner（自身）');
+assert.strictEqual(translateString('browser', false), '浏览器');
+assert.strictEqual(translateString('(browser)', false), '（浏览器）');
+assert.strictEqual(translateString('image-generator', false), '图像生成');
+assert.strictEqual(translateString('(image-generator)', false), '（图像生成）');
+assert.strictEqual(
+  translateString('Ask a quick question without interrupting the main conversation.', false),
+  '发起快速提问，不打断当前主对话。'
+);
+assert.strictEqual(
+  translateString('Ask a quick question without interrupting the main conversation.', true),
+  '发起快速提问，不打断当前主对话。'
+);
+assert.strictEqual(translateString('From settings', false), '来自设置');
 const i18nSrc = fs.readFileSync(path.join(__dirname, 'renderer_i18n.js'), 'utf8');
 assert.ok(i18nSrc.includes("if (n.tagName === 'TEXTAREA' || n.isContentEditable)"), 'walkAndTranslate must still translate placeholder/aria-label attributes on textarea elements');
 assert.ok(i18nSrc.includes('originalTextMap = new WeakMap();'), 'restoreOriginalDom must clear originalTextMap to avoid stale restoration after repeated toggles');
@@ -146,7 +175,7 @@ assert.ok(i18nSrc.includes("const TEXT_ANCESTOR_SKIP_TAGS = 'pre,code,textarea,s
 assert.ok(i18nSrc.includes('el.closest(textSkipSelector)'), 'isHotSkipTarget and shouldSkipTextContainer must check merged textSkipSelector');
 assert.ok(i18nSrc.includes('const failedAt = failedAutoTexts.get(norm);'), 'scheduleAutoTranslate must bail out on failedAutoTexts before binding nodes');
 assert.ok(i18nSrc.includes('Date.now() - failedAt < AUTO_FAIL_COOLDOWN_MS'), 'failed auto-translations must retry after a cooldown instead of being blacklisted forever');
-assert.ok(i18nSrc.includes('walkAndTranslate(document.body, true);'), 're-enabling autoTranslate must recheck untranslated nodes without wiping lastProcessed');
+assert.ok(i18nSrc.includes('walkAndTranslate(getObserveRoot(), true);'), 're-enabling autoTranslate must recheck untranslated nodes without wiping lastProcessed');
 assert.ok(i18nSrc.includes('const canApplyDom = i18nConfig.enabled && i18nConfig.autoTranslate;'), 'applyTranslations must skip DOM mutation when autoTranslate is disabled');
 assert.ok(i18nSrc.includes('if (!isOnPluginPageCached()) return false;'), 'isInPluginPageContext must short-circuit on isOnPluginPageCached before closest()');
 assert.strictEqual(translateString('已经是中文', false), null);
@@ -246,6 +275,13 @@ function createMockDomEnv(customDict, customCache, config) {
     set nodeValue(v) {
       this._val = String(v);
       this.writeCount++;
+    }
+  }
+
+  class MockComment extends MockNode {
+    constructor(val) {
+      super(8);
+      this.nodeValue = String(val || '');
     }
   }
 
@@ -436,6 +472,7 @@ function createMockDomEnv(customDict, customCache, config) {
     main,
     MockElement,
     MockText,
+    MockComment,
     weakRefCounts,
     dispatchMutations: (recs) => activeObserver && activeObserver.dispatch(recs),
     flushRaf,
@@ -752,6 +789,112 @@ function createMockDomEnv(customDict, customCache, config) {
   assert.strictEqual(txHard('bc', false), '命中花括号');
   assert.strictEqual(txHard('items', false), '命中可选数字');
   assert.strictEqual(txHard('boxes', false), '命中零次数字');
+
+  const { translateString: txOptGroup } = createTranslator({
+    exact: {},
+    patterns: [
+      { regex: '^(\\d+)?foo$', replace: '命中可选数字分组' },
+      { regex: '^(\\d+|no) items$', replace: '命中分组管道' },
+      { regex: '^(\\d+){0,1}bar$', replace: '命中分组零次量词' }
+    ]
+  });
+  assert.strictEqual(txOptGroup('foo', false), '命中可选数字分组');
+  assert.strictEqual(txOptGroup('no items', false), '命中分组管道');
+  assert.strictEqual(txOptGroup('bar', false), '命中分组零次量词');
+}
+
+// Regression Test 9: hasTopLevelPipe keeps all 10 pipe-in-group rules in dict_zh_cn.json bucketed & 0 unfiltered fallbacks.
+{
+  const { fallbackPatterns, translateString: txDict } = createTranslator(dict);
+  const unfilteredFallbacks = fallbackPatterns.filter(
+    (p) => p.prefix === undefined && p.suffix === undefined && p.contains === undefined
+  );
+  assert.strictEqual(unfilteredFallbacks.length, 0, 'real dict_zh_cn.json must have 0 unfiltered fallback regexes');
+  const pipeInFallback = fallbackPatterns.filter((p) => p.re && p.re.source.includes('|'));
+  assert.strictEqual(pipeInFallback.length, 0, 'pipe-in-group rules must remain in their leading-char/digit buckets');
+  assert.strictEqual(txDict('Updated 5 mins ago', false), '5 分钟前更新');
+  assert.strictEqual(txDict('3 subagents completed', false), '3 个子智能体已完成');
+  assert.strictEqual(txDict('Ran npm test', false), '已运行 npm test');
+}
+
+// Regression Test 10: translateLongPrefix with prefixByChar matches long (> 640 chars) literal-prefix rules.
+{
+  const longText = 'Guidelines for interacting with GitHub and request permissions ' + 'x'.repeat(700);
+  assert.ok(longText.length > 640);
+  assert.strictEqual(
+    translateString(longText, false),
+    '与 GitHub 交互的指南，并在命令因环境权限受限失败时向用户请求授权。'
+  );
+  assert.strictEqual(translateString('Unmatched long prefix ' + 'y'.repeat(700), false), null);
+}
+
+// Regression Test 11: Comment node (nodeType === 8) inserted between mergedRunNodes triggers re-evaluation.
+{
+  const testDict = {
+    exact: { Settings: '设置' },
+    patterns: [{ regex: '^Open\\s+Settings$', replace: '打开设置' }]
+  };
+  const env = createMockDomEnv(testDict);
+  const p = new env.MockElement('P');
+  const m0 = new env.MockText('Open ');
+  const m1 = new env.MockText('Settings');
+  p.appendChild(m0);
+  p.appendChild(m1);
+  env.main.appendChild(p);
+  env.api.translateNode(p);
+  assert.strictEqual(m0.nodeValue, '打开设置');
+  assert.strictEqual(m1.nodeValue, '');
+
+  const comment = new env.MockComment('react-boundary');
+  p.insertBefore(comment, m1);
+  env.dispatchMutations([{ type: 'childList', target: p, addedNodes: [comment], removedNodes: [] }]);
+  env.flushRaf();
+  assert.strictEqual(m0.nodeValue, 'Open ', 'inserting a Comment node between merged text nodes must restore the first node');
+  assert.strictEqual(m1.nodeValue, '设置', 'inserting a Comment node between merged text nodes must restore & re-translate the second node');
+}
+
+// Regression Test 12: extractLiteralSuffix & extractLiteralContains bail out on \x / \u / \c / \p / \P escapes.
+{
+  const { translateString: txEsc } = createTranslator({
+    exact: {},
+    patterns: [
+      { regex: '^foo\\x41$', replace: '命中hex转义' },
+      { regex: '^foo\\u0042$', replace: '命中unicode转义' },
+      { regex: '^prefix\\x41suffix$', replace: '命中中间hex转义' }
+    ]
+  });
+  assert.strictEqual(txEsc('fooA', false), '命中hex转义');
+  assert.strictEqual(txEsc('fooB', false), '命中unicode转义');
+  assert.strictEqual(txEsc('prefixAsuffix', false), '命中中间hex转义');
+}
+
+// Regression Test 13: skipAncestorCache invalidates on each MutationObserver callback (no stale skip cache).
+{
+  const env = createMockDomEnv({ exact: { Settings: '设置', Browser: '浏览器' }, patterns: [] });
+  const box = new env.MockElement('DIV');
+  const t0 = new env.MockText('Settings');
+  box.appendChild(t0);
+  env.main.appendChild(box);
+  env.dispatchMutations([{ type: 'childList', target: env.main, addedNodes: [box], removedNodes: [] }]);
+  // Now mark box with data-aglaunch-skip BEFORE flushRaf and mutate text inside it in a new MO batch.
+  box.setAttribute('data-aglaunch-skip', '1');
+  const t1 = new env.MockText('Browser');
+  box.appendChild(t1);
+  env.dispatchMutations([{ type: 'childList', target: box, addedNodes: [t1], removedNodes: [] }]);
+  env.flushRaf();
+  assert.strictEqual(t0.nodeValue, 'Settings', 'skipAncestorCache must invalidate when ancestor gains data-aglaunch-skip');
+  assert.strictEqual(t1.nodeValue, 'Browser', 'new text added after data-aglaunch-skip must not be translated');
+}
+
+// Regression Test 14: dict_zh_cn.json exact has no 100%-identical duplicates of menus, while preserving differing Back.
+{
+  for (const [k, v] of Object.entries(dict.exact)) {
+    if (Object.prototype.hasOwnProperty.call(dict.menus, k)) {
+      assert.notStrictEqual(dict.menus[k], v, 'exact must not duplicate identical menus entry: ' + k);
+    }
+  }
+  assert.strictEqual(dict.exact['Back'], '返回');
+  assert.strictEqual(dict.menus['Back'], '后退');
 }
 
 // Performance check (5000 unmatched lookups).

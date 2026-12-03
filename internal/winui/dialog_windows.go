@@ -3,6 +3,7 @@
 package winui
 
 import (
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -54,9 +55,14 @@ type openFileName struct {
 	flagsEx           uint32
 }
 
+func utf16PtrSafe(s string) *uint16 {
+	p, _ := syscall.UTF16PtrFromString(strings.ReplaceAll(s, "\x00", ""))
+	return p
+}
+
 func messageBox(title, text string, flags uint32) int32 {
-	tPtr, _ := syscall.UTF16PtrFromString(title)
-	mPtr, _ := syscall.UTF16PtrFromString(text)
+	tPtr := utf16PtrSafe(title)
+	mPtr := utf16PtrSafe(text)
 	ret, _, _ := procMessageBoxW.Call(
 		0,
 		uintptr(unsafe.Pointer(mPtr)),
@@ -81,7 +87,7 @@ func MessageBoxConfirm(title, text string) bool {
 // BrowseForExe opens a native Win32 file picker to select Antigravity.exe.
 func BrowseForExe(title string) (string, bool) {
 	buf := make([]uint16, 1024)
-	titlePtr, _ := syscall.UTF16PtrFromString(title)
+	titlePtr := utf16PtrSafe(title)
 	// Double-NUL terminated Win32 filter string.
 	filterStr := "Antigravity (Antigravity.exe)\x00Antigravity.exe\x00Executable (*.exe)\x00*.exe\x00\x00"
 	filterUTF16 := make([]uint16, 0, len(filterStr))

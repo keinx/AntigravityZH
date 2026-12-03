@@ -8,10 +8,12 @@ const {
   THEME_PRESETS,
   THEME_ICONS,
   THEME_BACKDROPS,
+  STOP_CANCEL_RE,
   normalizeThemeConfig,
   getPresetById,
   encodeSvgDataUri,
   classifyIconDescriptor,
+  isComposerStopButton,
   buildIconCssRules
 } = require('./renderer_theme.js');
 
@@ -112,14 +114,38 @@ assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: '移�
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Preview attachment', inComposer: true }), '');
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Attached image', inComposer: true }), '');
 
-// 5b. BUG-1: Stop/Cancel buttons with voice/send labels or classes must never be classified as sendVoice
+// 5b. BUG-1 / B2: Stop/Cancel buttons with voice/send labels or classes must never be classified as sendVoice,
+// while unrelated substrings ("Desktop") and non-bottom-right branch pills ("fix/cancel-modal") must NOT trigger stop exclusion.
+assert.strictEqual(STOP_CANCEL_RE.test('Desktop'), false, 'word boundary must not match "stop" inside "Desktop"');
+assert.strictEqual(STOP_CANCEL_RE.test('Nonstop'), false, 'word boundary must not match "stop" inside "Nonstop"');
+assert.strictEqual(STOP_CANCEL_RE.test('Stop voice'), true);
+assert.strictEqual(STOP_CANCEL_RE.test('Cancel'), true);
+assert.strictEqual(STOP_CANCEL_RE.test('Abort'), true);
+assert.strictEqual(STOP_CANCEL_RE.test('停止'), true);
+assert.strictEqual(STOP_CANCEL_RE.test('取消'), true);
+
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Stop voice mode', inComposer: true }), '');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Stop voice', inComposer: true }), '');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Cancel', inComposer: true }), '');
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Cancel send', inComposer: true }), '');
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: '停止语音对话', inComposer: true }), '');
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: '取消发送', inComposer: true }), '');
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', className: 'lucide lucide-send', containerAria: 'Stop generating', inComposer: true }), '');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Send to Desktop', inComposer: true }), 'sendVoice');
+assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', className: 'lucide lucide-git-branch', containerText: 'fix/cancel-modal', inComposer: true }), 'gitBranch');
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: 'Start voice mode', inComposer: true }), 'sendVoice');
 assert.strictEqual(classifyIconDescriptor({ tagName: 'svg', containerAria: '发送', inComposer: true }), 'sendVoice');
+
+const mockComposerRect = { top: 500, left: 300, width: 600, height: 140 };
+const bottomRightBtn = { top: 590, left: 820, width: 36, height: 36 };
+const bottomLeftPill = { top: 590, left: 320, width: 140, height: 28 };
+const topRightPill = { top: 510, left: 720, width: 140, height: 28 };
+assert.strictEqual(isComposerStopButton('Desktop', bottomRightBtn, mockComposerRect), false, '"Desktop" must not trigger stop-button exclusion');
+assert.strictEqual(isComposerStopButton('fix/cancel-modal', bottomLeftPill, mockComposerRect), false, 'left-side branch pill "fix/cancel-modal" must not trigger stop-button exclusion');
+assert.strictEqual(isComposerStopButton('fix/cancel-modal', topRightPill, mockComposerRect), false, 'top-side pill "fix/cancel-modal" must not trigger stop-button exclusion');
+assert.strictEqual(isComposerStopButton('Stop voice', bottomRightBtn, mockComposerRect), true, 'bottom-right "Stop voice" must trigger stop-button exclusion');
+assert.strictEqual(isComposerStopButton('Cancel', bottomRightBtn, mockComposerRect), true, 'bottom-right "Cancel" must trigger stop-button exclusion');
+assert.strictEqual(isComposerStopButton('停止生成', bottomRightBtn, mockComposerRect), true, 'bottom-right CJK stop label must trigger stop-button exclusion');
 
 // 6. Regression: never override direct body children's position/z-index (breaks fixed modal/dialog portals)
 const fs = require('fs');
@@ -137,6 +163,9 @@ assert.ok(!THEME_BACKDROPS.pixel.includes('<pattern'), 'pixel backdrop must use 
 assert.ok(!THEME_BACKDROPS.botanical.includes('<pattern'), 'botanical backdrop must use lightweight CSS radial-gradient tile instead of SVG pattern');
 assert.ok(/html\[data-aglaunch-theme="botanical"\]\s+#\$\{BACKDROP_ID\}\s*\{[^}]*radial-gradient\(/i.test(themeSrc), 'botanical backdrop CSS must define radial-gradient dot tile');
 assert.ok(themeSrc.includes('let hasStopBtn = false;') && themeSrc.includes('const tagSend = Boolean(rightmost && !hasStopBtn);'), 'wide Stop/Cancel button must prevent hijacking adjacent Mic button as sendVoice');
+assert.ok(themeSrc.includes("if (stopSvgs[s].hasAttribute('data-agl-icon'))") && themeSrc.includes("pendingRemovals.push({ el: stopSvgs[s], attr: 'data-agl-icon' });"), 'stop button SVGs with stale data-agl-icon must be queued for removal and tracked in dynamicModeIcons');
+assert.ok(themeSrc.includes('if (Math.abs(prev.w - rect.width) >= 2)') && !themeSrc.includes('Math.abs(prev.h - rect.height) >= 2'), 'layoutResizeObs must only re-scan on width changes, ignoring vertical growth from typing/streaming');
+assert.ok(themeSrc.includes("else if (node.querySelector('svg, img'))") && themeSrc.includes('checkedCtaNodes.add(node);'), 'icon-only CTA candidates must be cached in checkedCtaNodes');
 assert.ok(themeSrc.includes('themeColorCache.clear();'), 'disabling theme must clear themeColorCache');
 assert.ok(THEME_BACKDROPS.aurora.includes('<ellipse') && !THEME_BACKDROPS.aurora.includes('fill="url(#ag_au1)"/><rect'), 'aurora backdrop must use bounded ellipses for radial gradients');
 

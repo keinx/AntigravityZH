@@ -35,7 +35,11 @@ const {
   detectSplashMedia,
   parseByteRange,
   buildSplashPageHtml,
-  translateMenuLabelText
+  translateMenuLabelText,
+  isLoopbackHostname,
+  isCustomAppProtocol,
+  isInjectableChildFrameUrl,
+  isDedicatedUiPluginUrl
 } = require('./aglaunch_hook.js');
 
 // 1. Settings tab label matching (EN & ZH)
@@ -556,6 +560,128 @@ for (const label of [
   '重启以完成更新'
 ]) {
   assert.ok(APP_MENU_HINT_RE.test(label), `APP_MENU_HINT_RE must match "${label}"`);
+}
+
+// 11. Regression: .agl-inner uses width: auto (no left-aligned overflow clipping) and solid-color background-color
+{
+  const innerCss = settingsSrc.slice(settingsSrc.indexOf('.agl-inner {'), settingsSrc.indexOf('.agl-page-head {'));
+  assert.ok(innerCss.includes('width: auto;'), '.agl-inner must use width: auto to prevent left-aligned overflow clipping');
+  assert.ok(!innerCss.includes('width: 100%;'), '.agl-inner must not use width: 100%');
+  assert.ok(!settingsSrc.includes('--agl-track-bg'), 'dead --agl-track-bg variable must be removed');
+  assert.ok(!settingsSrc.includes("setOrClear('--agl-seg-pad',"), 'redundant --agl-seg-pad variable must be removed');
+  assert.ok(settingsSrc.includes('background-color: var(--agl-group-bg);'));
+  assert.ok(settingsSrc.includes('background-color: var(--agl-pill-bg);'));
+  assert.ok(settingsSrc.includes('background-color: var(--agl-seg-bg);'));
+  assert.ok(settingsSrc.includes('background-color: var(--agl-seg-active-bg);'));
+  assert.ok(settingsSrc.includes('background-color: var(--agl-switch-off);'));
+  assert.ok(settingsSrc.includes('background-color: var(--agl-switch-on);'));
+  assert.ok(settingsSrc.includes('background-color: var(--agl-sw-thumb-bg, #ffffff);'));
+}
+
+// 12. Regression: sanitizeNativeStyleTokens rejects url()/image-set()/var()/expression() and non-color values
+{
+  const unsafeTokens = sanitizeNativeStyleTokens({
+    fg: 'url(https://evil.example/a.png)',
+    muted: 'URL(https://evil.example/b.png)',
+    secColor: 'image-set(url(a.png) 1x)',
+    groupBg: 'var(--agl-evil)',
+    border: 'linear-gradient(red, blue)',
+    pillBg: 'red url(https://evil.example/c.png)',
+    swThumbShadow: '0 1px 2px url(https://evil.example/d.png)',
+    segActiveShadow: '0 1px 2px black; background: red',
+    fontFamily: 'Arial, url(https://evil.example/e.woff2)',
+    sliderValFont: 'expression(alert(1))'
+  });
+  assert.strictEqual(unsafeTokens.fg, undefined, 'pickColor must reject url(...)');
+  assert.strictEqual(unsafeTokens.muted, undefined, 'pickColor must reject case-insensitive URL(...)');
+  assert.strictEqual(unsafeTokens.secColor, undefined, 'pickColor must reject image-set(...)');
+  assert.strictEqual(unsafeTokens.groupBg, undefined, 'pickColor must reject var(...)');
+  assert.strictEqual(unsafeTokens.border, undefined, 'pickColor must reject non-color CSS functions');
+  assert.strictEqual(unsafeTokens.pillBg, undefined, 'pickColor must reject compound color + url(...)');
+  assert.strictEqual(unsafeTokens.swThumbShadow, undefined, 'swThumbShadow must reject url(...)');
+  assert.strictEqual(unsafeTokens.segActiveShadow, undefined, 'segActiveShadow must reject semicolons');
+  assert.strictEqual(unsafeTokens.fontFamily, undefined, 'fontFamily must reject url(...)');
+  assert.strictEqual(unsafeTokens.sliderValFont, undefined, 'sliderValFont must reject expression(...)');
+
+  const safeColorFormats = sanitizeNativeStyleTokens({
+    fg: 'hsl(210, 50%, 40%)',
+    muted: 'oklch(0.6 0.05 240 / 0.8)',
+    secColor: 'color(display-p3 0.2 0.4 0.6 / 0.9)',
+    border: 'currentColor',
+    divider: 'rebeccapurple',
+    groupBg: 'transparent',
+    swThumbShadow: 'none'
+  });
+  assert.strictEqual(safeColorFormats.fg, 'hsl(210, 50%, 40%)');
+  assert.strictEqual(safeColorFormats.muted, 'oklch(0.6 0.05 240 / 0.8)');
+  assert.strictEqual(safeColorFormats.secColor, 'color(display-p3 0.2 0.4 0.6 / 0.9)');
+  assert.strictEqual(safeColorFormats.border, 'currentColor');
+  assert.strictEqual(safeColorFormats.divider, 'rebeccapurple');
+  assert.strictEqual(safeColorFormats.groupBg, 'transparent');
+  assert.strictEqual(safeColorFormats.swThumbShadow, 'none');
+}
+
+// 13. Regression: inline <main> unmount resets session when activeNavContainer disconnects & nested route-outlet detection
+{
+  assert.ok(
+    settingsSrc.includes('if (activeDialog && activeDialog.isConnected && activeNavContainer && activeNavContainer.isConnected && activeContentHost && activeContentHost.isConnected) return false;'),
+    'ensureInjectedIntoSettings must reset session when activeNavContainer or activeContentHost disconnects inside a persistent <main>'
+  );
+  assert.ok(
+    settingsSrc.includes("target.parentElement.matches('main, [role=\"main\"]')"),
+    'MutationObserver must detect shallow route outlet mounts directly under <main>'
+  );
+  assert.ok(
+    settingsSrc.includes('function ensureInjectedIntoSettings(activateNow)') &&
+    settingsSrc.includes('if (ensureInjectedIntoSettings(true))'),
+    'openLauncherSettings and app menu click must pass activateNow=true to avoid double sampleNativeSettingsStyles'
+  );
+}
+
+// 14. Regression: MCP App / Swarm isolated iframe URL allowlist & force-reinject on did-frame-finish-load
+{
+  assert.strictEqual(isLoopbackHostname('localhost'), true);
+  assert.strictEqual(isLoopbackHostname('mcp-app-abc123.localhost'), true);
+  assert.strictEqual(isLoopbackHostname('127.0.0.1'), true);
+  assert.strictEqual(isLoopbackHostname('127.0.1.42'), true);
+  assert.strictEqual(isLoopbackHostname('[::1]'), true);
+  assert.strictEqual(isLoopbackHostname('localhost.evil.com'), false);
+  assert.strictEqual(isLoopbackHostname('127.0.0.1.evil.com'), false);
+  assert.strictEqual(isLoopbackHostname('127.999.0.1'), false);
+
+  assert.strictEqual(isCustomAppProtocol('mcp-app:'), true);
+  assert.strictEqual(isCustomAppProtocol('antigravity-mcp-app:'), true);
+  assert.strictEqual(isCustomAppProtocol('vscode-webview:'), true);
+  assert.strictEqual(isCustomAppProtocol('ui:'), true);
+  assert.strictEqual(isCustomAppProtocol('https:'), false);
+  assert.strictEqual(isCustomAppProtocol('file:'), false);
+  assert.strictEqual(isCustomAppProtocol('javascript:'), false);
+  assert.strictEqual(isCustomAppProtocol('devtools:'), false);
+
+  assert.strictEqual(isInjectableChildFrameUrl('https://swarm-1a2b3c.localhost:54321/index.html', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('http://127.0.0.2:54321/', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('http://[::1]:54321/', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('antigravity-mcp-app://swarm-123/index.html', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('blob:https://swarm-1a2b3c.localhost:54321/uuid', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('blob:antigravity-mcp-app://swarm-123/uuid', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('blob:null/uuid', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('about:srcdoc', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('about:blank', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('data:text/html,<h1>Swarm</h1>', 9999, 'tok'), true);
+  assert.strictEqual(isInjectableChildFrameUrl('http://127.0.0.1:9999/tok/splash', 9999, 'tok'), false);
+  assert.strictEqual(isInjectableChildFrameUrl('https://example.com/', 9999, 'tok'), false);
+  assert.strictEqual(isInjectableChildFrameUrl('http://localhost.evil.com/', 9999, 'tok'), false);
+  assert.strictEqual(isInjectableChildFrameUrl('file:///C:/test.html', 9999, 'tok'), false);
+
+  assert.strictEqual(isDedicatedUiPluginUrl('antigravity-mcp-app://swarm/index.html'), true);
+  assert.strictEqual(isDedicatedUiPluginUrl('about:srcdoc'), true);
+  assert.strictEqual(isDedicatedUiPluginUrl('data:text/html,<div>hi</div>'), true);
+  assert.strictEqual(isDedicatedUiPluginUrl('http://localhost:3000/'), false);
+  assert.strictEqual(isDedicatedUiPluginUrl('https://swarm.localhost:3000/'), false);
+  assert.strictEqual(isDedicatedUiPluginUrl('about:blank'), false);
+
+  assert.ok(hookSrc.includes('injectChildFrame(frame, true);'), 'did-frame-finish-load must force re-injection in case srcdoc/document.write replaced the window');
+  assert.ok(hookSrc.includes('sweepChildFrames(wc.mainFrame, true);'), 'did-frame-finish-load must fall back to sweeping framesInSubtree when frame lookup misses');
 }
 
 console.log('ALL JS LAUNCHER SETTINGS & HOOK TESTS PASSED');

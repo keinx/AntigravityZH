@@ -1,9 +1,11 @@
 'use strict';
 
 const assert = require('assert');
+const vm = require('vm');
 const {
   DEFAULT_SKIN_CONFIG,
   SUPPORTED_SKIN_EXTENSIONS,
+  clampNumber,
   normalizeSkinConfig,
   parseRgbColor,
   parseBase64DataUrl,
@@ -137,10 +139,209 @@ assert.ok(skinSrc.includes(':not([data-aglaunch-theme-composer="1"]):not([data-a
   'skin canvas/clear rules must exclude themed composer, CTA, suggestion, send, modal, sidebar, panel, and inset surfaces');
 assert.ok(!skinSrc.includes("skinConfig.fit === 'auto'"), 'must remove dead fit === auto branch');
 assert.ok(skinSrc.includes('escapeCssUrl(skinImageDataUrl)'), 'backgroundImage must escape CSS url() special characters');
-assert.ok(skinSrc.includes('if (!skinConfig.enabled && skinImageIsBlob) revokeActiveSkinBlob();'), 'must revoke active skin blob whenever skin is disabled');
+assert.ok(skinSrc.includes('if (activeChanged && !skinConfig.enabled && (skinImageIsBlob || skinImageDataUrl)) revokeActiveSkinBlob();'), 'must revoke active skin blob when disabling an active skin without discarding disabled-state thumbnail previews');
 assert.ok(skinSrc.includes('if (skinConfig.enabled && typeof init.imageDataUrl === \'string\' && init.imageDataUrl)'), 'must not allocate/downsample skin blob when disabled on init');
 assert.ok(skinSrc.includes('updateScopeBinding(presolvedScope, preRect)'), 'must pass pre-measured scope rect to avoid forced synchronous reflow');
 assert.ok(skinSrc.includes('scheduleClampPanelPosition()'), 'window resize must batch clampPanelPosition in rAF');
 assert.ok(!skinSrc.includes('isColorClose'), 'dead helper isColorClose must be removed');
+assert.ok(!skinSrc.includes('data-aglaunch-skin-scope-root') && !skinSrc.includes('clearScopeRootMarkers'), 'unused scope-root attribute and helper must be removed');
+assert.ok(skinSrc.includes('SKIN_CSS_VAR_KEYS') && skinSrc.includes('resolveCssVars(skinConfig, currentIsDark, true)'), 'resolveCssVars must avoid re-normalizing and allocating key arrays on hot paths');
+assert.ok(skinSrc.includes('scheduleScopeRebind()'), 'MutationObserver must throttle scope rebinding via scheduleScopeRebind');
+assert.ok(skinSrc.includes('translate3d('), 'floating panel drag must composite via translate3d during drag');
+
+// Regression B3: clampNumber rejects null, undefined, booleans, and empty/whitespace strings
+assert.strictEqual(clampNumber(null, 0, 1, 0.5), 0.5);
+assert.strictEqual(clampNumber(undefined, 0, 1, 0.5), 0.5);
+assert.strictEqual(clampNumber('', 0, 1, 0.5), 0.5);
+assert.strictEqual(clampNumber('   ', 0, 1, 0.5), 0.5);
+assert.strictEqual(clampNumber(false, 0, 1, 0.5), 0.5);
+assert.strictEqual(clampNumber(true, 0, 1, 0.5), 0.5);
+assert.strictEqual(clampNumber(0, 0, 1, 0.5), 0);
+assert.strictEqual(clampNumber('0.42', 0, 1, 0.5), 0.42);
+const fallbackNorm = normalizeSkinConfig({ opacity: null, scrimOpacity: '', surfaceOpacity: false, blur: true });
+assert.strictEqual(fallbackNorm.opacity, DEFAULT_SKIN_CONFIG.opacity);
+assert.strictEqual(fallbackNorm.scrimOpacity, DEFAULT_SKIN_CONFIG.scrimOpacity);
+assert.strictEqual(fallbackNorm.surfaceOpacity, DEFAULT_SKIN_CONFIG.surfaceOpacity);
+assert.strictEqual(fallbackNorm.blur, DEFAULT_SKIN_CONFIG.blur);
+
+// Regression S1: reject data:image/svg+xml and unsupported image MIME types
+assert.strictEqual(parseBase64DataUrl('data:image/svg+xml;base64,PHN2Zy8+'), null);
+assert.deepStrictEqual(dataUrlToBlobUrl('data:image/svg+xml;base64,PHN2Zy8+'), { url: '', isBlob: false });
+assert.deepStrictEqual(dataUrlToBlobUrl('data:image/svg+xml,<svg onload=alert(1)>'), { url: '', isBlob: false });
+assert.strictEqual(parseBase64DataUrl('data:image/gif;base64,R0lGODlh'), null);
+assert.deepStrictEqual(dataUrlToBlobUrl('data:image/gif;base64,R0lGODlh'), { url: '', isBlob: false });
+
+// Regression B1: disabled-skin applyFromMain retains thumbnail URL while skipping full-screen downsampling
+(function testDisabledApplyFromMainRetainsThumbnail() {
+  const createdBlobs = [];
+  const revokedBlobs = [];
+  let downsampleCalls = 0;
+
+  function makeStyle() {
+    const map = new Map();
+    return {
+      getPropertyValue: (k) => map.get(k) || '',
+      setProperty: (k, v) => map.set(k, String(v)),
+      removeProperty: (k) => map.delete(k)
+    };
+  }
+  function makeEl(tagName) {
+    const attrs = new Map();
+    const el = {
+      nodeType: 1,
+      tagName: tagName.toUpperCase(),
+      id: '',
+      className: '',
+      style: makeStyle(),
+      children: [],
+      isConnected: true,
+      parentNode: null,
+      parentElement: null,
+      firstChild: null,
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      removeAttribute: (k) => attrs.delete(k),
+      hasAttribute: (k) => attrs.has(k),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      appendChild(child) {
+        child.parentNode = el;
+        child.parentElement = el;
+        el.children.push(child);
+        if (!el.firstChild) el.firstChild = child;
+        return child;
+      },
+      insertBefore(child) {
+        return el.appendChild(child);
+      },
+      getBoundingClientRect: () => ({ top: 0, left: 0, width: 1280, height: 720, right: 1280, bottom: 720 }),
+      matches: () => false,
+      closest: () => null
+    };
+    return el;
+  }
+
+  const html = makeEl('html');
+  const head = makeEl('head');
+  const body = makeEl('body');
+  const doc = {
+    readyState: 'complete',
+    hidden: false,
+    documentElement: html,
+    head,
+    body,
+    createElement: (tag) => makeEl(tag),
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createTreeWalker: () => ({ nextNode: () => null }),
+    addEventListener: () => {}
+  };
+  const win = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    devicePixelRatio: 1,
+    screen: { width: 1280, height: 720 },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    matchMedia: () => ({ matches: true, addEventListener: () => {} })
+  };
+  const mockUrl = {
+    createObjectURL(blob) {
+      const u = `blob:http://127.0.0.1/mock-${createdBlobs.length + 1}`;
+      createdBlobs.push({ url: u, blob });
+      return u;
+    },
+    revokeObjectURL(u) {
+      revokedBlobs.push(u);
+    }
+  };
+  class MockBlob {
+    constructor(parts, opts) {
+      this.parts = parts;
+      this.type = opts && opts.type ? opts.type : '';
+    }
+  }
+  class MockMutationObserver {
+    observe() {}
+    disconnect() {}
+    takeRecords() { return []; }
+  }
+
+  const sandbox = {
+    window: win,
+    document: doc,
+    location: { protocol: 'http:', hostname: '127.0.0.1' },
+    URL: mockUrl,
+    Blob: MockBlob,
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    createImageBitmap: () => {
+      downsampleCalls++;
+      return Promise.resolve({ width: 100, height: 100, close: () => {} });
+    },
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', backgroundColor: 'rgb(18, 20, 26)' }),
+    MutationObserver: MockMutationObserver,
+    NodeFilter: { SHOW_ELEMENT: 1, FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3 },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    console: { debug: () => {}, log: () => {}, warn: () => {}, error: () => {} },
+    __AGL_SKIN_INIT__: {
+      config: { enabled: false },
+      imageDataUrl: 'data:image/png;base64,iVBORw0KGgo='
+    }
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(skinSrc, sandbox);
+
+  const api = win.__AGL_SKIN__;
+  assert.ok(api, 'window.__AGL_SKIN__ must be installed');
+  assert.strictEqual(api.getState().imageDataUrl, '', 'cold start while disabled must allocate 0 blobs');
+  assert.strictEqual(createdBlobs.length, 0);
+  assert.strictEqual(downsampleCalls, 0);
+
+  // Disabled Settings open pushes imageDataUrl -> must retain thumbnail blob and skip downsampling
+  api.applyFromMain({
+    config: { enabled: false },
+    imageDataUrl: 'data:image/png;base64,iVBORw0KGgo='
+  });
+  const thumbUrl = api.getState().imageDataUrl;
+  assert.ok(thumbUrl.startsWith('blob:'), 'disabled applyFromMain with imageDataUrl must retain thumbnail blob URL');
+  assert.strictEqual(downsampleCalls, 0, 'disabled thumbnail preview must skip full-screen downsampling');
+  assert.strictEqual(revokedBlobs.length, 0, 'disabled thumbnail preview must not be immediately revoked');
+
+  // SVG data URL must be rejected even via applyFromMain
+  api.applyFromMain({
+    config: { enabled: false },
+    imageDataUrl: 'data:image/svg+xml;base64,PHN2Zy8+'
+  });
+  assert.strictEqual(api.getState().imageDataUrl, '', 'SVG data URL must be rejected');
+  assert.ok(revokedBlobs.includes(thumbUrl), 'previous blob must be revoked when replaced by rejected URL');
+
+  // Empty imageDataUrl explicitly clears thumbnail blob
+  api.applyFromMain({
+    config: { enabled: false },
+    imageDataUrl: 'data:image/png;base64,iVBORw0KGgo='
+  });
+  const thumbUrl2 = api.getState().imageDataUrl;
+  assert.ok(thumbUrl2.startsWith('blob:'));
+  api.applyFromMain({ config: { enabled: false }, imageDataUrl: '' });
+  assert.strictEqual(api.getState().imageDataUrl, '');
+  assert.ok(revokedBlobs.includes(thumbUrl2));
+
+  // Enabling triggers downsampling; subsequently disabling without imageDataUrl frees the active blob
+  api.applyFromMain({
+    config: { enabled: true },
+    imageDataUrl: 'data:image/png;base64,iVBORw0KGgo='
+  });
+  const activeUrl = api.getState().imageDataUrl;
+  assert.ok(activeUrl.startsWith('blob:'));
+  assert.strictEqual(downsampleCalls, 1, 'enabling skin must run downsampling');
+
+  api.applyFromMain({ config: { enabled: false } });
+  assert.strictEqual(api.getState().imageDataUrl, '', 'disabling active skin without imageDataUrl must free blob');
+  assert.ok(revokedBlobs.includes(activeUrl));
+})();
 
 console.log('ALL JS SKIN ENGINE TESTS PASSED');

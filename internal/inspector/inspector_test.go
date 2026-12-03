@@ -59,6 +59,16 @@ func TestParseWSURL(t *testing.T) {
 		{"crlf in path", "ws://127.0.0.1:9229/id\r\nX-Injected: 1", 9229},
 		{"lf in path", "ws://127.0.0.1:9229/id\nX-Injected: 1", 9229},
 		{"crlf in host", "ws://127.0.0.1:9229\r\nEvil: 1", 9229},
+		{"space in path", "ws://127.0.0.1:9229/id HTTP/1.1", 9229},
+		{"space in host", "ws://127.0.0.1:9229 /id", 9229},
+		{"tab in path", "ws://127.0.0.1:9229/id\tbad", 9229},
+		{"tab in host", "ws://127.0.0.1:9229\t/id", 9229},
+		{"nul in path", "ws://127.0.0.1:9229/id\x00bad", 9229},
+		{"nul in host", "ws://127.0.0.1:9229\x00/id", 9229},
+		{"ctrl 0x01 in path", "ws://127.0.0.1:9229/id\x01bad", 9229},
+		{"ctrl 0x1f in host", "ws://127.0.0.1:9229\x1f/id", 9229},
+		{"del 0x7f in path", "ws://127.0.0.1:9229/id\x7fbad", 9229},
+		{"del 0x7f in host", "ws://127.0.0.1:9229\x7f/id", 9229},
 	}
 	for _, tc := range rejectCases {
 		if _, _, err := parseWSURL(tc.url, tc.port); err == nil {

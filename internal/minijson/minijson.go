@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"math"
-	"slices"
 	"strconv"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -580,32 +578,6 @@ func writeValue(b *bytes.Buffer, v any, indent string, depth int) error {
 		b.WriteString(strconv.Itoa(x))
 	case int64:
 		b.WriteString(strconv.FormatInt(x, 10))
-	case uint64:
-		b.WriteString(strconv.FormatUint(x, 10))
-	case float64:
-		if math.IsNaN(x) || math.IsInf(x, 0) {
-			return errors.New("cannot marshal NaN or Inf")
-		}
-		b.WriteString(strconv.FormatFloat(x, 'g', -1, 64))
-	case []string:
-		if len(x) == 0 {
-			b.WriteString("[]")
-			return nil
-		}
-		b.WriteByte('[')
-		for i, s := range x {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			if indent != "" {
-				writeIndent(b, indent, depth+1)
-			}
-			writeQuotedString(b, s)
-		}
-		if indent != "" {
-			writeIndent(b, indent, depth)
-		}
-		b.WriteByte(']')
 	case []any:
 		if len(x) == 0 {
 			b.WriteString("[]")
@@ -633,39 +605,6 @@ func writeValue(b *bytes.Buffer, v any, indent string, depth int) error {
 			return nil
 		}
 		return writeObject(b, x.Fields, indent, depth)
-	case Object:
-		return writeObject(b, x.Fields, indent, depth)
-	case map[string]string:
-		if len(x) == 0 {
-			b.WriteString("{}")
-			return nil
-		}
-		keys := make([]string, 0, len(x))
-		for k := range x {
-			keys = append(keys, k)
-		}
-		slices.Sort(keys)
-		b.WriteByte('{')
-		for i, k := range keys {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			if indent != "" {
-				writeIndent(b, indent, depth+1)
-			}
-			writeQuotedString(b, k)
-			if indent != "" {
-				b.WriteString(": ")
-			} else {
-				b.WriteByte(':')
-			}
-			writeQuotedString(b, x[k])
-		}
-		if indent != "" {
-			writeIndent(b, indent, depth)
-		}
-		b.WriteByte('}')
-		return nil
 	default:
 		return fmt.Errorf("unsupported json value type %T", v)
 	}

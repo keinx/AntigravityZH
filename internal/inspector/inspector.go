@@ -196,10 +196,13 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 	defer ws.Close()
 
 	stop := context.AfterFunc(ctx, func() {
-		_ = ws.conn.SetDeadline(time.Now())
+		_ = ws.conn.Close()
 	})
 	defer stop()
 
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	_ = ws.conn.SetDeadline(overallDeadline)
 
 	nextID := 1
@@ -235,14 +238,18 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 
 	// Safety net: always attempt to resume so Electron never stays frozen on any error.
 	defer func() {
-		if !resumed {
+		if !resumed && ctx.Err() == nil {
 			_ = ws.conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
 			if resumeID, rErr := send("Debugger.resume", nil); rErr == nil {
 				if ackErr := waitForAck(ws, resumeID, 300*time.Millisecond); ackErr == nil || errors.Is(ackErr, io.EOF) {
 					resumed = true
 				}
 			}
-			if !resumed && err == nil {
+		}
+		if !resumed && err == nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				err = ctxErr
+			} else {
 				err = errors.New("failed to confirm Debugger.resume")
 			}
 		}
@@ -258,6 +265,9 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 	for time.Now().Before(pauseDeadline) {
 		frame, err := ws.ReadText()
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return false, ctxErr
+			}
 			if ne, ok := err.(net.Error); ok && ne.Timeout() {
 				break
 			}
@@ -279,6 +289,9 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	_ = ws.conn.SetDeadline(overallDeadline)
 
 	quotedPath := minijson.QuoteString(hookPath)
@@ -605,6 +618,15 @@ type wsConn struct {
 	r    *bufio.Reader
 }
 
+func hasWSControlOrSpace(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c <= 0x20 || c == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
 func parseWSURL(rawURL string, expectedPort int) (host, reqURI string, err error) {
 	if !strings.HasPrefix(rawURL, "ws://") {
 		return "", "", fmt.Errorf("unsupported ws scheme: %s", rawURL)
@@ -620,8 +642,8 @@ func parseWSURL(rawURL string, expectedPort int) (host, reqURI string, err error
 	if host == "" {
 		return "", "", fmt.Errorf("empty ws host: %s", rawURL)
 	}
-	if strings.ContainsAny(host, "\r\n") || strings.ContainsAny(reqURI, "\r\n") {
-		return "", "", fmt.Errorf("invalid control character in ws url: %q", rawURL)
+	if hasWSControlOrSpace(host) || hasWSControlOrSpace(reqURI) {
+		return "", "", fmt.Errorf("invalid control or whitespace character in ws url: %q", rawURL)
 	}
 	h, p, splitErr := net.SplitHostPort(host)
 	if splitErr != nil {

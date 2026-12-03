@@ -6,6 +6,7 @@
 (function initRendererI18n() {
   const NEEDS_NORM_RE = /[\u00A0\u200B\u2018\u2019\u201C\u201D\u2026\u202F]/;
   const CJK_CHAR_RE = /[\u4e00-\u9fff]/;
+  const ASCII_LETTER_RE = /[A-Za-z]/;
 
   function normalizeKey(str) {
     if (!NEEDS_NORM_RE.test(str)) return str;
@@ -51,7 +52,6 @@
     const digitPatterns = [];
     const fallbackPatterns = [];
     const mixedCjkPatterns = [];
-    const CJK_RE = /[\u4e00-\u9fff]/;
 
     function tryExtractLiteralPrefix(regexStr, flags, replaceStr) {
       if (flags || replaceStr.includes('$')) return null;
@@ -75,16 +75,26 @@
       return out;
     }
 
-    function hasUnescapedPipe(regexStr) {
+    function hasTopLevelPipe(regexStr) {
+      let depth = 0;
+      let inClass = false;
       for (let i = 0; i < regexStr.length; i++) {
-        if (regexStr[i] === '\\') { i++; continue; }
-        if (regexStr[i] === '|') return true;
+        const ch = regexStr[i];
+        if (ch === '\\') { i++; continue; }
+        if (inClass) {
+          if (ch === ']') inClass = false;
+          continue;
+        }
+        if (ch === '[') { inClass = true; continue; }
+        if (ch === '(') { depth++; continue; }
+        if (ch === ')') { if (depth > 0) depth--; continue; }
+        if (depth === 0 && ch === '|') return true;
       }
       return false;
     }
 
     function extractLiteralSuffix(regexStr, flags) {
-      if ((flags && /[^is]/.test(flags)) || !regexStr.endsWith('$') || regexStr.endsWith('\\$') || hasUnescapedPipe(regexStr)) return null;
+      if ((flags && /[^is]/.test(flags)) || !regexStr.endsWith('$') || regexStr.endsWith('\\$') || hasTopLevelPipe(regexStr)) return null;
       const body = regexStr.slice(0, -1);
       const tokens = [];
       let inBrace = false;
@@ -98,6 +108,9 @@
         if (ch === '\\') {
           if (i + 1 >= body.length) return null;
           const next = body[++i];
+          if (next === 'x' || next === 'u' || next === 'c' || next === 'p' || next === 'P') {
+            return null;
+          }
           if (/[A-Za-z0-9]/.test(next)) {
             tokens.push({ lit: null });
           } else {
@@ -125,7 +138,7 @@
     }
 
     function extractLiteralContains(regexStr, flags) {
-      if ((flags && /[^is]/.test(flags)) || hasUnescapedPipe(regexStr)) return null;
+      if ((flags && /[^is]/.test(flags)) || hasTopLevelPipe(regexStr)) return null;
       let depth = 0;
       let inClass = false;
       let inBrace = false;
@@ -140,6 +153,9 @@
         if (ch === '\\') {
           if (i + 1 >= regexStr.length) break;
           const next = regexStr[++i];
+          if (next === 'x' || next === 'u' || next === 'c' || next === 'p' || next === 'P') {
+            return null;
+          }
           if (depth === 0 && !inClass && !inBrace && !/[A-Za-z0-9]/.test(next)) {
             const after = regexStr[i + 1] || '';
             if (after === '?' || after === '*' || after === '{') {
@@ -183,15 +199,15 @@
     function extractBucket(regexStr, literalPrefix) {
       if (literalPrefix && literalPrefix.length > 0) {
         const ch = literalPrefix[0];
-        if (CJK_RE.test(ch)) return { kind: 'cjk-only' };
+        if (CJK_CHAR_RE.test(ch)) return { kind: 'cjk-only' };
         if (ch >= '0' && ch <= '9') return { kind: 'digit' };
         return { kind: 'char', ch: ch.toLowerCase() };
       }
       if (!regexStr || regexStr[0] !== '^') return { kind: 'fallback' };
-      if (hasUnescapedPipe(regexStr)) return { kind: 'fallback' };
+      if (hasTopLevelPipe(regexStr)) return { kind: 'fallback' };
       const next = regexStr[1];
       if (!next) return { kind: 'fallback' };
-      if (CJK_RE.test(next)) {
+      if (CJK_CHAR_RE.test(next)) {
         const after = regexStr[2] || '';
         if (after !== '?' && after !== '*' && after !== '{') {
           return { kind: 'cjk-only' };
@@ -210,8 +226,42 @@
           return { kind: 'char', ch: next.toLowerCase() };
         }
       }
-      if (regexStr.startsWith('^(\\d') || regexStr.startsWith('^\\d')) {
-        const afterDigit = regexStr.startsWith('^(\\d') ? regexStr.slice(4) : regexStr.slice(3);
+      if (regexStr.startsWith('^(')) {
+        if (!regexStr.startsWith('^(\\d')) return { kind: 'fallback' };
+        const afterDigit = regexStr.slice(4);
+        if (afterDigit[0] === '?' || afterDigit[0] === '*' || afterDigit.startsWith('{0')) {
+          return { kind: 'fallback' };
+        }
+        let depth = 1;
+        let inClass = false;
+        let closeIdx = -1;
+        for (let i = 2; i < regexStr.length; i++) {
+          const ch = regexStr[i];
+          if (ch === '\\') { i++; continue; }
+          if (inClass) {
+            if (ch === ']') inClass = false;
+            continue;
+          }
+          if (ch === '[') { inClass = true; continue; }
+          if (ch === '(') { depth++; continue; }
+          if (ch === ')') {
+            depth--;
+            if (depth === 0) { closeIdx = i; break; }
+            continue;
+          }
+          if (depth === 1 && ch === '|') {
+            return { kind: 'fallback' };
+          }
+        }
+        if (closeIdx === -1) return { kind: 'fallback' };
+        const afterGroup = regexStr.slice(closeIdx + 1);
+        if (afterGroup[0] === '?' || afterGroup[0] === '*' || afterGroup.startsWith('{0')) {
+          return { kind: 'fallback' };
+        }
+        return { kind: 'digit' };
+      }
+      if (regexStr.startsWith('^\\d')) {
+        const afterDigit = regexStr.slice(3);
         if (afterDigit[0] !== '?' && afterDigit[0] !== '*' && !afterDigit.startsWith('{0')) {
           return { kind: 'digit' };
         }
@@ -294,7 +344,6 @@
       return mergedByChar.get(norm[0]) || fallbackPatterns;
     }
 
-    const ASCII_LETTER_RE = /[A-Za-z]/;
     const MAX_LEN = 640;
     const MAX_LONG_LEN = 4000;
 
@@ -308,7 +357,7 @@
 
     function translateLine(trimmed, useAttrMap, allowAutoCache) {
       const norm = normalizeKey(trimmed);
-      const hasCJK = CJK_RE.test(norm);
+      const hasCJK = CJK_CHAR_RE.test(norm);
 
       let hit;
       if (!hasCJK) {
@@ -359,16 +408,30 @@
     }
 
     // Texts longer than MAX_LEN only try literal-prefix rules (e.g. long plugin descriptions).
-    const prefixPatterns = patterns.filter((p) => p.prefix !== undefined);
+    const prefixByChar = new Map();
+    for (let i = 0; i < patterns.length; i++) {
+      const p = patterns[i];
+      if (p.prefix === undefined || p.prefix.length === 0) continue;
+      const ch = p.prefix[0].toLowerCase();
+      let list = prefixByChar.get(ch);
+      if (!list) {
+        list = [];
+        prefixByChar.set(ch, list);
+      }
+      list.push(p);
+    }
 
     function translateLongPrefix(raw) {
-      if (raw.length > MAX_LONG_LEN || prefixPatterns.length === 0) return null;
+      if (raw.length > MAX_LONG_LEN || prefixByChar.size === 0) return null;
       const trimmed = raw.trim();
       if (!trimmed || trimmed.includes('\n')) return null;
       const norm = normalizeKey(trimmed);
-      const hasCJK = CJK_RE.test(norm);
-      for (let i = 0; i < prefixPatterns.length; i++) {
-        const p = prefixPatterns[i];
+      if (!norm) return null;
+      const bucket = prefixByChar.get(norm[0].toLowerCase());
+      if (!bucket) return null;
+      const hasCJK = CJK_CHAR_RE.test(norm);
+      for (let i = 0; i < bucket.length; i++) {
+        const p = bucket[i];
         if (hasCJK && !p.allowMixedCJK) continue;
         if (norm.startsWith(p.prefix)) {
           const startIdx = raw.indexOf(trimmed);
@@ -412,7 +475,7 @@
       return prefix + hit + suffix;
     }
 
-    return { translateString, exactMap, attrOnlyMap, autoCache, patterns };
+    return { translateString, exactMap, attrOnlyMap, autoCache, patterns, fallbackPatterns };
   }
 
   // Export for Node.js unit testing.
@@ -474,7 +537,6 @@
   ]);
   const ATTRS = ['placeholder', 'data-placeholder', 'title', 'aria-label'];
   const DIALOG_SELECTOR = '[role="dialog"], [aria-modal="true"], dialog';
-  const ATTR_ASCII_RE = /[A-Za-z]/;
   const MAX_AUTO_REQUESTED = 2000;
   const MAX_OBSERVED_TEXT_LEN = 4000;
 
@@ -730,21 +792,32 @@
     return Boolean(block && block.querySelector && block.querySelector('code'));
   }
 
-  function looksLikePluginDescription(text, el) {
-    if (!text || text.length > 800) return false;
-    if (CJK_CHAR_RE.test(text)) return false;
-    if (/^(https?:\/\/|\/[a-z0-9_-]+|[A-Za-z]:\\|~\/|--?[a-z0-9-]+|v?\d+\.\d+)/i.test(text)) return false;
-    const words = text.split(/\s+/).filter(Boolean);
-    const endsWithPunct = /[.!?:。！？：]$/.test(text);
-    const inCodeProse = isInlineCodeProse(el);
+  const AUTO_SKIP_PREFIX_RE = /^(https?:\/\/|\/[a-z0-9_-]+|[A-Za-z]:\\|~\/|--?[a-z0-9-]+|v?\d+\.\d+)/i;
 
-    if (inCodeProse) {
-      if (text.length < 6) return false;
-      const letters = (text.match(/[A-Za-z]/g) || []).length;
-      return words.length >= 2 && letters >= 5 && letters / text.length >= 0.4;
+  function looksLikeAutoTranslatableText(text) {
+    if (!text || text.length < 6 || text.length > 800) return false;
+    if (CJK_CHAR_RE.test(text)) return false;
+    if (AUTO_SKIP_PREFIX_RE.test(text)) return false;
+    if (!/\s/.test(text)) return false;
+    const letters = (text.match(/[A-Za-z]/g) || []).length;
+    return letters >= 5 && letters / text.length >= 0.4;
+  }
+
+  function looksLikePluginDescription(text, el) {
+    if (!text || text.length < 6 || text.length > 800) return false;
+    if (CJK_CHAR_RE.test(text)) return false;
+    if (AUTO_SKIP_PREFIX_RE.test(text)) return false;
+    const words = text.split(/\s+/).filter(Boolean);
+    if (words.length < 2) return false;
+    const letters = (text.match(/[A-Za-z]/g) || []).length;
+    if (letters < 5 || letters / text.length < 0.4) return false;
+
+    if (isInlineCodeProse(el)) {
+      return true;
     }
 
     if (text.length < 12) return false;
+    const endsWithPunct = /[.!?:。！？：]$/.test(text);
     if (words.length < 3 || (words.length < 4 && !endsWithPunct)) return false;
     if (!endsWithPunct && words.length <= 6 && text.length < 60) {
       let capCount = 0;
@@ -753,7 +826,6 @@
       }
       if (capCount / words.length >= 0.65) return false;
     }
-    const letters = (text.match(/[A-Za-z]/g) || []).length;
     return letters >= 8 && letters / text.length >= 0.45;
   }
 
@@ -782,12 +854,11 @@
     node.nodeValue = out;
   }
 
-  function scheduleAutoTranslate(node, rawText, parentEl, prechecked) {
+  function scheduleAutoTranslate(node, rawText) {
     if (!i18nConfig.enabled || !i18nConfig.autoTranslate) return;
     const tx = ensureTranslator();
     const trimmed = rawText.trim();
     const norm = normalizeKey(trimmed);
-    if (!prechecked && !looksLikePluginDescription(norm, parentEl)) return;
 
     let hit = tx.autoCache.get(norm);
     if (hit === undefined && norm.includes('\n')) {
@@ -831,11 +902,12 @@
     }
   }
 
+  let skipCachePass = 0;
   const skipAncestorCache = new WeakMap(); // Element -> { pass, val }
 
   function hasSkipAncestor(el) {
     const cached = skipAncestorCache.get(el);
-    if (cached && cached.pass === currentPassId) return cached.val;
+    if (cached && cached.pass === skipCachePass) return cached.val;
     let val = false;
     try {
       val = Boolean(el.closest(textSkipSelector));
@@ -843,10 +915,10 @@
       try { val = Boolean(el.closest(TEXT_ANCESTOR_SKIP_TAGS)); } catch (__) {}
     }
     if (cached) {
-      cached.pass = currentPassId;
+      cached.pass = skipCachePass;
       cached.val = val;
     } else {
-      skipAncestorCache.set(el, { pass: currentPassId, val });
+      skipAncestorCache.set(el, { pass: skipCachePass, val });
     }
     return val;
   }
@@ -881,7 +953,7 @@
       originalTextMap.delete(node);
       mergedRunNodes.delete(node);
     }
-    if (!ATTR_ASCII_RE.test(val)) {
+    if (!ASCII_LETTER_RE.test(val)) {
       lastProcessed.set(node, val);
       return;
     }
@@ -907,19 +979,19 @@
       i18nConfig.autoTranslate &&
       parent &&
       trimmed.length >= 6 &&
-      !CJK_CHAR_RE.test(trimmed) &&
-      ATTR_ASCII_RE.test(trimmed) &&
+      trimmed.length <= 800 &&
+      looksLikeAutoTranslatableText(trimmed) &&
       isInPluginPageContext(parent) &&
       !isPluginTitleElement(parent) &&
       looksLikePluginDescription(trimmed, parent)
     ) {
       lastProcessed.set(node, val);
-      scheduleAutoTranslate(node, val, parent, true);
+      scheduleAutoTranslate(node, val);
       return;
     }
 
     lastProcessed.set(node, val);
-    if (untranslatedSet && trimmed.length >= 2 && trimmed.length <= 160 && ATTR_ASCII_RE.test(trimmed)) {
+    if (untranslatedSet && trimmed.length >= 2 && trimmed.length <= 160 && ASCII_LETTER_RE.test(trimmed)) {
       untranslatedSet.add(trimmed);
     }
   }
@@ -938,7 +1010,7 @@
     for (let i = 0; i < list.length; i++) {
       const attr = list[i];
       const val = el.getAttribute(attr);
-      if (!val || !ATTR_ASCII_RE.test(val)) continue;
+      if (!val || !ASCII_LETTER_RE.test(val)) continue;
       if (seen && seen[attr] === val) continue;
       const translated = tx.translateString(val, true, false);
       if (!seen) {
@@ -1127,6 +1199,7 @@
       return;
     }
     currentPassId++;
+    skipCachePass++;
     if (pendingNodes.size === 0) return;
     const snapshot = new Set(pendingNodes);
     pendingNodes.clear();
@@ -1138,8 +1211,13 @@
     }
   }
 
+  function getObserveRoot() {
+    return document.body || document.documentElement;
+  }
+
   function enqueue(node) {
-    if (!i18nConfig.enabled || !node || pendingNodes.has(document.body)) return;
+    const root = getObserveRoot();
+    if (!i18nConfig.enabled || !node || (root && pendingNodes.has(root))) return;
     pendingNodes.add(node);
     if (!rafScheduled) {
       rafScheduled = true;
@@ -1169,6 +1247,7 @@
   let observing = false;
   const observer = new MutationObserver((mutations) => {
     if (!i18nConfig.enabled) return;
+    if (mutations.length > 0) skipCachePass++;
     for (let i = 0; i < mutations.length; i++) {
       const m = mutations[i];
       if (m.type === 'characterData') {
@@ -1177,7 +1256,7 @@
         const isMerged = Boolean(t && mergedRunNodes.has(t));
         if (val == null || val.length > MAX_OBSERVED_TEXT_LEN || lastProcessed.get(t) === val) continue;
         if (!val && !isMerged) continue;
-        if (!isMerged && !ATTR_ASCII_RE.test(val)) {
+        if (!isMerged && !ASCII_LETTER_RE.test(val)) {
           const prev = t.previousSibling;
           const next = t.nextSibling;
           if ((!prev || prev.nodeType !== 3) && (!next || next.nodeType !== 3)) continue;
@@ -1211,23 +1290,24 @@
         for (let j = 0; j < m.addedNodes.length; j++) {
           const added = m.addedNodes[j];
           const nt = added && added.nodeType;
+          if (!nt) continue;
+          if (nt !== 3 && m.target && m.target.nodeType === 1) {
+            const prev = added.previousSibling;
+            const next = added.nextSibling;
+            if ((prev && prev.nodeType === 3 && mergedRunNodes.has(prev)) ||
+                (next && next.nodeType === 3 && mergedRunNodes.has(next))) {
+              dirtyMergedContainers.add(m.target);
+              enqueue(m.target);
+            }
+          }
           if (nt !== 1 && nt !== 3) continue;
           if (nt === 1) {
-            if (m.target && m.target.nodeType === 1) {
-              const prev = added.previousSibling;
-              const next = added.nextSibling;
-              if ((prev && prev.nodeType === 3 && mergedRunNodes.has(prev)) ||
-                  (next && next.nodeType === 3 && mergedRunNodes.has(next))) {
-                dirtyMergedContainers.add(m.target);
-                enqueue(m.target);
-              }
-            }
             if (ATTR_SKIP_TAGS.has(added.tagName) || added.tagName === 'PRE' || added.tagName === 'CODE') continue;
           }
           if (nt === 3) {
             const val = added.nodeValue;
             if (!val || val.length > MAX_OBSERVED_TEXT_LEN || lastProcessed.get(added) === val) continue;
-            if (!ATTR_ASCII_RE.test(val)) {
+            if (!ASCII_LETTER_RE.test(val)) {
               const prev = added.previousSibling;
               const next = added.nextSibling;
               if ((!prev || prev.nodeType !== 3) && (!next || next.nodeType !== 3)) continue;
@@ -1240,12 +1320,14 @@
   });
 
   function startObserver() {
-    if (!document.body || !i18nConfig.enabled) return;
+    const root = getObserveRoot();
+    if (!root || !i18nConfig.enabled) return;
     ensureTranslator();
     currentPassId++;
-    walkAndTranslate(document.body);
+    skipCachePass++;
+    walkAndTranslate(root);
     if (!observing) {
-      observer.observe(document.body, {
+      observer.observe(root, {
         childList: true,
         subtree: true,
         characterData: true,
@@ -1294,12 +1376,13 @@
       } else {
         stopObserver(true);
       }
-    } else if (!prevAuto && i18nConfig.autoTranslate && i18nConfig.enabled && document.body) {
+    } else if (!prevAuto && i18nConfig.autoTranslate && i18nConfig.enabled && getObserveRoot()) {
       // Re-scan current page so Marketplace/MCP descriptions translate immediately when re-enabled
       // without wiping lastProcessed (which preserves consecutive text runs and restoreOriginalDom).
       failedAutoTexts.clear();
       currentPassId++;
-      walkAndTranslate(document.body, true);
+      skipCachePass++;
+      walkAndTranslate(getObserveRoot(), true);
     } else if (prevAuto && !i18nConfig.autoTranslate) {
       clearPendingAutoTexts();
     }
@@ -1372,6 +1455,7 @@
   function translateNode(node) {
     if (!i18nConfig.enabled || !node || !node.isConnected) return false;
     currentPassId++;
+    skipCachePass++;
     walkAndTranslate(node);
     return true;
   }

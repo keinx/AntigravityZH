@@ -185,7 +185,7 @@ func CheckInspectFuseCached(exePath, cachePath string) (FuseStatus, error) {
 
 	status, err := CheckInspectFuse(exePath)
 	if err == nil && statErr == nil && cachePath != "" {
-		_ = os.MkdirAll(filepath.Dir(cachePath), 0o755)
+		_ = os.MkdirAll(filepath.Dir(cachePath), 0o700)
 		entry := &minijson.Object{
 			Fields: []minijson.Field{
 				{Key: "exe_path", Value: exePath},
@@ -195,7 +195,7 @@ func CheckInspectFuseCached(exePath, cachePath string) (FuseStatus, error) {
 			},
 		}
 		if data, mErr := minijson.Marshal(entry); mErr == nil {
-			_ = fsutil.AtomicWriteFile(cachePath, data, 0o644)
+			_ = fsutil.AtomicWriteFile(cachePath, data, 0o600)
 		}
 	}
 	return status, err

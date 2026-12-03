@@ -370,10 +370,15 @@
       const w = parseInt(String(raw[key] || ''), 10);
       if (Number.isFinite(w) && w >= 300 && w <= 700) out[key] = String(w);
     };
+    const UNSAFE_CSS_FUNC_RE = /(?:url|image-set|expression)\s*\(/i;
+    const UNSAFE_COLOR_FUNC_RE = /(?:url|image-set|expression|var)\s*\(/i;
+    const SAFE_COLOR_SYNTAX_RE = /^(?:transparent|currentColor|[a-z]{3,24}|#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?|oklch|oklab|color)\(\s*[a-z0-9.,%\s/+-]+\s*\))$/i;
     const pickColor = (key, allowTransparent) => {
       const v = typeof raw[key] === 'string' ? raw[key].trim() : '';
-      if (!v || !/^[^;{}<>]{1,120}$/.test(v)) return;
-      if (!allowTransparent && (v === 'transparent' || v === 'rgba(0, 0, 0, 0)')) return;
+      if (!v || !/^[^;{}<>]{1,120}$/.test(v) || UNSAFE_COLOR_FUNC_RE.test(v)) return;
+      const low = v.toLowerCase();
+      if (!allowTransparent && (low === 'transparent' || low === 'rgba(0, 0, 0, 0)')) return;
+      if (parseSimpleRgb(v) === null && !SAFE_COLOR_SYNTAX_RE.test(v)) return;
       out[key] = v;
     };
     const pickLineHeight = (key) => {
@@ -389,7 +394,7 @@
     };
     const pickString = (key, allowedRe) => {
       const v = typeof raw[key] === 'string' ? raw[key].trim() : '';
-      if (v && allowedRe.test(v)) out[key] = v;
+      if (v && !UNSAFE_CSS_FUNC_RE.test(v) && allowedRe.test(v)) out[key] = v;
     };
 
     pickString('fontFamily', /^[^;{}<>]{1,220}$/);
@@ -423,7 +428,6 @@
 
     // Segmented controls / options
     pickPx('segRadius', 4, 999);
-    pickPx('segPad', 1, 8);
     pickPx('segPadY', 1, 8);
     pickPx('segPadX', 1, 8);
     pickPx('segGap', 0, 8);
@@ -443,7 +447,7 @@
     pickPx('swThumb', 11, 24);
     pickPx('swPad', 1, 6);
     pickPx('swTravel', 10, 30);
-    pickString('swThumbShadow', /^(none|.{4,400})$/i);
+    pickString('swThumbShadow', /^(?:none|[^;{}<>]{4,400})$/i);
 
     // Sliders
     pickPx('sliderW', 80, 220);
@@ -470,7 +474,7 @@
     pickColor('segActiveBorder', true);
     pickColor('segActiveFg', false);
     pickColor('segInactiveFg', false);
-    pickString('segActiveShadow', /^(none|.{4,400})$/i);
+    pickString('segActiveShadow', /^(?:none|[^;{}<>]{4,400})$/i);
     pickColor('switchOff', false);
     pickColor('switchOn', false);
     pickColor('swThumbBg', false);
@@ -749,11 +753,11 @@
 
   const init = typeof __AGL_SETTINGS_INIT__ !== 'undefined' && __AGL_SETTINGS_INIT__ ? __AGL_SETTINGS_INIT__ : {};
   const FALLBACK_THEME_PRESETS = [
-    { id: 'aurora', nameZh: '液态琉璃', nameEn: 'Aurora Glass', tagZh: '暗色 · 极光毛玻璃', tagEn: 'Dark · Liquid Glass', previewGradient: 'linear-gradient(135deg, #0b1026 0%, #3b2678 46%, #0c4a6e 100%)', accentHex: '#8B5CF6', secondaryHex: '#38BDF8', surfaceHex: '#10152a', textHex: '#F2F5FF' },
-    { id: 'washi', nameZh: '和纸水墨', nameEn: 'Washi Ink', tagZh: '浅色 · 东方留白', tagEn: 'Light · Sumi Washi', previewGradient: 'linear-gradient(135deg, #F6F1E7 0%, #EBE2D2 60%, #DDD2BE 100%)', accentHex: '#C83E2B', secondaryHex: '#4E7C68', surfaceHex: '#EFE8DB', textHex: '#1F1C18' },
-    { id: 'cyber', nameZh: '赛博夜行', nameEn: 'Cyber Nocturne', tagZh: '暗色 · 霓虹 HUD', tagEn: 'Dark · Neon HUD', previewGradient: 'linear-gradient(135deg, #050814 0%, #0d1633 55%, #230c2e 100%)', accentHex: '#00F0FF', secondaryHex: '#FF2A85', surfaceHex: '#080e1d', textHex: '#E8FAFF' },
-    { id: 'botanical', nameZh: '森系手账', nameEn: 'Botanical Studio', tagZh: '浅色 · 奶油鼠尾草', tagEn: 'Light · Cream Sage', previewGradient: 'linear-gradient(135deg, #FAF6EE 0%, #EDF3E8 55%, #DFEAD7 100%)', accentHex: '#538462', secondaryHex: '#D97D54', surfaceHex: '#EEF3E9', textHex: '#27372B' },
-    { id: 'pixel', nameZh: '像素复古', nameEn: 'Retro Pixel OS', tagZh: '复古 · 90s 像素', tagEn: 'Retro · 90s Pixel', previewGradient: 'linear-gradient(135deg, #EFE9D8 0%, #E2DAC6 65%, #D5CCB4 100%)', accentHex: '#FF4D1C', secondaryHex: '#2B59FF', surfaceHex: '#E2DAC6', textHex: '#171717' }
+    { id: 'aurora', nameZh: '液态琉璃', nameEn: 'Aurora Glass', tagZh: '暗色 · 极光毛玻璃', tagEn: 'Dark · Liquid Glass', previewGradient: 'linear-gradient(135deg, #0b1026 0%, #3b2678 46%, #0c4a6e 100%)', accentHex: '#8B5CF6', secondaryHex: '#38BDF8', surfaceHex: '#10152a' },
+    { id: 'washi', nameZh: '和纸水墨', nameEn: 'Washi Ink', tagZh: '浅色 · 东方留白', tagEn: 'Light · Sumi Washi', previewGradient: 'linear-gradient(135deg, #F6F1E7 0%, #EBE2D2 60%, #DDD2BE 100%)', accentHex: '#C83E2B', secondaryHex: '#4E7C68', surfaceHex: '#EFE8DB' },
+    { id: 'cyber', nameZh: '赛博夜行', nameEn: 'Cyber Nocturne', tagZh: '暗色 · 霓虹 HUD', tagEn: 'Dark · Neon HUD', previewGradient: 'linear-gradient(135deg, #050814 0%, #0d1633 55%, #230c2e 100%)', accentHex: '#00F0FF', secondaryHex: '#FF2A85', surfaceHex: '#080e1d' },
+    { id: 'botanical', nameZh: '森系手账', nameEn: 'Botanical Studio', tagZh: '浅色 · 奶油鼠尾草', tagEn: 'Light · Cream Sage', previewGradient: 'linear-gradient(135deg, #FAF6EE 0%, #EDF3E8 55%, #DFEAD7 100%)', accentHex: '#538462', secondaryHex: '#D97D54', surfaceHex: '#EEF3E9' },
+    { id: 'pixel', nameZh: '像素复古', nameEn: 'Retro Pixel OS', tagZh: '复古 · 90s 像素', tagEn: 'Retro · 90s Pixel', previewGradient: 'linear-gradient(135deg, #EFE9D8 0%, #E2DAC6 65%, #D5CCB4 100%)', accentHex: '#FF4D1C', secondaryHex: '#2B59FF', surfaceHex: '#E2DAC6' }
   ];
   const state = {
     i18n: Object.assign({ enabled: true, autoTranslate: true }, init.config && init.config.i18n),
@@ -785,12 +789,9 @@
       ? init.skinImageDataUrl
       : ((window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.getState === 'function' && window.__AGL_SKIN__.getState().imageDataUrl) || ''),
     meta: Object.assign({
-      launcherVersion: '2.37.0.0',
-      dictVersion: '2.37.0.0',
+      launcherVersion: '2.37.0.1',
+      dictVersion: '2.37.0.1',
       cacheCount: 0,
-      configPath: '',
-      configBaseDir: '',
-      homepageUrl: '',
       skinMeta: { imageName: '', imageError: '' },
       splashMeta: { mediaName: '', mediaKind: '', mediaSize: 0, mediaError: '', valid: false }
     }, init.meta)
@@ -957,7 +958,6 @@
         --agl-pill-border: var(--agl-border);
         --agl-pill-fg: rgba(255, 255, 255, 0.72);
         --agl-pill-hover-fg: #ffffff;
-        --agl-track-bg: rgba(255, 255, 255, 0.06);
         --agl-seg-bg: rgba(255, 255, 255, 0.06);
         --agl-seg-border: rgba(255, 255, 255, 0.1);
         --agl-seg-active-bg: rgba(255, 255, 255, 0.14);
@@ -988,7 +988,6 @@
         --agl-pill-border: var(--agl-border);
         --agl-pill-fg: rgba(15, 23, 42, 0.72);
         --agl-pill-hover-fg: #0a0a0c;
-        --agl-track-bg: #f2f2f2;
         --agl-seg-bg: #f2f2f2;
         --agl-seg-border: #e5e5e5;
         --agl-seg-active-bg: #ffffff;
@@ -1010,7 +1009,7 @@
       /* Inner column dynamically matched to native Antigravity Settings margins & width
          (top/bottom padding offsets the physical corner-clearance margin on #PANE_ID so page title stays pixel-aligned) */
       .agl-inner {
-        width: 100%;
+        width: auto;
         max-width: var(--agl-inner-max-w, none);
         margin-left: var(--agl-inner-ml, 0px);
         margin-right: var(--agl-inner-mr, 0px);
@@ -1080,7 +1079,7 @@
       .agl-group {
         border-radius: var(--agl-group-radius, 12px);
         border: 1px solid var(--agl-border);
-        background: var(--agl-group-bg);
+        background-color: var(--agl-group-bg);
         overflow: hidden;
       }
       .agl-row {
@@ -1141,7 +1140,7 @@
         padding: 0 var(--agl-pill-px, 14px);
         border-radius: var(--agl-pill-radius, 999px);
         border: 1px solid var(--agl-pill-border, var(--agl-border));
-        background: var(--agl-pill-bg);
+        background-color: var(--agl-pill-bg);
         color: var(--agl-pill-fg);
         opacity: var(--agl-pill-opacity, 1);
         font-family: inherit;
@@ -1169,9 +1168,9 @@
         display: inline-flex;
         align-items: center;
         gap: var(--agl-seg-gap, 2px);
-        padding: var(--agl-seg-pad-y, var(--agl-seg-pad, 2px)) var(--agl-seg-pad-x, var(--agl-seg-pad, 2px));
+        padding: var(--agl-seg-pad-y, var(--agl-seg-pad-x, 2px)) var(--agl-seg-pad-x, 2px);
         border-radius: var(--agl-seg-radius, 999px);
-        background: var(--agl-seg-bg, var(--agl-track-bg));
+        background-color: var(--agl-seg-bg);
         border: 1px solid var(--agl-seg-border, var(--agl-border));
         box-sizing: border-box;
       }
@@ -1199,7 +1198,7 @@
         opacity: 1;
       }
       .agl-seg button[data-active="1"] {
-        background: var(--agl-seg-active-bg);
+        background-color: var(--agl-seg-active-bg);
         border-color: var(--agl-seg-active-border, transparent);
         color: var(--agl-seg-active-fg, var(--agl-fg));
         font-weight: var(--agl-seg-active-weight, var(--agl-seg-btn-weight, 500));
@@ -1214,15 +1213,15 @@
         height: var(--agl-sw-h, 24px);
         border-radius: var(--agl-sw-radius, 999px);
         border: none;
-        background: var(--agl-switch-off);
+        background-color: var(--agl-switch-off);
         cursor: pointer;
-        transition: background 0.16s ease;
+        transition: background-color 0.16s ease;
         flex-shrink: 0;
         padding: 0;
         box-sizing: border-box;
       }
       .agl-switch[aria-checked="true"] {
-        background: var(--agl-switch-on);
+        background-color: var(--agl-switch-on);
       }
       .agl-switch::after {
         content: "";
@@ -1232,7 +1231,7 @@
         width: var(--agl-sw-thumb, 16px);
         height: var(--agl-sw-thumb, 16px);
         border-radius: 50%;
-        background: var(--agl-sw-thumb-bg, #ffffff);
+        background-color: var(--agl-sw-thumb-bg, #ffffff);
         box-shadow: var(--agl-sw-thumb-shadow, 0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.05));
         transition: transform 0.16s ease;
       }
@@ -2813,7 +2812,7 @@
     r.i18nAutoSwitch.disabled = !state.i18n.enabled;
 
     setText(r.dictCacheRow.label, s.dictCacheLabel);
-    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || '2.37.0.0', state.meta.cacheCount || 0));
+    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || '2.37.0.1', state.meta.cacheCount || 0));
     setText(r.clearCacheBtn, s.clearCache);
     setText(r.exportDictBtn, s.exportDict);
 
@@ -3057,7 +3056,7 @@
     // Section 3: General
     setText(r.genSecTitle, s.generalSection);
     setText(r.configRow.label, s.configDirLabel);
-    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.37.0.0'));
+    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.37.0.1'));
     setText(r.openDirBtn, s.openConfigDir);
     setText(r.homepageBtn, s.homepage);
   }
@@ -3479,7 +3478,8 @@
             return true;
           }
           try {
-            const bBg = getComputedStyle(b).backgroundColor;
+            const bVis = getVisCached(b);
+            const bBg = (bVis ? bVis.cs : getComputedStyle(b)).backgroundColor;
             if (bBg && bBg !== 'transparent' && bBg !== 'rgba(0, 0, 0, 0)' && bBg !== tCs.backgroundColor) {
               return true;
             }
@@ -3507,7 +3507,8 @@
         }
         if (!activeBtn) continue;
 
-        const aCs = getComputedStyle(activeBtn);
+        const aVis = getVisCached(activeBtn);
+        const aCs = aVis ? aVis.cs : getComputedStyle(activeBtn);
         const aTxt = getVisibleTextStyle(activeBtn);
         const activeBorder = ((parsePxNumber(aCs.borderTopWidth) || 0) >= 0.5 && aCs.borderTopStyle !== 'none')
           ? aCs.borderTopColor
@@ -3535,7 +3536,6 @@
         raw.segBorder = tCs.borderTopColor;
       }
       raw.segRadius = tCs.borderTopLeftRadius;
-      raw.segPad = tCs.paddingLeft;
       raw.segPadY = tCs.paddingTop;
       raw.segPadX = tCs.paddingLeft;
       if (tCs.columnGap && tCs.columnGap !== 'normal') raw.segGap = tCs.columnGap;
@@ -3543,8 +3543,9 @@
 
       const refBtn = activeBtn || buttons[0];
       if (refBtn) {
-        const bCs = getComputedStyle(refBtn);
-        const br = refBtn.getBoundingClientRect();
+        const rVis = getVisCached(refBtn);
+        const bCs = rVis ? rVis.cs : getComputedStyle(refBtn);
+        const br = rVis ? rVis.rect : refBtn.getBoundingClientRect();
         raw.segBtnH = Math.round(br.height) + 'px';
         raw.segBtnPadX = bCs.paddingLeft;
         raw.segBtnRadius = bCs.borderTopLeftRadius;
@@ -3606,7 +3607,7 @@
     const switches = contentHost.querySelectorAll('[role="switch"]');
     for (let i = 0; i < switches.length; i++) {
       const sw = switches[i];
-      const swVis = isVisibleNativeNode(sw);
+      const swVis = getVisCached(sw);
       if (!swVis) continue;
       const swRect = swVis.rect;
       const swCs = swVis.cs;
@@ -3724,7 +3725,7 @@
       'labelSize', 'labelWeight', 'labelLh', 'descSize', 'descWeight', 'descLh',
       'groupRadius', 'rowPadX', 'rowPadY',
       'pillRadius', 'pillSize', 'pillWeight', 'pillHeight', 'pillPadX', 'pillOpacity',
-      'segRadius', 'segPad', 'segPadY', 'segPadX', 'segGap', 'segBtnH', 'segBtnPadX', 'segBtnRadius',
+      'segRadius', 'segPadY', 'segPadX', 'segGap', 'segBtnH', 'segBtnPadX', 'segBtnRadius',
       'segBtnSize', 'segBtnWeight', 'segActiveWeight', 'segInactiveWeight', 'segInactiveOpacity',
       'swW', 'swH', 'swRadius', 'swThumb', 'swPad', 'swTravel', 'swThumbShadow',
       'sliderW', 'sliderTrackH', 'sliderThumb', 'sliderGap', 'sliderValSize', 'sliderValWeight',
@@ -3811,7 +3812,6 @@
     setOrClear('--agl-pill-px', ty.pillPadX);
     setOrClear('--agl-pill-opacity', ty.pillOpacity);
     setOrClear('--agl-seg-radius', ty.segRadius);
-    setOrClear('--agl-seg-pad', ty.segPad);
     setOrClear('--agl-seg-pad-y', ty.segPadY);
     setOrClear('--agl-seg-pad-x', ty.segPadX);
     setOrClear('--agl-seg-gap', ty.segGap);
@@ -4002,11 +4002,11 @@
     }, 120);
   }
 
-  function ensureInjectedIntoSettings() {
+  function ensureInjectedIntoSettings(activateNow) {
     const ctx = findSettingsContext();
     if (!ctx) {
       // A still-attached dialog that is momentarily too small (animation, narrow window) keeps its session.
-      if (activeDialog && activeDialog.isConnected) return false;
+      if (activeDialog && activeDialog.isConnected && activeNavContainer && activeNavContainer.isConnected && activeContentHost && activeContentHost.isConnected) return false;
       if (activeDialog || isLauncherTabActive) {
         resetSettingsSession();
       }
@@ -4076,7 +4076,7 @@
       }
     }
 
-    if (pendingOpenLauncherTab) {
+    if (pendingOpenLauncherTab || activateNow === true) {
       clearPendingOpenLauncherTab();
       activateLauncherTab(sampledNow);
     } else {
@@ -4099,8 +4099,7 @@
   }
 
   function openLauncherSettings() {
-    if (ensureInjectedIntoSettings()) {
-      activateLauncherTab();
+    if (ensureInjectedIntoSettings(true)) {
       return;
     }
     pendingOpenLauncherTab = true;
@@ -4282,9 +4281,8 @@
         item.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          if (ensureInjectedIntoSettings()) {
+          if (ensureInjectedIntoSettings(true)) {
             document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-            activateLauncherTab();
             return;
           }
           const settingsItem = findSettingsItemInMenuContainer(container);
@@ -4518,10 +4516,10 @@
     const MO_LEAF_TAGS = new Set(['PRE', 'CODE', 'P', 'SPAN', 'SVG', 'svg', 'B', 'I', 'EM', 'STRONG', 'IMG', 'BR', 'HR', 'KBD', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'CANVAS', 'VIDEO', 'path', 'g']);
 
     const obs = new MutationObserver((mutations) => {
-      if (activeDialog && !activeDialog.isConnected) {
+      if (activeDialog && (!activeDialog.isConnected || (activeNavContainer && !activeNavContainer.isConnected) || (activeContentHost && !activeContentHost.isConnected))) {
         resetSettingsSession();
       }
-      const hasOpenSettings = Boolean(activeDialog && activeDialog.isConnected);
+      const hasOpenSettings = Boolean(activeDialog && activeDialog.isConnected && activeNavContainer && activeNavContainer.isConnected && activeContentHost && activeContentHost.isConnected);
       let sawSettings = false;
       let lastTarget = null;
       let lastTargetSkipped = false;
@@ -4568,7 +4566,11 @@
               sawSettings = true;
             } else if (added.childElementCount > 0) {
               if (lastTargetInMain) {
-                if (!hasOpenSettings && !sawSettings && ((target && target.matches && target.matches('main, [role="main"]')) || (added.querySelector && added.querySelector(MO_DIALOG_SEL)))) {
+                if (!hasOpenSettings && !sawSettings && (
+                  (target && target.matches && target.matches('main, [role="main"]')) ||
+                  (target && target.parentElement && target.parentElement.matches && target.parentElement.matches('main, [role="main"]')) ||
+                  (added.querySelector && added.querySelector(MO_DIALOG_SEL))
+                )) {
                   sawSettings = true;
                 }
               } else {
