@@ -1,5 +1,5 @@
 {
-  "version": "2.38.0.0",
+  "version": "2.38.0.1",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1299,6 +1299,18 @@
     "Yes, and always allow": "是，且始终允许",
     "No (tell the agent what to do instead)": "否（告诉智能体改为执行什么）",
     "(tell the agent what to do instead)": "（告诉智能体改为执行什么）",
+    "No": "否",
+    "Yes": "是",
+    "in this conversation": "（仅当前对话）",
+    "' in this conversation": "'（仅当前对话）",
+    "in this project": "（仅当前项目）",
+    "' in this project": "'（仅当前项目）",
+    "for this session": "（仅本次会话）",
+    "' for this session": "'（仅本次会话）",
+    "Needs Input": "需要输入",
+    "Needs input": "需要输入",
+    "Action required": "需要操作",
+    "Action Required": "需要操作",
     "Skip (Esc), Skip All (Ctrl+Esc)": "跳过 (Esc)，全部跳过 (Ctrl+Esc)",
     "Skip (Esc), Skip All (Cmd+Esc)": "跳过 (Esc)，全部跳过 (Cmd+Esc)",
     "Skip (Esc), Skip All (⌘+Esc)": "跳过 (Esc)，全部跳过 (⌘+Esc)",
@@ -1433,6 +1445,7 @@
     "Instructions and tools": "指令与工具",
     "Instructions and Tools": "指令与工具",
     "Free": "剩余",
+    "Raw": "源码",
     "Waiting for subagent": "等待子智能体",
     "Waiting for subagents": "等待子智能体",
     "Upgrade to AI Ultra": "升级到 AI Ultra",
@@ -2938,6 +2951,11 @@
     {
       "regex": "^(\\d[\\d.,]*[KMB]?)\\s+of\\s+(\\d[\\d.,]*[KMB]?)\\s+tokens?$",
       "replace": "$1 / $2 Token"
+    },
+    {
+      "regex": "^Allow\\s+(.+?)\\?$",
+      "allowMixedCJK": true,
+      "replace": "允许 $1？"
     }
   ],
   "skipSelectors": [
