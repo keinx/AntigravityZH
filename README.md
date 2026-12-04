@@ -2,7 +2,7 @@
 
 轻量级、高性能、无侵入式的 **Google Antigravity 2.0 桌面端（Windows / macOS）** 简体中文汉化与个性化增强启动器。
 
-> 当前版本：**`v2.38.0.1`**（适配 **Antigravity `2.38.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
+> 当前版本：**`v2.38.0.2`**（适配 **Antigravity `2.38.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
 
 ### 支持平台与全部 7 种 Release 编译产物
 
@@ -271,8 +271,8 @@ AntigravityZH/
 推送 `v*` 标签即可自动在 `windows-latest` 与 `macos-latest` 并行打包资源、运行全套 JS/Go 测试、构建全部 **7 种产物**并发布到 GitHub Release：
 
 ```bash
-git tag -a v2.38.0.1 -m "Release v2.38.0.1"
-git push origin v2.38.0.1
+git tag -a v2.38.0.2 -m "Release v2.38.0.2"
+git push origin v2.38.0.2
 ```
 
 也可以在 GitHub 仓库的 **Actions → Build & Release → Run workflow** 手动触发构建（可选填写 `version` 覆盖版本号，并勾选 `publish_release` 自动发布 Release）。

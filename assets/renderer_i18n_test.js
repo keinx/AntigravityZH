@@ -218,6 +218,16 @@ assert.strictEqual(translateString('in this conversation', false), '（仅当前
 assert.strictEqual(translateString('Allow stage all changes?', false), '允许 stage all changes？');
 assert.strictEqual(translateString('Allow 暂存更改?', false), '允许 暂存更改？');
 assert.strictEqual(translateString('Raw', false), '源码');
+assert.strictEqual(translateString('API Keys', false), 'API 密钥');
+assert.strictEqual(translateString('Gemini API Key', false), 'Gemini API 密钥');
+assert.strictEqual(translateString('Enter API key', true), '输入 API 密钥');
+assert.strictEqual(translateString('your Google AI Studio key', false), '你的 Google AI Studio 密钥');
+assert.strictEqual(
+  translateString(' to use Gemini models at API pricing for chats on this computer.', false),
+  ' 以在本机对话中按 API 计费使用 Gemini 模型。'
+);
+assert.strictEqual(translateString('Same conversation each run', false), '每次运行复用同一对话');
+assert.strictEqual(translateString('New conversation each run', false), '每次运行新建对话');
 const i18nSrc = fs.readFileSync(path.join(__dirname, 'renderer_i18n.js'), 'utf8');
 assert.ok(i18nSrc.includes("if (n.tagName === 'TEXTAREA' || n.isContentEditable)"), 'walkAndTranslate must still translate placeholder/aria-label attributes on textarea elements');
 assert.ok(i18nSrc.includes('originalTextMap = new WeakMap();'), 'restoreOriginalDom must clear originalTextMap to avoid stale restoration after repeated toggles');

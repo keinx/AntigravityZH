@@ -1,5 +1,5 @@
 {
-  "version": "2.38.0.1",
+  "version": "2.38.0.2",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1446,6 +1446,16 @@
     "Instructions and Tools": "指令与工具",
     "Free": "剩余",
     "Raw": "源码",
+    "API Keys": "API 密钥",
+    "API Key": "API 密钥",
+    "Gemini API Key": "Gemini API 密钥",
+    "Enter API key": "输入 API 密钥",
+    "Enter API key...": "输入 API 密钥...",
+    "your Google AI Studio key": "你的 Google AI Studio 密钥",
+    "to use Gemini models at API pricing for chats on this computer.": "以在本机对话中按 API 计费使用 Gemini 模型。",
+    "Add your Google AI Studio key to use Gemini models at API pricing for chats on this computer.": "添加你的 Google AI Studio 密钥，以在本机对话中按 API 计费使用 Gemini 模型。",
+    "Same conversation each run": "每次运行复用同一对话",
+    "New conversation each run": "每次运行新建对话",
     "Waiting for subagent": "等待子智能体",
     "Waiting for subagents": "等待子智能体",
     "Upgrade to AI Ultra": "升级到 AI Ultra",
