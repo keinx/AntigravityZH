@@ -167,6 +167,49 @@ assert.strictEqual(
   '发起快速提问，不打断当前主对话。'
 );
 assert.strictEqual(translateString('From settings', false), '来自设置');
+assert.strictEqual(translateString('Hide Seasonal Touches', false), '隐藏节日装饰');
+assert.strictEqual(translateString('Hide snow', false), '隐藏飘雪');
+assert.strictEqual(translateString('Seasonal touches', false), '节日装饰');
+assert.strictEqual(translateString('Small holiday details through Jan 1', false), '持续至 1 月 1 日的节日小装饰');
+assert.strictEqual(translateString('Use Fola', false), '使用 Fola');
+assert.strictEqual(translateString('Use Zephyr', false), '使用 Zephyr');
+assert.strictEqual(translateString('Context and quota indicator', false), '上下文与配额指示器');
+assert.strictEqual(
+  translateString('Show how full the context window is next to the send button. Click it for a breakdown and to see your model quota.', false),
+  '在发送按钮旁显示上下文窗口的占用情况。点击可查看明细与模型配额。'
+);
+assert.strictEqual(translateString('Model Quota', false), '模型配额');
+assert.strictEqual(
+  translateString('Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.', false),
+  '同一分组内的模型共享每周限额与 5 小时限额。配额按 Token 成本比例消耗，因此执行较短的任务或使用更具性价比的模型可让限额更耐用。5 小时限额用于平抑整体需求波动，以公平分配面向所有用户的全球算力容量；而每周限额则直接与你的个人套餐等级挂钩。'
+);
+assert.strictEqual(translateString('Hide name and email', false), '隐藏姓名和邮箱');
+assert.strictEqual(
+  translateString('Hide your name, email, and profile photo from the greeting, settings, and feedback screens.', false),
+  '在欢迎页、设置页和反馈页面中隐藏你的姓名、邮箱和头像。'
+);
+assert.strictEqual(translateString('Updated 12:23', false), '更新于 12:23');
+assert.strictEqual(translateString('Updated 12月3日, 11:31', false), '更新于 12月3日, 11:31');
+assert.strictEqual(translateString('Customize Sidebar', false), '自定义侧边栏');
+assert.strictEqual(translateString('Filters', false), '筛选');
+assert.strictEqual(translateString('Subtitle', false), '副标题');
+assert.strictEqual(translateString('Last Activity', false), '最近活动');
+assert.strictEqual(translateString('Any time', false), '不限时间');
+assert.strictEqual(translateString('Show Automations', false), '显示自动化任务');
+assert.strictEqual(translateString('Show Plugins', false), '显示插件');
+assert.strictEqual(translateString('7 days', false), '7 天');
+assert.strictEqual(translateString('14 days', false), '14 天');
+assert.strictEqual(translateString('21 days', false), '21 天');
+assert.strictEqual(translateString('Project + Worktree', false), '项目 + Worktree');
+assert.strictEqual(
+  translateString('Automatically pin conversations when you send a message. Unpin as needed to keep your Pinned list focused.', false),
+  '发送消息时自动置顶对话。需要时可随时取消置顶，保持置顶列表精简聚焦。'
+);
+assert.strictEqual(translateString('Context Window', false), '上下文窗口');
+assert.strictEqual(translateString('47% used', false), '已使用 47%');
+assert.strictEqual(translateString('240.6K of 512K tokens', false), '240.6K / 512K Token');
+assert.strictEqual(translateString('Instructions and tools', false), '指令与工具');
+assert.strictEqual(translateString('Free', false), '剩余');
 const i18nSrc = fs.readFileSync(path.join(__dirname, 'renderer_i18n.js'), 'utf8');
 assert.ok(i18nSrc.includes("if (n.tagName === 'TEXTAREA' || n.isContentEditable)"), 'walkAndTranslate must still translate placeholder/aria-label attributes on textarea elements');
 assert.ok(i18nSrc.includes('originalTextMap = new WeakMap();'), 'restoreOriginalDom must clear originalTextMap to avoid stale restoration after repeated toggles');

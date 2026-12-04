@@ -1,5 +1,5 @@
 {
-  "version": "2.37.0.1",
+  "version": "2.38.0.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1398,6 +1398,41 @@
     "From project settings": "来自项目设置",
     "From global settings": "来自全局设置",
     "From workspace settings": "来自工作区设置",
+    "Seasonal touches": "节日装饰",
+    "Seasonal Touches": "节日装饰",
+    "Hide Seasonal Touches": "隐藏节日装饰",
+    "Hide seasonal touches": "隐藏节日装饰",
+    "Show Seasonal Touches": "显示节日装饰",
+    "Show seasonal touches": "显示节日装饰",
+    "Hide snow": "隐藏飘雪",
+    "Hide Snow": "隐藏飘雪",
+    "Small holiday details through Jan 1": "持续至 1 月 1 日的节日小装饰",
+    "Small holiday details through Jan 1.": "持续至 1 月 1 日的节日小装饰。",
+    "Context and quota indicator": "上下文与配额指示器",
+    "Context and Quota Indicator": "上下文与配额指示器",
+    "Show how full the context window is next to the send button. Click it for a breakdown and to see your model quota.": "在发送按钮旁显示上下文窗口的占用情况。点击可查看明细与模型配额。",
+    "Model Quota": "模型配额",
+    "Model quota": "模型配额",
+    "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "同一分组内的模型共享每周限额与 5 小时限额。配额按 Token 成本比例消耗，因此执行较短的任务或使用更具性价比的模型可让限额更耐用。5 小时限额用于平抑整体需求波动，以公平分配面向所有用户的全球算力容量；而每周限额则直接与你的个人套餐等级挂钩。",
+    "Hide name and email": "隐藏姓名和邮箱",
+    "Hide Name and Email": "隐藏姓名和邮箱",
+    "Hide your name, email, and profile photo from the greeting, settings, and feedback screens.": "在欢迎页、设置页和反馈页面中隐藏你的姓名、邮箱和头像。",
+    "Customize Sidebar": "自定义侧边栏",
+    "Customize sidebar": "自定义侧边栏",
+    "Filters": "筛选",
+    "Subtitle": "副标题",
+    "Last Activity": "最近活动",
+    "Any time": "不限时间",
+    "Any Time": "不限时间",
+    "Show Automations": "显示自动化任务",
+    "Show Plugins": "显示插件",
+    "Project + Worktree": "项目 + Worktree",
+    "Automatically pin conversations when you send a message. Unpin as needed to keep your Pinned list focused.": "发送消息时自动置顶对话。需要时可随时取消置顶，保持置顶列表精简聚焦。",
+    "Context Window": "上下文窗口",
+    "Context window": "上下文窗口",
+    "Instructions and tools": "指令与工具",
+    "Instructions and Tools": "指令与工具",
+    "Free": "剩余",
     "Waiting for subagent": "等待子智能体",
     "Waiting for subagents": "等待子智能体",
     "Upgrade to AI Ultra": "升级到 AI Ultra",
@@ -1996,7 +2031,16 @@
       "replace": "$1 个月前更新"
     },
     {
-      "regex": "^Updated\\s+(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2}(?:,\\s*\\d{4})?)$",
+      "regex": "^Updated\\s+(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}(?:[,，]?\\s*\\d{1,2}:\\d{2}(?:\\s*[AP]M)?)?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2}(?:,\\s*(?:\\d{4}|\\d{1,2}:\\d{2}(?:\\s*[AP]M)?))?)$",
+      "replace": "更新于 $1"
+    },
+    {
+      "regex": "^Updated\\s+(\\d{1,2}:\\d{2}(?:\\s*[AP]M)?)$",
+      "replace": "更新于 $1"
+    },
+    {
+      "regex": "^Updated\\s+((?:\\d{4}年)?\\d{1,2}月\\d{1,2}日(?:[,，]?\\s*\\d{1,2}:\\d{2})?)$",
+      "allowMixedCJK": true,
       "replace": "更新于 $1"
     },
     {
@@ -2878,6 +2922,22 @@
     {
       "regex": "^(\\d+)\\s*/\\s*(\\d+)\\s+steps?$",
       "replace": "$1/$2 步"
+    },
+    {
+      "regex": "^Use\\s+([A-Z][a-z]{1,20})$",
+      "replace": "使用 $1"
+    },
+    {
+      "regex": "^(\\d+)\\s+days?$",
+      "replace": "$1 天"
+    },
+    {
+      "regex": "^(\\d+(?:\\.\\d+)?)%\\s+used$",
+      "replace": "已使用 $1%"
+    },
+    {
+      "regex": "^(\\d[\\d.,]*[KMB]?)\\s+of\\s+(\\d[\\d.,]*[KMB]?)\\s+tokens?$",
+      "replace": "$1 / $2 Token"
     }
   ],
   "skipSelectors": [
