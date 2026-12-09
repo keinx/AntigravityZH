@@ -228,6 +228,101 @@ assert.strictEqual(
 );
 assert.strictEqual(translateString('Same conversation each run', false), '每次运行复用同一对话');
 assert.strictEqual(translateString('New conversation each run', false), '每次运行新建对话');
+assert.strictEqual(translateString('Zoom', false), '缩放');
+assert.strictEqual(dict.menus['Zoom'], '缩放');
+assert.strictEqual(translateString('Search Settings', false), '搜索设置');
+assert.strictEqual(translateString('Type to search settings', true), '输入关键词搜索设置');
+assert.strictEqual(translateString('Fork', false), '派生对话');
+assert.strictEqual(translateString('Fork in Current Folder', false), '在当前文件夹中派生');
+assert.strictEqual(translateString('Fork in New Git Worktree', false), '在新的 Git Worktree 中派生');
+assert.strictEqual(translateString('No changes to review', false), '暂无需要审查的更改');
+assert.strictEqual(
+  translateString("Connect an account so the agent can run automations while you're offline.", false),
+  '关联账号后，智能体即可在你离线时自动运行定时任务。'
+);
+assert.strictEqual(translateString('Set up or change a remote automation in chat', false), '在对话中创建或修改远程自动化任务');
+assert.strictEqual(
+  translateString('Describe what should run and when — the agent will ask any follow-up questions and configure the schedule for you.', false),
+  '描述需要执行的任务与运行时间——智能体会自动追问细节并为你配置计划任务。'
+);
+assert.strictEqual(translateString('Set up in chat', false), '在对话中配置');
+assert.strictEqual(translateString('3 tools disabled', false), '已禁用 3 个工具');
+assert.strictEqual(translateString('1 tool disabled', false), '已禁用 1 个工具');
+assert.strictEqual(translateString('Category', false), '分类');
+assert.strictEqual(translateString('Google Workspace', false), 'Google 办公套件');
+assert.strictEqual(translateString('Most relevant first', false), '按相关性优先');
+assert.strictEqual(
+  translateString('Run commands in sandbox; ask before sensitive operations.', false),
+  '在沙盒中运行命令；执行敏感操作前请求确认。'
+);
+assert.strictEqual(translateString('hide snow', false), '隐藏飘雪');
+assert.strictEqual(
+  translateString('Configure global network secrets and environment variables for your remote environments.', false),
+  '为你的远程环境配置全局网络密钥和环境变量。'
+);
+assert.strictEqual(translateString('Network secrets', false), '网络密钥');
+assert.strictEqual(translateString('+ Add secret', false), '+ 添加密钥');
+assert.strictEqual(
+  translateString('Never exposed inside your environment. Injected by the proxy only on requests to allowed hosts.', false),
+  '绝不会暴露在环境内部，仅在向允许的主机发起请求时由代理自动注入。'
+);
+assert.strictEqual(translateString('No global network secrets saved yet.', false), '尚未保存任何全局网络密钥。');
+assert.strictEqual(translateString('Environment variables', false), '环境变量');
+assert.strictEqual(translateString('+ Add variable', false), '+ 添加变量');
+assert.strictEqual(
+  translateString('Available directly inside your environment. Code running in the environment can read these values.', false),
+  '在环境内部直接可用，环境中运行的代码可以读取这些值。'
+);
+assert.strictEqual(translateString('No global environment variables saved yet.', false), '尚未保存任何全局环境变量。');
+assert.strictEqual(translateString('No settings match “环境”', false), '未找到匹配「环境」的设置');
+assert.strictEqual(translateString('No settings match "proxy"', false), '未找到匹配「proxy」的设置');
+assert.strictEqual(translateString('Configure Daloopa', false), '配置 Daloopa');
+assert.strictEqual(
+  translateString('Enter the required configuration values to install this MCP server.', false),
+  '请输入所需的配置项以安装此 MCP 服务。'
+);
+assert.strictEqual(translateString('Daloopa API Key', false), 'Daloopa API 密钥');
+assert.strictEqual(translateString('Daloopa API Key', true), 'Daloopa API 密钥');
+assert.strictEqual(
+  translateString('Your Daloopa API Key. Generate one from your Daloopa account settings.', false),
+  '你的 Daloopa API 密钥。请在你的 Daloopa 账号设置中生成。'
+);
+assert.strictEqual(translateString('Add Network Secret', false), '添加网络密钥');
+assert.strictEqual(translateString('Paste a single KEY=VALUE line or fill fields below', false), '粘贴单行 KEY=VALUE 或填写下方字段');
+assert.strictEqual(translateString('Paste .env', false), '粘贴 .env');
+assert.strictEqual(translateString('Parse .env', false), '解析 .env');
+assert.strictEqual(translateString('No KEY=VALUE entries found in .env text.', false), '在 .env 文本中未找到任何 KEY=VALUE 条目。');
+assert.strictEqual(translateString('Custom Header', false), '自定义请求头');
+assert.strictEqual(translateString('Query', false), '查询参数');
+assert.strictEqual(translateString('Save Secret', false), '保存密钥');
+assert.strictEqual(translateString('Add Environment Variable', false), '添加环境变量');
+assert.strictEqual(translateString('Enter value (hidden after saving; multiline supported)', true), '输入值（保存后隐藏；支持多行）');
+assert.strictEqual(translateString('Save Variable', false), '保存变量');
+assert.strictEqual(translateString('Name is required.', false), '请填写名称。');
+assert.strictEqual(translateString('Key is required.', false), '请填写键名。');
+assert.strictEqual(
+  translateString('Key can only use letters, numbers, and underscores, and cannot start with a number or $.', false),
+  '键名只能包含字母、数字和下划线，且不能以数字或 $ 开头。'
+);
+assert.strictEqual(translateString('Value is required.', false), '请填写值。');
+assert.strictEqual(translateString('At least one allowed host is required.', false), '至少需要填写一个允许的主机。');
+assert.strictEqual(translateString('Saving...', false), '正在保存...');
+assert.strictEqual(translateString('Env var', false), '环境变量');
+assert.strictEqual(translateString('Replace', false), '替换');
+assert.strictEqual(translateString('Replace environment variable: fgdgdf', false), '替换环境变量：fgdgdf');
+assert.strictEqual(translateString('New value', false), '新值');
+assert.strictEqual(translateString('Replace Variable', false), '替换变量');
+assert.strictEqual(translateString('Delete Environment Variable', false), '删除环境变量');
+assert.strictEqual(translateString('? Deleted environment variables cannot be recovered.', false), '？已删除的环境变量无法恢复。');
+assert.strictEqual(translateString('Placeholder env var is required.', false), '请填写占位环境变量。');
+assert.strictEqual(translateString('Header name', false), '请求头名称');
+assert.strictEqual(translateString('Username (optional)', false), '用户名（可选）');
+assert.strictEqual(translateString('Cookie name', false), 'Cookie 名称');
+assert.strictEqual(translateString('Query param', false), '查询参数名');
+assert.strictEqual(
+  translateString('Cloudproxy: save remote user credential: invalid argument: INVALID_ARGUMENT (code 400): Request contains an invalid argument. (error ID: 3535f91e8813413480d15a4e3a446cff)', false),
+  '保存远程用户凭据失败：请求参数无效（错误码 400，错误 ID：3535f91e8813413480d15a4e3a446cff）。'
+);
 const i18nSrc = fs.readFileSync(path.join(__dirname, 'renderer_i18n.js'), 'utf8');
 assert.ok(i18nSrc.includes("if (n.tagName === 'TEXTAREA' || n.isContentEditable)"), 'walkAndTranslate must still translate placeholder/aria-label attributes on textarea elements');
 assert.ok(i18nSrc.includes('originalTextMap = new WeakMap();'), 'restoreOriginalDom must clear originalTextMap to avoid stale restoration after repeated toggles');

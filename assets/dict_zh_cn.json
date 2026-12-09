@@ -1,5 +1,5 @@
 {
-  "version": "2.38.0.2",
+  "version": "2.39.0.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -25,6 +25,7 @@
     "Toggle Developer Tools": "切换开发者工具",
     "Actual Size": "实际大小",
     "Reset Zoom": "重置缩放",
+    "Zoom": "缩放",
     "Zoom In": "放大",
     "Zoom Out": "缩小",
     "Toggle Full Screen": "切换全屏",
@@ -106,7 +107,10 @@
     "Copy Path": "复制路径",
     "Add to Chat": "添加到对话",
     "Copy Content": "复制内容",
-    "Download File": "下载文件"
+    "Download File": "下载文件",
+    "Fork": "派生对话",
+    "Fork in Current Folder": "在当前文件夹中派生",
+    "Fork in New Git Worktree": "在新的 Git Worktree 中派生"
   },
   "exact": {
     "Build me a web app": "帮我构建一个 Web 应用",
@@ -1418,6 +1422,7 @@
     "Show seasonal touches": "显示节日装饰",
     "Hide snow": "隐藏飘雪",
     "Hide Snow": "隐藏飘雪",
+    "hide snow": "隐藏飘雪",
     "Small holiday details through Jan 1": "持续至 1 月 1 日的节日小装饰",
     "Small holiday details through Jan 1.": "持续至 1 月 1 日的节日小装饰。",
     "Context and quota indicator": "上下文与配额指示器",
@@ -1456,6 +1461,86 @@
     "Add your Google AI Studio key to use Gemini models at API pricing for chats on this computer.": "添加你的 Google AI Studio 密钥，以在本机对话中按 API 计费使用 Gemini 模型。",
     "Same conversation each run": "每次运行复用同一对话",
     "New conversation each run": "每次运行新建对话",
+    "Search Settings": "搜索设置",
+    "Type to search settings": "输入关键词搜索设置",
+    "Type to search settings...": "输入关键词搜索设置...",
+    "No changes to review": "暂无需要审查的更改",
+    "Connect an account so the agent can run automations while you're offline.": "关联账号后，智能体即可在你离线时自动运行定时任务。",
+    "Set up or change a remote automation in chat": "在对话中创建或修改远程自动化任务",
+    "Describe what should run and when — the agent will ask any follow-up questions and configure the schedule for you.": "描述需要执行的任务与运行时间——智能体会自动追问细节并为你配置计划任务。",
+    "Set up in chat": "在对话中配置",
+    "Category": "分类",
+    "Google Workspace": "Google 办公套件",
+    "Most relevant first": "按相关性优先",
+    "Run commands in sandbox; ask before sensitive operations.": "在沙盒中运行命令；执行敏感操作前请求确认。",
+    "Configure global network secrets and environment variables for your remote environments.": "为你的远程环境配置全局网络密钥和环境变量。",
+    "Network secrets": "网络密钥",
+    "Network Secrets": "网络密钥",
+    "+ Add secret": "+ 添加密钥",
+    "Add secret": "添加密钥",
+    "Add Secret": "添加密钥",
+    "Never exposed inside your environment. Injected by the proxy only on requests to allowed hosts.": "绝不会暴露在环境内部，仅在向允许的主机发起请求时由代理自动注入。",
+    "No global network secrets saved yet.": "尚未保存任何全局网络密钥。",
+    "Environment variables": "环境变量",
+    "Environment Variables": "环境变量",
+    "+ Add variable": "+ 添加变量",
+    "Add variable": "添加变量",
+    "Add Variable": "添加变量",
+    "Available directly inside your environment. Code running in the environment can read these values.": "在环境内部直接可用，环境中运行的代码可以读取这些值。",
+    "No global environment variables saved yet.": "尚未保存任何全局环境变量。",
+    "No settings match": "未找到匹配的设置",
+    "Enter the required configuration values to install this MCP server.": "请输入所需的配置项以安装此 MCP 服务。",
+    "Add Network Secret": "添加网络密钥",
+    "Never exposed inside your environment. The proxy injects this secret only on requests to allowed hosts.": "绝不会暴露在环境内部。代理仅在向允许的主机发起请求时注入此密钥。",
+    "Paste a single KEY=VALUE line or fill fields below": "粘贴单行 KEY=VALUE 或填写下方字段",
+    "Paste .env": "粘贴 .env",
+    "Parse .env": "解析 .env",
+    "No KEY=VALUE entries found in .env text.": "在 .env 文本中未找到任何 KEY=VALUE 条目。",
+    "Name": "名称",
+    "e.g. Service API Key": "例如 Service API Key",
+    "Secret value": "密钥值",
+    "Paste secret key (hidden after saving)": "粘贴密钥值（保存后隐藏）",
+    "Allowed hosts": "允许的主机",
+    "At least one host is required (comma-separated). Leaving this empty does not allow all hosts.": "至少需要填写一个主机（用逗号分隔）。留空并不代表允许所有主机。",
+    "Auth format": "认证格式",
+    "Custom Header": "自定义请求头",
+    "Query": "查询参数",
+    "Placeholder env var": "占位环境变量",
+    "Your environment gets a fake placeholder value under this name. The proxy swaps in the real secret only on requests to allowed hosts.": "你的环境将在此名称下获得一个假占位值。代理仅在向允许的主机发起请求时替换为真实密钥。",
+    "Save Secret": "保存密钥",
+    "Add Environment Variable": "添加环境变量",
+    "Code in the environment can read this value directly. Use Network Secrets for API keys instead.": "环境中的代码可以直接读取此值。API 密钥请改用「网络密钥」。",
+    "e.g. App Environment": "例如 App Environment",
+    "Key": "键名",
+    "Value": "值",
+    "Enter value (hidden after saving; multiline supported)": "输入值（保存后隐藏；支持多行）",
+    "Save Variable": "保存变量",
+    "Name is required.": "请填写名称。",
+    "Key is required.": "请填写键名。",
+    "Key can only use letters, numbers, and underscores, and cannot start with a number or $.": "键名只能包含字母、数字和下划线，且不能以数字或 $ 开头。",
+    "Value is required.": "请填写值。",
+    "Secret value is required.": "请填写密钥值。",
+    "At least one allowed host is required.": "至少需要填写一个允许的主机。",
+    "Placeholder env var is required.": "请填写占位环境变量。",
+    "Header name": "请求头名称",
+    "Header name is required.": "请填写请求头名称。",
+    "Username (optional)": "用户名（可选）",
+    "Cookie name": "Cookie 名称",
+    "Cookie name is required.": "请填写 Cookie 名称。",
+    "Query param": "查询参数名",
+    "Query param is required.": "请填写查询参数名。",
+    "Saving...": "正在保存...",
+    "Env var": "环境变量",
+    "Replace": "替换",
+    "New value": "新值",
+    "Replace Variable": "替换变量",
+    "Replace Secret": "替换密钥",
+    "Delete Environment Variable": "删除环境变量",
+    "Delete Network Secret": "删除网络密钥",
+    "? Deleted environment variables cannot be recovered.": "？已删除的环境变量无法恢复。",
+    "Deleted environment variables cannot be recovered.": "已删除的环境变量无法恢复。",
+    "? Deleted network secrets cannot be recovered.": "？已删除的网络密钥无法恢复。",
+    "Deleted network secrets cannot be recovered.": "已删除的网络密钥无法恢复。",
     "Waiting for subagent": "等待子智能体",
     "Waiting for subagents": "等待子智能体",
     "Upgrade to AI Ultra": "升级到 AI Ultra",
@@ -2966,6 +3051,51 @@
       "regex": "^Allow\\s+(.+?)\\?$",
       "allowMixedCJK": true,
       "replace": "允许 $1？"
+    },
+    {
+      "regex": "^(\\d+)\\s+tools?\\s+disabled$",
+      "replace": "已禁用 $1 个工具"
+    },
+    {
+      "regex": "^(\\d+)\\s+tools?\\s+enabled$",
+      "replace": "已启用 $1 个工具"
+    },
+    {
+      "regex": "^No settings match\\s+\"(.+)\"$",
+      "allowMixedCJK": true,
+      "replace": "未找到匹配「$1」的设置"
+    },
+    {
+      "regex": "^Configure\\s+([A-Z][A-Za-z0-9._-]*(?:\\s+[A-Z0-9][A-Za-z0-9._-]*){0,3})$",
+      "replace": "配置 $1"
+    },
+    {
+      "regex": "^([A-Z][A-Za-z0-9._-]*(?:\\s+[A-Z0-9][A-Za-z0-9._-]*){0,2})\\s+API\\s+Key$",
+      "replace": "$1 API 密钥"
+    },
+    {
+      "regex": "^Your\\s+(.+?)\\s+API\\s+[Kk]ey\\.\\s+Generate one from your\\s+(.+?)\\s+account settings\\.$",
+      "replace": "你的 $1 API 密钥。请在你的 $2 账号设置中生成。"
+    },
+    {
+      "regex": "^Replace environment variable:\\s*(.+)$",
+      "flags": "i",
+      "allowMixedCJK": true,
+      "replace": "替换环境变量：$1"
+    },
+    {
+      "regex": "^Replace network secret:\\s*(.+)$",
+      "flags": "i",
+      "allowMixedCJK": true,
+      "replace": "替换网络密钥：$1"
+    },
+    {
+      "regex": "^Cloudproxy:\\s*save remote user credential:\\s*invalid argument:\\s*INVALID_ARGUMENT\\s*\\(code\\s*(\\d+)\\):\\s*Request contains an invalid argument\\.\\s*\\(error ID:\\s*([A-Za-z0-9-]+)\\)$",
+      "replace": "保存远程用户凭据失败：请求参数无效（错误码 $1，错误 ID：$2）。"
+    },
+    {
+      "regex": "^Cloudproxy:\\s*save remote user credential:\\s*(.+?)\\s*\\(error ID:\\s*([A-Za-z0-9-]+)\\)$",
+      "replace": "保存远程用户凭据失败：$1（错误 ID：$2）"
     }
   ],
   "skipSelectors": [
