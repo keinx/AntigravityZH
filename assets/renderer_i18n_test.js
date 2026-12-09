@@ -323,6 +323,16 @@ assert.strictEqual(
   translateString('Cloudproxy: save remote user credential: invalid argument: INVALID_ARGUMENT (code 400): Request contains an invalid argument. (error ID: 3535f91e8813413480d15a4e3a446cff)', false),
   '保存远程用户凭据失败：请求参数无效（错误码 400，错误 ID：3535f91e8813413480d15a4e3a446cff）。'
 );
+assert.strictEqual(
+  translateString('Environment variable name can only use letters, numbers, and underscores, and cannot start with a number or $.', false),
+  '环境变量名只能包含字母、数字和下划线，且不能以数字或 $ 开头。'
+);
+assert.strictEqual(translateString('Upload to Agent', false), '上传到智能体');
+assert.strictEqual(dict.menus['Upload to Agent'], '上传到智能体');
+assert.strictEqual(translateString('Context Providers', false), '上下文提供器');
+assert.strictEqual(translateString('Unauthenticated', false), '未认证');
+assert.strictEqual(translateString('gdrive/google is not signed in', false), 'gdrive/google 未登录');
+assert.strictEqual(translateString('Included with plugin', false), '随插件附带');
 const i18nSrc = fs.readFileSync(path.join(__dirname, 'renderer_i18n.js'), 'utf8');
 assert.ok(i18nSrc.includes("if (n.tagName === 'TEXTAREA' || n.isContentEditable)"), 'walkAndTranslate must still translate placeholder/aria-label attributes on textarea elements');
 assert.ok(i18nSrc.includes('originalTextMap = new WeakMap();'), 'restoreOriginalDom must clear originalTextMap to avoid stale restoration after repeated toggles');
