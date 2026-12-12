@@ -789,8 +789,8 @@
       ? init.skinImageDataUrl
       : ((window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.getState === 'function' && window.__AGL_SKIN__.getState().imageDataUrl) || ''),
     meta: Object.assign({
-      launcherVersion: '2.39.0.0',
-      dictVersion: '2.39.0.0',
+      launcherVersion: '2.40.0.0',
+      dictVersion: '2.40.0.0',
       cacheCount: 0,
       skinMeta: { imageName: '', imageError: '' },
       splashMeta: { mediaName: '', mediaKind: '', mediaSize: 0, mediaError: '', valid: false }
@@ -2812,7 +2812,7 @@
     r.i18nAutoSwitch.disabled = !state.i18n.enabled;
 
     setText(r.dictCacheRow.label, s.dictCacheLabel);
-    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || '2.39.0.0', state.meta.cacheCount || 0));
+    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || '2.40.0.0', state.meta.cacheCount || 0));
     setText(r.clearCacheBtn, s.clearCache);
     setText(r.exportDictBtn, s.exportDict);
 
@@ -3056,7 +3056,7 @@
     // Section 3: General
     setText(r.genSecTitle, s.generalSection);
     setText(r.configRow.label, s.configDirLabel);
-    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.39.0.0'));
+    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.40.0.0'));
     setText(r.openDirBtn, s.openConfigDir);
     setText(r.homepageBtn, s.homepage);
   }

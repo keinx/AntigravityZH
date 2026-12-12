@@ -1063,6 +1063,96 @@ function createMockDomEnv(customDict, customCache, config) {
   assert.strictEqual(dict.menus['Back'], '后退');
 }
 
+// Regression Test 15: Orchestrator, browsing data/cookies, skills, fork/exec errors, themes, menus.
+{
+  assert.strictEqual(translateString('Orchestrator', false), '编排器');
+  assert.strictEqual(translateString('Gemini 4 Neon Medium', false), 'Gemini 4 Neon 中');
+  assert.strictEqual(translateString('Gemini 4 Neon Extra High', false), 'Gemini 4 Neon 超高');
+  assert.strictEqual(
+    translateString('Models within this group: Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon)', false),
+    '此分组包含的模型：Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, 编排器 (Neon), 编排器 (Carbon), 编排器 (Argon)'
+  );
+  assert.strictEqual(
+    translateString('Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, Orchestrator (Neon), Orchestrator (Carbon), Orchestrator (Argon)', false),
+    'Gemini 4 Neon, Gemini 4 Carbon, Gemini 4 Hydrogen, 编排器 (Neon), 编排器 (Carbon), 编排器 (Argon)'
+  );
+  assert.strictEqual(translateString('Browsing data', false), '浏览数据');
+  assert.strictEqual(
+    translateString('Clear history, cookies and site data from the built-in browser, or manage cookies for each site.', false),
+    '清除内置浏览器的历史记录、Cookie 和网站数据，或按网站管理 Cookie。'
+  );
+  assert.strictEqual(translateString('Manage', false), '管理');
+  assert.strictEqual(translateString('Cookies by Site', false), '按网站管理 Cookie');
+  assert.strictEqual(
+    translateString("Cookies the built-in browser stores for each site. Deleting a site's cookies usually signs you out of it. Other site data (local storage, IndexedDB, cache) is cleared only by Browsing data \u2192 Clear.", false),
+    '内置浏览器为每个网站存储的 Cookie。删除某个网站的 Cookie 通常会使你退出该网站的登录状态。其他网站数据（本地存储、IndexedDB、缓存）仅可通过“浏览数据 → 清空”清除。'
+  );
+  assert.strictEqual(translateString('Search sites...', true), '搜索网站...');
+  assert.strictEqual(translateString('1 cookie', false), '1 个 Cookie');
+  assert.strictEqual(translateString('4 cookies', false), '4 个 Cookie');
+  assert.strictEqual(translateString('No sites match \u201cw\u201d.', false), '没有与“w”匹配的网站。');
+  assert.strictEqual(translateString('Clear Browsing Data?', false), '清除浏览数据？');
+  assert.strictEqual(
+    translateString("Choose what to clear from the built-in browser. It can't be undone.", false),
+    '选择要从内置浏览器中清除的数据。此操作无法撤销。'
+  );
+  assert.strictEqual(translateString('Visited URLs and autocomplete suggestions.', false), '已访问的网址和自动补全建议。');
+  assert.strictEqual(translateString('Cookies and other site data', false), 'Cookie 及其他网站数据');
+  assert.strictEqual(
+    translateString('Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.', false),
+    'Cookie、网站存储和缓存。这将使你退出内置浏览器中所有网站的登录状态，并重新加载已打开的标签页。'
+  );
+  assert.strictEqual(
+    translateString('Interactive guide to design, create, verify, and troubleshoot scheduled background automations. Use this skill when the user wants to create an automated or recurring scheduled task', false),
+    '交互式引导设计、创建、验证和排查后台定时自动化任务。'
+  );
+  assert.strictEqual(
+    translateString('Produces and verifies spreadsheets (.xlsx), documents (.docx), slide decks (.pptx), and PDFs (.pdf). Use when creating, editing, or filling .xlsx, .docx, .pptx, or .pdf files.', false),
+    '生成并校验电子表格 (.xlsx)、文档 (.docx)、演示文稿 (.pptx) 与 PDF (.pdf) 文件。'
+  );
+  assert.strictEqual(
+    translateString('Error: fork/exec D:\\Program Files\\magpie\\magpie.exe: The system cannot find the path specified.', false),
+    '错误：无法启动 D:\\Program Files\\magpie\\magpie.exe：系统找不到指定的路径。'
+  );
+  assert.strictEqual(translateString('All', false), '全部');
+  assert.strictEqual(translateString('Manual Order', false), '手动排序');
+  assert.strictEqual(translateString('Good response', false), '回答不错');
+  assert.strictEqual(translateString('Bad response', false), '回答不佳');
+  assert.strictEqual(translateString('Scroll to Top', false), '滚动到顶部');
+  assert.strictEqual(translateString('Scroll to Bottom', false), '滚动到底部');
+  assert.strictEqual(translateString('Model Context Protocol', false), '模型上下文协议');
+  assert.strictEqual(
+    translateString('Configure external tools via Model Context Protocol.', false),
+    '通过模型上下文协议 (MCP) 配置外部工具。'
+  );
+  assert.strictEqual(translateString('Send after the current tool call.', false), '在当前工具调用结束后发送。');
+  assert.strictEqual(dict.menus['Pin This Conversation'], '置顶当前对话');
+  assert.strictEqual(dict.menus['Pin Project'], '置顶项目');
+  assert.strictEqual(dict.menus['Pin Entire Project'], '置顶整个项目');
+  assert.strictEqual(dict.menus['Fork Conversation'], '派生对话');
+  assert.strictEqual(translateString('Catppuccin', false), '卡布奇诺');
+  assert.strictEqual(translateString('Tokyo Night', false), '东京之夜');
+  assert.strictEqual(translateString('One Dark Pro', false), '经典深色 Pro');
+  assert.strictEqual(translateString('Hidden', false), '已隐藏');
+  assert.strictEqual(translateString('Binary file not shown', false), '不显示二进制文件');
+  assert.strictEqual(translateString('Explored, ran command', false), '已浏览、运行命令');
+  assert.strictEqual(translateString('Send feedback or report a problem.', false), '发送反馈或报告问题。');
+  assert.strictEqual(
+    translateString("CONNECTION_FAILED: Couldn't connect to the SSH host. Check its name, your network and ssh config (e.g. a ProxyCommand), and that ssh to it works in a terminal without a prompt.", false),
+    '连接失败：无法连接到 SSH 主机。请检查主机名、网络和 SSH 配置（例如 ProxyCommand），并确认在终端中可以无交互直接 SSH 连接。'
+  );
+  assert.strictEqual(
+    translateString('ssh exited (exit code 255): Connection to 2.179.234.65 port 22 timed out', false),
+    'SSH 已退出（退出码 255）：连接到 2.179.234.65（端口 22）超时'
+  );
+  assert.strictEqual(
+    translateString("CONNECTION_FAILED: Couldn't connect to the SSH host. Check its name, your network and ssh config (e.g. a ProxyCommand), and that ssh to it works in a terminal without a prompt.\nssh exited (exit code 255): Connection to 2.179.234.65 port 22 timed out", false),
+    '连接失败：无法连接到 SSH 主机。请检查主机名、网络和 SSH 配置（例如 ProxyCommand），并确认在终端中可以无交互直接 SSH 连接。\nSSH 已退出（退出码 255）：连接到 2.179.234.65（端口 22）超时'
+  );
+  assert.strictEqual(translateString('Show Details', false), '查看详情');
+  assert.strictEqual(translateString('Hide Details', false), '隐藏详情');
+}
+
 // Performance check (5000 unmatched lookups).
 const t0 = Date.now();
 for (let i = 0; i < 5000; i++) {

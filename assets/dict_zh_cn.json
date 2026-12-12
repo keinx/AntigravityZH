@@ -1,5 +1,5 @@
 {
-  "version": "2.39.0.0",
+  "version": "2.40.0.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -54,6 +54,12 @@
     "Rename": "重命名",
     "Pin": "置顶",
     "Unpin": "取消置顶",
+    "Pin This Conversation": "置顶当前对话",
+    "Unpin This Conversation": "取消置顶当前对话",
+    "Pin Project": "置顶项目",
+    "Unpin Project": "取消置顶项目",
+    "Pin Entire Project": "置顶整个项目",
+    "Unpin Entire Project": "取消置顶整个项目",
     "Mark Unread": "标为未读",
     "Mark Read": "标为已读",
     "Conversation Name": "对话名称",
@@ -109,6 +115,7 @@
     "Copy Content": "复制内容",
     "Download File": "下载文件",
     "Fork": "派生对话",
+    "Fork Conversation": "派生对话",
     "Fork in Current Folder": "在当前文件夹中派生",
     "Fork in New Git Worktree": "在新的 Git Worktree 中派生",
     "Upload to Agent": "上传到智能体"
@@ -198,6 +205,10 @@
     "LS_STOPPED:": "服务已停止：",
     "Couldn't connect to the SSH host. Check its name, your network and ssh config (e.g. a ProxyCommand), and that ssh to it works in a terminal without a prompt.": "无法连接到 SSH 主机。请检查主机名、网络和 SSH 配置（例如 ProxyCommand），并确认在终端中可以无交互直接 SSH 连接。",
     "Couldn't connect to the SSH host. Try ssh to it in a terminal, and see the Antigravity log for details.": "无法连接到 SSH 主机。请尝试在终端中手动 SSH 连接，并查看 Antigravity 日志了解详情。",
+    "CONNECTION_FAILED: Couldn't connect to the SSH host. Check its name, your network and ssh config (e.g. a ProxyCommand), and that ssh to it works in a terminal without a prompt.": "连接失败：无法连接到 SSH 主机。请检查主机名、网络和 SSH 配置（例如 ProxyCommand），并确认在终端中可以无交互直接 SSH 连接。",
+    "CONNECTION_FAILED: Couldn't connect to the SSH host. Try ssh to it in a terminal, and see the Antigravity log for details.": "连接失败：无法连接到 SSH 主机。请尝试在终端中手动 SSH 连接，并查看 Antigravity 日志了解详情。",
+    "Show Details": "查看详情",
+    "Hide Details": "隐藏详情",
     "The host's SSH key is unknown or has changed. Save it with ssh in a terminal. If it changed, ask the host's owner first: the connection may be intercepted.": "该主机的 SSH 密钥未知或已更改。请先在终端中使用 ssh 保存密钥；如果密钥发生了变化，请先向主机管理员确认，连接可能正被拦截。",
     "The host's SSH key has changed or isn't trusted. If it changed, ask the host's owner first: the connection may be intercepted.": "该主机的 SSH 密钥已更改或不受信任。如果密钥发生变化，请先向主机管理员确认，连接可能正被拦截。",
     "SSH authentication failed. Antigravity can't answer password or code prompts on Windows yet: set up key-based login with ssh-agent, then try again.": "SSH 身份验证失败。Antigravity 在 Windows 上暂不支持交互式密码或验证码输入：请使用 ssh-agent 配置密钥登录后重试。",
@@ -435,7 +446,11 @@
     "Stopped voice chat": "已结束语音对话",
     "Voice transcript": "语音文字记录",
     "Good Response": "回答不错",
+    "Good response": "回答不错",
     "Bad Response": "回答不佳",
+    "Bad response": "回答不佳",
+    "Scroll to Top": "滚动到顶部",
+    "Scroll to Bottom": "滚动到底部",
     "Undo to this point": "撤销到此节点",
     "Zoom in (+)": "放大 (+)",
     "Zoom out (-)": "缩小 (-)",
@@ -498,7 +513,8 @@
     "Terminal commands": "终端命令",
     "Configure allowed terminal commands.": "配置允许执行的终端命令。",
     "MCP tools": "MCP 工具",
-    "Configure external tools via Model Context Protocol.": "通过 Model Context Protocol (MCP) 配置外部工具。",
+    "Model Context Protocol": "模型上下文协议",
+    "Configure external tools via Model Context Protocol.": "通过模型上下文协议 (MCP) 配置外部工具。",
     "Plugin permissions": "插件权限",
     "Changes plugins can make without asking.": "插件无需询问即可执行的更改。",
     "Network Permissions": "网络权限",
@@ -512,7 +528,7 @@
     "Terminal Commands": "终端命令",
     "Allow/deny specific terminal commands.": "允许或拒绝执行特定终端命令。",
     "MCP Tools": "MCP 工具",
-    "External tools the agent can call via Model Context Protocol.": "智能体可通过 Model Context Protocol (MCP) 调用的外部工具。",
+    "External tools the agent can call via Model Context Protocol.": "智能体可通过模型上下文协议 (MCP) 调用的外部工具。",
     "Enter tool name or server...": "输入工具名称或服务...",
     "Enter file path or pattern...": "输入文件路径或匹配模式...",
     "Enter command or pattern...": "输入命令或匹配模式...",
@@ -925,7 +941,6 @@
     "Split Conversation Horizontally": "水平拆分对话",
     "Split Conversation Vertically": "垂直拆分对话",
     "Find in Pane": "在面板中查找",
-    "Pin This Conversation": "置顶当前对话",
     "Mark This Conversation as Unread": "将当前对话标为未读",
     "Rename This Conversation": "重命名当前对话",
     "Archive This Conversation": "归档当前对话",
@@ -1580,7 +1595,45 @@
     "Renamed": "已重命名",
     "Staged": "已暂存",
     "Unstaged": "未暂存",
-    "Conflicted": "有冲突"
+    "Conflicted": "有冲突",
+    "Orchestrator": "编排器",
+    "All": "全部",
+    "Manual Order": "手动排序",
+    "Browsing data": "浏览数据",
+    "Clear history, cookies and site data from the built-in browser, or manage cookies for each site.": "清除内置浏览器的历史记录、Cookie 和网站数据，或按网站管理 Cookie。",
+    "Manage": "管理",
+    "Cookies by Site": "按网站管理 Cookie",
+    "Cookies the built-in browser stores for each site. Deleting a site's cookies usually signs you out of it. Other site data (local storage, IndexedDB, cache) is cleared only by Browsing data → Clear.": "内置浏览器为每个网站存储的 Cookie。删除某个网站的 Cookie 通常会使你退出该网站的登录状态。其他网站数据（本地存储、IndexedDB、缓存）仅可通过“浏览数据 → 清空”清除。",
+    "Clear Browsing Data?": "清除浏览数据？",
+    "Choose what to clear from the built-in browser. It can't be undone.": "选择要从内置浏览器中清除的数据。此操作无法撤销。",
+    "Visited URLs and autocomplete suggestions.": "已访问的网址和自动补全建议。",
+    "Cookies and other site data": "Cookie 及其他网站数据",
+    "Cookies, site storage and cache. Signs you out of all sites in the built-in browser and reloads its open tabs.": "Cookie、网站存储和缓存。这将使你退出内置浏览器中所有网站的登录状态，并重新加载已打开的标签页。",
+    "Send after the current tool call.": "在当前工具调用结束后发送。",
+    "Hidden": "已隐藏",
+    "Binary file not shown": "不显示二进制文件",
+    "Send feedback or report a problem.": "发送反馈或报告问题。",
+    "Explored": "已浏览",
+    "Explored, ran command": "已浏览、运行命令",
+    "Explored, ran commands": "已浏览、运行多条命令",
+    "Explored, edited file": "已浏览、编辑文件",
+    "Explored, edited files": "已浏览、编辑多个文件",
+    "Explored, ran command, edited file": "已浏览、运行命令、编辑文件",
+    "Explored, ran command, edited files": "已浏览、运行命令、编辑多个文件",
+    "Explored, ran commands, edited file": "已浏览、运行多条命令、编辑文件",
+    "Explored, ran commands, edited files": "已浏览、运行多条命令、编辑多个文件",
+    "Catppuccin": "卡布奇诺",
+    "Everforest": "常青森林",
+    "Gruvbox Material": "复古暖色",
+    "One Light": "经典浅色",
+    "Solarized Light": "日光浅色",
+    "Dracula": "德古拉",
+    "Monokai": "莫诺凯",
+    "Nord": "北欧极光",
+    "One Dark Pro": "经典深色 Pro",
+    "Tokyo Night": "东京之夜",
+    "Solarized Dark": "日光深色",
+    "Vesper": "薄暮微光"
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",
@@ -1590,6 +1643,7 @@
     "Search conversations...": "搜索对话...",
     "Search settings...": "搜索设置...",
     "Search files...": "搜索文件...",
+    "Search sites...": "搜索网站...",
     "Filter...": "筛选...",
     "user@host:port": "用户名@主机:端口",
     "Attach files": "附加文件",
@@ -1642,6 +1696,14 @@
       "replace": "交互式引导设计并创建后台定时自动化任务。"
     },
     {
+      "regex": "^Interactive guide to design, create, verify, and troubleshoot scheduled background automations\\..*$",
+      "replace": "交互式引导设计、创建、验证和排查后台定时自动化任务。"
+    },
+    {
+      "regex": "^Produces and verifies spreadsheets \\(\\.xlsx\\), documents \\(\\.docx\\), slide decks \\(\\.pptx\\), and PDFs \\(\\.pdf\\)\\..*$",
+      "replace": "生成并校验电子表格 (.xlsx)、文档 (.docx)、演示文稿 (.pptx) 与 PDF (.pdf) 文件。"
+    },
+    {
       "regex": "^How to render rich interactive HTML widgets inline in the chat.*$",
       "replace": "在对话或独立产物中渲染交互式 HTML 富媒体组件。"
     },
@@ -1680,6 +1742,38 @@
     {
       "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Host key verification failed\\.?$",
       "replace": "SSH 已退出（退出码 $1）：主机密钥验证失败。"
+    },
+    {
+      "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Connection to\\s+(\\S+)\\s+port\\s+(-?\\d+)\\s+timed out\\.?$",
+      "replace": "SSH 已退出（退出码 $1）：连接到 $2（端口 $3）超时"
+    },
+    {
+      "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Connection to\\s+(\\S+)\\s+port\\s+(-?\\d+):\\s*Connection timed out\\.?$",
+      "replace": "SSH 已退出（退出码 $1）：连接到 $2（端口 $3）超时"
+    },
+    {
+      "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Connection to\\s+(\\S+)\\s+port\\s+(-?\\d+):\\s*Connection refused\\.?$",
+      "replace": "SSH 已退出（退出码 $1）：连接到 $2（端口 $3）被拒绝"
+    },
+    {
+      "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Connection to\\s+(\\S+)\\s+port\\s+(-?\\d+):\\s*Network is unreachable\\.?$",
+      "replace": "SSH 已退出（退出码 $1）：连接到 $2（端口 $3）失败，网络不可达"
+    },
+    {
+      "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Connection to\\s+(\\S+)\\s+port\\s+(-?\\d+):\\s*No route to host\\.?$",
+      "replace": "SSH 已退出（退出码 $1）：连接到 $2（端口 $3）失败，无路由到达主机"
+    },
+    {
+      "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Connection to\\s+(\\S+)\\s+port\\s+(-?\\d+):\\s*Connection reset by peer\\.?$",
+      "replace": "SSH 已退出（退出码 $1）：连接到 $2（端口 $3）时连接被对端重置"
+    },
+    {
+      "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Could not resolve hostname\\s+(\\S+):\\s*(.+)$",
+      "replace": "SSH 已退出（退出码 $1）：无法解析主机名 $2：$3"
+    },
+    {
+      "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*Permission denied\\s*\\((.+)\\)\\.?$",
+      "replace": "SSH 已退出（退出码 $1）：权限被拒绝（$2）"
     },
     {
       "regex": "^ssh exited \\(exit code (\\d+)\\):\\s*(.*)$",
@@ -1828,6 +1922,62 @@
     {
       "regex": "^(.+?)\\s+\\(Low\\)$",
       "replace": "$1（低）"
+    },
+    {
+      "regex": "^(.+?)\\s+\\(Extra High\\)$",
+      "replace": "$1（超高）"
+    },
+    {
+      "regex": "^(.+?)\\s+\\(Minimal\\)$",
+      "replace": "$1（极简）"
+    },
+    {
+      "regex": "^Gemini\\s+([^()]+?)\\s+Extra High$",
+      "replace": "Gemini $1 超高"
+    },
+    {
+      "regex": "^Gemini\\s+([^()]+?)\\s+XHigh$",
+      "replace": "Gemini $1 超高"
+    },
+    {
+      "regex": "^Gemini\\s+([^()]+?)\\s+High$",
+      "replace": "Gemini $1 高"
+    },
+    {
+      "regex": "^Gemini\\s+([^()]+?)\\s+Medium$",
+      "replace": "Gemini $1 中"
+    },
+    {
+      "regex": "^Gemini\\s+([^()]+?)\\s+Low$",
+      "replace": "Gemini $1 低"
+    },
+    {
+      "regex": "^Gemini\\s+([^()]+?)\\s+Minimal$",
+      "replace": "Gemini $1 极简"
+    },
+    {
+      "regex": "^Claude\\s+([^()]+?)\\s+Extra High$",
+      "replace": "Claude $1 超高"
+    },
+    {
+      "regex": "^Claude\\s+([^()]+?)\\s+XHigh$",
+      "replace": "Claude $1 超高"
+    },
+    {
+      "regex": "^Claude\\s+([^()]+?)\\s+High$",
+      "replace": "Claude $1 高"
+    },
+    {
+      "regex": "^Claude\\s+([^()]+?)\\s+Medium$",
+      "replace": "Claude $1 中"
+    },
+    {
+      "regex": "^Claude\\s+([^()]+?)\\s+Low$",
+      "replace": "Claude $1 低"
+    },
+    {
+      "regex": "^Claude\\s+([^()]+?)\\s+Minimal$",
+      "replace": "Claude $1 极简"
     },
     {
       "regex": "^(\\d{1,2}:\\d{2})\\s+AM$",
@@ -2690,6 +2840,12 @@
       "replace": "可用 AI 额度：$1"
     },
     {
+      "regex": "\\bOrchestrator\\s*\\(",
+      "flags": "g",
+      "allowMixedCJK": true,
+      "replace": "编排器 ("
+    },
+    {
       "regex": "^Models within this group:\\s*(.+)$",
       "replace": "此分组包含的模型：$1"
     },
@@ -3107,6 +3263,38 @@
     {
       "regex": "^([\\w./-]+)\\s+is not signed in$",
       "replace": "$1 未登录"
+    },
+    {
+      "regex": "^(\\d+)\\s+cookies?$",
+      "replace": "$1 个 Cookie"
+    },
+    {
+      "regex": "^No sites match \"(.+?)\"\\.?$",
+      "replace": "没有与“$1”匹配的网站。"
+    },
+    {
+      "regex": "^Error:\\s*fork/exec\\s+(.+?):\\s*The system cannot find the path specified\\.?$",
+      "replace": "错误：无法启动 $1：系统找不到指定的路径。"
+    },
+    {
+      "regex": "^Error:\\s*fork/exec\\s+(.+?):\\s*The system cannot find the file specified\\.?$",
+      "replace": "错误：无法启动 $1：系统找不到指定的文件。"
+    },
+    {
+      "regex": "^Error:\\s*fork/exec\\s+(.+?):\\s*no such file or directory\\.?$",
+      "replace": "错误：无法启动 $1：没有那个文件或目录。"
+    },
+    {
+      "regex": "^Error:\\s*fork/exec\\s+(.+?):\\s*permission denied\\.?$",
+      "replace": "错误：无法启动 $1：权限不足。"
+    },
+    {
+      "regex": "^Error:\\s*fork/exec\\s+(.+?):\\s*Access is denied\\.?$",
+      "replace": "错误：无法启动 $1：拒绝访问。"
+    },
+    {
+      "regex": "^Error:\\s*fork/exec\\s+(.+?):\\s*(.+)$",
+      "replace": "错误：无法启动 $1：$2"
     }
   ],
   "skipSelectors": [

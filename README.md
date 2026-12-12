@@ -2,7 +2,7 @@
 
 轻量级、高性能、无侵入式的 **Google Antigravity 2.0 桌面端（Windows / macOS）** 简体中文汉化与个性化增强启动器。
 
-> 当前版本：**`v2.39.0.0`**（适配 **Antigravity `2.39.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
+> 当前版本：**`v2.40.0.0`**（适配 **Antigravity `2.40.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
 
 ### 支持平台与全部 7 种 Release 编译产物
 
@@ -96,7 +96,7 @@
   - 原生 Go 编写、零第三方依赖、内置轻量零反射 JSON 解析器（`minijson`）与原始 Deflate 资源包（`runtime_bundle.flate`），Windows 单文件体积仅约 **2.9 MB**（无加壳，内置原版多分辨率图标）。
   - 完成注入并拉起 Antigravity 后立即退出，后台 **0 守护进程、0 MB 常驻内存**。
 - **极致流畅与低资源占用**：
-  - **渲染进程引擎**：词典精确查表 $O(1)$；357 条动态规则按首字符/数字/混合 CJK 预分桶，固定前缀免编译 `RegExp` 改为直接 `startsWith`，兜底正则自动提取字面后缀/子串守卫；`TreeWalker` 自检剪枝，终端（`.xterm`）、代码编辑区（`.monaco-editor` / `<pre>` / `<code>`）与 `contenteditable` 输入区在 `MutationObserver` 源头直接跳过。
+  - **渲染进程引擎**：词典精确查表 $O(1)$；391 条动态规则按首字符/数字/混合 CJK 预分桶，固定前缀免编译 `RegExp` 改为直接 `startsWith`，兜底正则自动提取字面后缀/子串守卫；`TreeWalker` 自检剪枝，终端（`.xterm`）、代码编辑区（`.monaco-editor` / `<pre>` / `<code>`）与 `contenteditable` 输入区在 `MutationObserver` 源头直接跳过。
   - **Electron 主进程**：启动时一次性预序列化词典并在初始化后释放冗余对象，消除主/子框架重复注入；自动翻译缓存隔离加载、防抖异步落盘、退出前安全刷盘并限制容量上限。
   - **Go 启动器**：Electron Fuse 检测按 `(路径, 文件大小, 修改时间)` 元数据缓存，平时启动 0 ms 跳过 ~180 MB 主程序扫描，官方升级后自动重检。
 - **版本升级自然降级**：Antigravity 官方升级后，已匹配文案继续保持中文，新增未收录文案自动保持英文，不会导致白屏或崩溃。
@@ -271,8 +271,8 @@ AntigravityZH/
 推送 `v*` 标签即可自动在 `windows-latest` 与 `macos-latest` 并行打包资源、运行全套 JS/Go 测试、构建全部 **7 种产物**并发布到 GitHub Release：
 
 ```bash
-git tag -a v2.39.0.0 -m "Release v2.39.0.0"
-git push origin v2.39.0.0
+git tag -a v2.40.0.0 -m "Release v2.40.0.0"
+git push origin v2.40.0.0
 ```
 
 也可以在 GitHub 仓库的 **Actions → Build & Release → Run workflow** 手动触发构建（可选填写 `version` 覆盖版本号，并勾选 `publish_release` 自动发布 Release）。
@@ -347,7 +347,7 @@ go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/AntigravityZH-windows-
 
 ### 版本号规则与重新提取图标
 
-- **版本号命名规则**：AntigravityZH 的版本号严格按照所兼容的 **Antigravity 官方版本号** 来命名。例如，当 Antigravity 官方版本为 `2.39.0` 时，兼容该版本的汉化启动器版本号为 **`2.39.0`** 或 **`2.39.0.*`**（如 `2.39.0.0`、`2.39.0.1`，用于在适配同一官方版本期间补充词条或优化功能）。
+- **版本号命名规则**：AntigravityZH 的版本号严格按照所兼容的 **Antigravity 官方版本号** 来命名。例如，当 Antigravity 官方版本为 `2.40.0` 时，兼容该版本的汉化启动器版本号为 **`2.40.0`** 或 **`2.40.0.*`**（如 `2.40.0.0`、`2.40.0.1`，用于在适配同一官方版本期间补充词条或优化功能）。
 - **更新版本号**：修改 `assets/dict_zh_cn.json` 顶部的 `"version"` 字段（并同步执行 `go generate ./assets` 更新内嵌资源包；该版本号会自动写入 macOS `.app` 的 `Info.plist` 并在启动器设置页展示）。
 - **重新提取图标**：如官方更换了应用图标，可重新提取并生成 Windows `.syso` 资源（macOS 的 `.icns` 会在打包时自动从 `assets/app.ico` 生成）：
   ```powershell

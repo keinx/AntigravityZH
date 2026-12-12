@@ -138,7 +138,7 @@
     }
 
     function extractLiteralContains(regexStr, flags) {
-      if ((flags && /[^is]/.test(flags)) || hasTopLevelPipe(regexStr)) return null;
+      if ((flags && /[^isg]/.test(flags)) || hasTopLevelPipe(regexStr)) return null;
       let depth = 0;
       let inClass = false;
       let inBrace = false;
@@ -389,7 +389,9 @@
               if (p.suffix !== undefined && !hay.endsWith(p.suffix)) continue;
               if (p.contains !== undefined && !hay.includes(p.contains)) continue;
             }
+            if (p.re.global) p.re.lastIndex = 0;
             if (p.re.test(current)) {
+              if (p.re.global) p.re.lastIndex = 0;
               const replaced = current.replace(p.re, p.rep);
               if (replaced !== current) {
                 current = replaced;
