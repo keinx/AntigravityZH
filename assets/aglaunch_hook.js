@@ -6,7 +6,7 @@
 (function initAntigravityZH() {
   const MAX_SKIN_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
   const MAX_SPLASH_MEDIA_BYTES = 200 * 1024 * 1024; // 200 MB
-  const LAUNCHER_VERSION = '2.40.0.0';
+  const LAUNCHER_VERSION = '2.40.1.0';
   const HOMEPAGE_URL = 'https://github.com/keinx/AntigravityZH';
 
   const STATIC_IMAGE_MIME_BY_EXT = {
@@ -567,6 +567,45 @@
     }
   }
 
+  function chunkTranslateBatch(items, maxItems, maxChars) {
+    const chunks = [];
+    if (!Array.isArray(items) || items.length === 0) return chunks;
+    const itemCap = Math.max(1, maxItems || 25);
+    const charCap = Math.max(200, maxChars || 6000);
+    let cur = [];
+    let curChars = 0;
+    for (let i = 0; i < items.length; i++) {
+      const t = items[i];
+      if (typeof t !== 'string' || !t) continue;
+      if (cur.length > 0 && (cur.length >= itemCap || curChars + t.length > charCap)) {
+        chunks.push(cur);
+        cur = [];
+        curChars = 0;
+      }
+      cur.push(t);
+      curChars += t.length;
+    }
+    if (cur.length > 0) chunks.push(cur);
+    return chunks;
+  }
+
+  function parseEdgeTranslateResponse(data, originals) {
+    const out = Object.create(null);
+    if (!Array.isArray(data) || !Array.isArray(originals)) return out;
+    const n = Math.min(data.length, originals.length);
+    for (let i = 0; i < n; i++) {
+      const orig = originals[i];
+      const entry = data[i];
+      if (typeof orig !== 'string' || !orig || !entry || !Array.isArray(entry.translations)) continue;
+      const first = entry.translations[0];
+      const translated = first && typeof first.text === 'string' ? first.text.trim() : '';
+      if (translated && translated !== orig) {
+        out[orig] = translated;
+      }
+    }
+    return out;
+  }
+
   // Export pure helpers for Node.js unit testing when loaded outside Electron.
   if ((!process.versions || !process.versions.electron) && typeof module !== 'undefined' && module.exports) {
     module.exports = {
@@ -591,7 +630,9 @@
       isLoopbackHostname,
       isCustomAppProtocol,
       isInjectableChildFrameUrl,
-      isDedicatedUiPluginUrl
+      isDedicatedUiPluginUrl,
+      chunkTranslateBatch,
+      parseEdgeTranslateResponse
     };
     return;
   }
@@ -1438,40 +1479,124 @@
     }
   }
 
-  async function translateOne(text) {
+  const EDGE_TRANSLATE_URL = 'https://edge.microsoft.com/translate/translatetext?from=en&to=zh-Hans&isEnterpriseClient=false';
+  const EDGE_COOLDOWN_MS = 180000;
+  const GOOGLE_COOLDOWN_MS = 600000;
+  const MYMEMORY_COOLDOWN_MS = 600000;
+  let edgeCooldownUntil = 0;
+  let googleCooldownUntil = 0;
+  let myMemoryCooldownUntil = 0;
+
+  async function fetchJsonWithTimeout(url, options, timeoutMs, generation) {
+    if (!electronNet || typeof electronNet.fetch !== 'function') return { ok: false, status: 0, data: null };
+    let timer = null;
+    let controller = null;
+    try {
+      controller = new AbortController();
+      activeTranslateControllers.add(controller);
+      timer = setTimeout(() => controller.abort(), timeoutMs);
+      const reqOpts = Object.assign({}, options || {}, { signal: controller.signal });
+      const resp = await electronNet.fetch(url, reqOpts);
+      if (generation !== translateGeneration) return { ok: false, status: 0, data: null, stale: true };
+      const status = typeof resp.status === 'number' ? resp.status : 0;
+      if (!resp.ok) return { ok: false, status, data: null };
+      const data = await resp.json();
+      if (generation !== translateGeneration) return { ok: false, status: 0, data: null, stale: true };
+      return { ok: true, status, data };
+    } catch (e) {
+      logDebug('translate fetch error: ' + String(e));
+      return { ok: false, status: 0, data: null };
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (controller) activeTranslateControllers.delete(controller);
+    }
+  }
+
+  async function translateChunkViaEdge(chunk, generation) {
+    if (!Array.isArray(chunk) || chunk.length === 0) return null;
+    if (Date.now() < edgeCooldownUntil) return null;
+    const res = await fetchJsonWithTimeout(
+      EDGE_TRANSLATE_URL,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(chunk)
+      },
+      8000,
+      generation
+    );
+    if (res.stale) return null;
+    if (!res.ok) {
+      if (res.status === 429 || res.status === 403 || res.status >= 500) {
+        edgeCooldownUntil = Date.now() + EDGE_COOLDOWN_MS;
+        logDebug(`edge translate cooldown status=${res.status}`);
+      }
+      return null;
+    }
+    const parsed = parseEdgeTranslateResponse(res.data, chunk);
+    return Object.keys(parsed).length > 0 ? parsed : null;
+  }
+
+  async function translateOneViaGoogle(text, generation) {
+    if (Date.now() < googleCooldownUntil) return null;
+    const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=' + encodeURIComponent(text);
+    const res = await fetchJsonWithTimeout(url, null, 6000, generation);
+    if (res.stale) return null;
+    if (!res.ok) {
+      if (res.status === 429 || res.status === 403) {
+        googleCooldownUntil = Date.now() + GOOGLE_COOLDOWN_MS;
+        logDebug(`google translate cooldown status=${res.status}`);
+      }
+      return null;
+    }
+    if (Array.isArray(res.data) && Array.isArray(res.data[0])) {
+      const translated = res.data[0].map((seg) => (Array.isArray(seg) ? seg[0] : '')).join('').trim();
+      if (translated && translated !== text) return translated;
+    }
+    return null;
+  }
+
+  async function translateOneViaMyMemory(text, generation) {
+    if (text.length > 450 || Date.now() < myMemoryCooldownUntil) return null;
+    const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en|zh-CN';
+    const res = await fetchJsonWithTimeout(url, null, 6000, generation);
+    if (res.stale) return null;
+    if (!res.ok) {
+      if (res.status === 429 || res.status === 403) {
+        myMemoryCooldownUntil = Date.now() + MYMEMORY_COOLDOWN_MS;
+      }
+      return null;
+    }
+    const status = res.data && res.data.responseStatus;
+    const translated = res.data && res.data.responseData && typeof res.data.responseData.translatedText === 'string'
+      ? res.data.responseData.translatedText.trim()
+      : '';
+    if (status === 429 || /MYMEMORY WARNING/i.test(translated)) {
+      myMemoryCooldownUntil = Date.now() + MYMEMORY_COOLDOWN_MS;
+      return null;
+    }
+    if (status === 200 && translated && translated !== text) return translated;
+    return null;
+  }
+
+  async function translateOneFallback(text) {
     if (autoCache[text]) return autoCache[text];
     if (inflight.has(text)) return inflight.get(text);
 
     const generation = translateGeneration;
     const p = runWithTranslateLimit(async () => {
-      if (generation !== translateGeneration) return null;
-      if (autoCache[text]) return autoCache[text];
-      let timer = null;
-      let controller = null;
       try {
-        if (!electronNet || typeof electronNet.fetch !== 'function') return null;
-        const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=zh-CN&dt=t&q=' + encodeURIComponent(text);
-        controller = new AbortController();
-        activeTranslateControllers.add(controller);
-        timer = setTimeout(() => controller.abort(), 6000);
-        const resp = await electronNet.fetch(url, { signal: controller.signal });
         if (generation !== translateGeneration) return null;
-        if (!resp.ok) return null;
-        const data = await resp.json();
-        if (generation !== translateGeneration) return null;
-        if (Array.isArray(data) && Array.isArray(data[0])) {
-          const translated = data[0].map((seg) => (Array.isArray(seg) ? seg[0] : '')).join('').trim();
-          if (translated && translated !== text) {
-            if (generation !== translateGeneration) return null;
-            setAutoCacheEntry(text, translated);
-            return translated;
-          }
+        if (autoCache[text]) return autoCache[text];
+        let translated = await translateOneViaGoogle(text, generation);
+        if (!translated && generation === translateGeneration) {
+          translated = await translateOneViaMyMemory(text, generation);
         }
-      } catch (e) {
-        logDebug('translateOne error: ' + String(e));
+        if (translated && generation === translateGeneration) {
+          setAutoCacheEntry(text, translated);
+          return translated;
+        }
       } finally {
-        if (timer) clearTimeout(timer);
-        if (controller) activeTranslateControllers.delete(controller);
         if (generation === translateGeneration) inflight.delete(text);
       }
       return null;
@@ -1485,26 +1610,80 @@
     const batchGen = translateGeneration;
     const out = Object.create(null);
     const failed = [];
-    const missing = [];
+    const pendingInflight = [];
+    const toFetch = [];
     if (Array.isArray(texts)) {
       for (let i = 0; i < texts.length; i++) {
         const t = texts[i];
         if (autoCache[t]) {
           out[t] = autoCache[t];
+        } else if (inflight.has(t)) {
+          pendingInflight.push(t);
         } else {
-          missing.push(t);
+          toFetch.push(t);
         }
       }
     }
-    if (missing.length === 0) return { out, failed, stale: batchGen !== translateGeneration };
+    if (toFetch.length === 0 && pendingInflight.length === 0) {
+      return { out, failed, stale: batchGen !== translateGeneration };
+    }
 
-    await Promise.all(missing.map(async (item) => {
-      if (batchGen !== translateGeneration) return;
-      const res = await translateOne(item);
+    const waitInflight = pendingInflight.map(async (item) => {
+      const p = inflight.get(item);
+      const res = p ? await p : autoCache[item];
       if (batchGen !== translateGeneration) return;
       if (res) out[item] = res;
       else failed.push(item);
-    }));
+    });
+
+    const fallbackItems = [];
+    if (toFetch.length > 0 && Date.now() >= edgeCooldownUntil) {
+      const chunks = chunkTranslateBatch(toFetch, 25, 6000);
+      await Promise.all(chunks.map(async (chunk) => {
+        const chunkPromise = runWithTranslateLimit(async () => {
+          if (batchGen !== translateGeneration) return null;
+          return translateChunkViaEdge(chunk, batchGen);
+        });
+        for (let i = 0; i < chunk.length; i++) {
+          const item = chunk[i];
+          const itemPromise = chunkPromise.then((map) => (map && map[item]) || null);
+          inflight.set(item, itemPromise);
+        }
+        let edgeMap = null;
+        try {
+          edgeMap = await chunkPromise;
+        } finally {
+          if (batchGen === translateGeneration) {
+            for (let i = 0; i < chunk.length; i++) {
+              inflight.delete(chunk[i]);
+            }
+          }
+        }
+        if (batchGen !== translateGeneration) return;
+        for (let i = 0; i < chunk.length; i++) {
+          const item = chunk[i];
+          const tr = edgeMap && edgeMap[item];
+          if (tr) {
+            setAutoCacheEntry(item, tr);
+            out[item] = tr;
+          } else {
+            fallbackItems.push(item);
+          }
+        }
+      }));
+    } else {
+      for (let i = 0; i < toFetch.length; i++) fallbackItems.push(toFetch[i]);
+    }
+
+    const waitFallbacks = fallbackItems.map(async (item) => {
+      if (batchGen !== translateGeneration) return;
+      const res = await translateOneFallback(item);
+      if (batchGen !== translateGeneration) return;
+      if (res) out[item] = res;
+      else failed.push(item);
+    });
+
+    await Promise.all(waitInflight.concat(waitFallbacks));
     return { out, failed, stale: batchGen !== translateGeneration };
   }
 
@@ -2885,6 +3064,9 @@
 
   function handleClearAutoCache(senderWc) {
     translateGeneration++;
+    edgeCooldownUntil = 0;
+    googleCooldownUntil = 0;
+    myMemoryCooldownUntil = 0;
     inflight.clear();
     for (const controller of activeTranslateControllers) {
       try { controller.abort(); } catch (_) {}
@@ -2955,8 +3137,8 @@
 
   const UNSAFE_PATCH_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
   const MAX_TRANSLATE_BATCH_ITEMS = 40;
-  const MAX_TRANSLATE_TEXT_LEN = 500;
-  const MAX_TRANSLATE_BATCH_CHARS = 12000;
+  const MAX_TRANSLATE_TEXT_LEN = 1200;
+  const MAX_TRANSLATE_BATCH_CHARS = 24000;
 
   function sanitizePatch(patch, excludeKeys) {
     const out = {};
@@ -3507,7 +3689,7 @@
               ? sourceId
               : (ev && typeof ev.sourceId === 'string' ? ev.sourceId : '');
             const srcAllowed = isMainFrameMsg ? isLocalUiFrameUrl(src) : isInjectableChildFrame(src);
-            if (src && !srcAllowed && !src.startsWith('debugger') && !src.startsWith('VM')) {
+            if (src && !srcAllowed && !src.startsWith('debugger') && !src.startsWith('VM') && !src.startsWith('electron/') && !src.startsWith('node:')) {
               return;
             }
           }

@@ -702,6 +702,61 @@
     return out.slice(0, maxChars);
   }
 
+  const nativeConsoleDebug = typeof console !== 'undefined' && typeof console.debug === 'function'
+    ? console.debug.bind(console)
+    : null;
+
+  const MAX_AUTO_TEXT_LEN = 1200;
+
+  function hasPluginDetailTabsText(text) {
+    if (!text) return false;
+    const hasOverview = text.includes('概览') || text.includes('Overview');
+    if (!hasOverview) return false;
+    return (
+      text.includes('技能') || text.includes('Skills') ||
+      text.includes('MCP') || text.includes('规则') || text.includes('Rules') ||
+      text.includes('权限管理') || text.includes('示例提示词') ||
+      text.includes('Example prompts') || text.includes('Suggested prompts')
+    );
+  }
+
+  function hasPluginPageSignature(head) {
+    if (!head) return false;
+    if (hasPluginDetailTabsText(head)) return true;
+    if (head.includes('Google 不控制第三方开发工具') || head.includes('Google does not control the availability')) return true;
+    const hasPluginNav =
+      head.includes('插件市场') || head.includes('自定义配置') || head.includes('应用内置') || head.includes('删除插件') ||
+      head.includes('Marketplace') || head.includes('Customizations') || head.includes('Delete plugin');
+    if (!hasPluginNav) return false;
+    return (
+      head.includes('概览') || head.includes('技能') || head.includes('命令') || head.includes('智能体') ||
+      head.includes('权限管理') || head.includes('连接') || head.includes('示例提示词') || head.includes('MCP 服务') ||
+      head.includes('Overview') || head.includes('Skills') || head.includes('Commands') || head.includes('Agents') ||
+      head.includes('Connections') || head.includes('Example prompts') || head.includes('Suggested prompts') || head.includes('MCP Server')
+    );
+  }
+
+  const PLUGIN_OVERVIEW_LABELS = new Set(['概览', 'Overview']);
+  const PLUGIN_SECONDARY_TAB_LABELS = new Set([
+    '技能 (Skills)', '技能', 'Skills', 'MCP', '规则 (Rules)', '规则', 'Rules', '权限管理', 'Permissions'
+  ]);
+
+  function hasPluginDetailTabButtons() {
+    if (typeof document.querySelectorAll !== 'function') return false;
+    let hasOverviewBtn = false;
+    let hasSecondaryBtn = false;
+    const btns = document.querySelectorAll('button, [role="tab"]');
+    const limit = Math.min(btns.length, 200);
+    for (let i = 0; i < limit; i++) {
+      const t = (btns[i].textContent || '').trim();
+      if (!t || t.length > 24) continue;
+      if (!hasOverviewBtn && PLUGIN_OVERVIEW_LABELS.has(t)) hasOverviewBtn = true;
+      else if (!hasSecondaryBtn && PLUGIN_SECONDARY_TAB_LABELS.has(t)) hasSecondaryBtn = true;
+      if (hasOverviewBtn && hasSecondaryBtn) return true;
+    }
+    return false;
+  }
+
   function isOnPluginPageCached() {
     const route = location.pathname + location.hash;
     if (cachedPluginPagePass === currentPassId && cachedPluginPageRoute === route) {
@@ -721,13 +776,39 @@
       cachedPluginPageVal = true;
       return true;
     }
+    try {
+      if (typeof document.querySelectorAll === 'function') {
+        const tablists = document.querySelectorAll('[role="tablist"]');
+        for (let i = 0; i < tablists.length && i < 6; i++) {
+          if (hasPluginDetailTabsText(tablists[i].textContent || '')) {
+            cachedPluginPageVal = true;
+            return true;
+          }
+        }
+        if (hasPluginDetailTabButtons()) {
+          cachedPluginPageVal = true;
+          return true;
+        }
+        const mains = document.querySelectorAll('main');
+        for (let i = 0; i < mains.length && i < 4; i++) {
+          if (hasPluginPageSignature(getHeadText(mains[i], 2400))) {
+            cachedPluginPageVal = true;
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
     const mainEl = document.querySelector('main') || document.body;
-    const head = getHeadText(mainEl, 600);
-    cachedPluginPageVal = Boolean(
-      (head.includes('插件市场') || head.includes('自定义配置') || head.includes('应用内置') || head.includes('Marketplace') || head.includes('Customizations')) &&
-      (head.includes('概览') || head.includes('技能 (Skills)') || head.includes('命令') || head.includes('智能体') || head.includes('权限管理') || head.includes('Overview') || head.includes('Commands') || head.includes('Agents'))
-    );
-    return cachedPluginPageVal;
+    if (hasPluginPageSignature(getHeadText(mainEl, 2400))) {
+      cachedPluginPageVal = true;
+      return true;
+    }
+    if (mainEl !== document.body && document.body && hasPluginPageSignature(getHeadText(document.body, 3000))) {
+      cachedPluginPageVal = true;
+      return true;
+    }
+    cachedPluginPageVal = false;
+    return false;
   }
 
   function getDialogKind(dialog) {
@@ -735,7 +816,7 @@
     const cached = dialogKindCache.get(dialog);
     if (cached && cached.pass === currentPassId) return cached.kind;
 
-    const head = getHeadText(dialog, 420);
+    const head = getHeadText(dialog, 1200);
     let kind = 'other';
     if (head.includes('添加 MCP 服务') || head.includes('Add MCP Server') ||
         head.includes('搜索 MCP 服务') || head.includes('Search MCP servers')) {
@@ -745,8 +826,12 @@
       (head.includes('外观') || head.includes('Appearance') || head.includes('快捷键') || head.includes('Shortcuts') || head.includes('应用程序') || head.includes('Application') || head.includes('常规') || head.includes('General'))
     ) {
       kind = 'settings';
+    } else if (hasPluginDetailTabsText(head)) {
+      kind = 'plugin-detail';
     } else if (/SKILL\.md|skills\/|agents\/|commands\/|rules\/|plugins\//i.test(head)) {
       kind = 'plugin-item-modal';
+    } else if (hasPluginPageSignature(head)) {
+      kind = 'plugin-detail';
     } else {
       const heading = dialog.querySelector('h1, h2, h3, [role="heading"]');
       if (heading && /^\/[a-z0-9_:-]+/i.test((heading.textContent || '').trim())) {
@@ -774,18 +859,27 @@
     if (hasOpenDialogInPass()) {
       const dialog = el.closest(DIALOG_SELECTOR);
       if (dialog) {
-        return getDialogKind(dialog) === 'mcp-store';
+        const kind = getDialogKind(dialog);
+        return kind === 'mcp-store' || kind === 'plugin-detail';
       }
     }
     if (!isOnPluginPageCached()) return false;
     return true;
   }
 
-  function isPluginTitleElement(el) {
+  function isPluginTitleElement(el, text) {
     if (!el || el.nodeType !== 1) return false;
-    if (el.closest('h1, h2, h3, h4, h5, h6, [role="heading"], header, nav')) return true;
-    if (el.closest('[class*="title" i], [class*="name" i], [class*="heading" i], [class*="brand" i]')) return true;
-    return false;
+    if (el.closest('h1, h2, h3, h4, h5, h6, [role="heading"], nav')) return true;
+    const inHeaderOrTitleClass = Boolean(
+      el.closest('header, [class*="title" i], [class*="name" i], [class*="heading" i], [class*="brand" i]')
+    );
+    if (!inHeaderOrTitleClass) return false;
+    // Allow full sentences/prompts/descriptions inside header or wrapper containers whose class contains "title"/"name".
+    if (text && text.length >= 24) {
+      const words = text.split(/\s+/).filter(Boolean);
+      if (words.length >= 5) return false;
+    }
+    return true;
   }
 
   function isInlineCodeProse(el) {
@@ -797,7 +891,7 @@
   const AUTO_SKIP_PREFIX_RE = /^(https?:\/\/|\/[a-z0-9_-]+|[A-Za-z]:\\|~\/|--?[a-z0-9-]+|v?\d+\.\d+)/i;
 
   function looksLikeAutoTranslatableText(text) {
-    if (!text || text.length < 6 || text.length > 800) return false;
+    if (!text || text.length < 6 || text.length > MAX_AUTO_TEXT_LEN) return false;
     if (CJK_CHAR_RE.test(text)) return false;
     if (AUTO_SKIP_PREFIX_RE.test(text)) return false;
     if (!/\s/.test(text)) return false;
@@ -806,7 +900,7 @@
   }
 
   function looksLikePluginDescription(text, el) {
-    if (!text || text.length < 6 || text.length > 800) return false;
+    if (!text || text.length < 6 || text.length > MAX_AUTO_TEXT_LEN) return false;
     if (CJK_CHAR_RE.test(text)) return false;
     if (AUTO_SKIP_PREFIX_RE.test(text)) return false;
     const words = text.split(/\s+/).filter(Boolean);
@@ -839,7 +933,12 @@
     }
     const batch = Array.from(pendingAutoTexts).slice(0, 30);
     for (const item of batch) pendingAutoTexts.delete(item);
-    console.debug('__AGL_MSG__' + JSON.stringify({ type: 'i18n:translate-batch', texts: batch }));
+    const payload = '__AGL_MSG__' + JSON.stringify({ type: 'i18n:translate-batch', texts: batch });
+    if (nativeConsoleDebug) {
+      nativeConsoleDebug(payload);
+    } else if (typeof console !== 'undefined' && typeof console.debug === 'function') {
+      console.debug(payload);
+    }
     if (pendingAutoTexts.size > 0) {
       autoFlushTimer = setTimeout(flushAutoBatch, 250);
     }
@@ -981,10 +1080,10 @@
       i18nConfig.autoTranslate &&
       parent &&
       trimmed.length >= 6 &&
-      trimmed.length <= 800 &&
+      trimmed.length <= MAX_AUTO_TEXT_LEN &&
       looksLikeAutoTranslatableText(trimmed) &&
       isInPluginPageContext(parent) &&
-      !isPluginTitleElement(parent) &&
+      !isPluginTitleElement(parent, trimmed) &&
       looksLikePluginDescription(trimmed, parent)
     ) {
       lastProcessed.set(node, val);

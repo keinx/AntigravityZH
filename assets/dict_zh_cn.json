@@ -1,5 +1,5 @@
 {
-  "version": "2.40.0.0",
+  "version": "2.40.1.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1633,7 +1633,57 @@
     "One Dark Pro": "经典深色 Pro",
     "Tokyo Night": "东京之夜",
     "Solarized Dark": "日光深色",
-    "Vesper": "薄暮微光"
+    "Vesper": "薄暮微光",
+    "Most popular first": "按热门程度优先",
+    "Newest first": "按最新优先",
+    "Recently updated": "按最近更新",
+    "Least popular first": "按冷门程度优先",
+    "Name (A-Z)": "按名称 (A-Z)",
+    "Name (Z-A)": "按名称 (Z-A)",
+    "Connections": "连接",
+    "Connection": "连接",
+    "Not connected": "未连接",
+    "Disconnect": "断开连接",
+    "Connection failed": "连接失败",
+    "Connection error": "连接错误",
+    "Delete plugin": "删除插件",
+    "Delete Plugin": "删除插件",
+    "Remove plugin": "移除插件",
+    "Remove Plugin": "移除插件",
+    "Update plugin": "更新插件",
+    "Update Plugin": "更新插件",
+    "Enable plugin": "启用插件",
+    "Disable plugin": "禁用插件",
+    "Suggested prompts": "示例提示词",
+    "Suggested Prompts": "示例提示词",
+    "Plugin details": "插件详情",
+    "Plugin Details": "插件详情",
+    "No connections": "暂无连接",
+    "No connections configured": "暂未配置连接",
+    "No skills": "暂无技能",
+    "No rules": "暂无规则",
+    "No tools": "暂无工具",
+    "No MCP servers": "暂无 MCP 服务",
+    "Is there anything we've discussed recently, or in this project, that could benefit from another perspective? Give me a few options, then have Claude and GPT weigh in on the one I pick.": "我们最近讨论过的内容或当前项目中，有哪些地方适合听听不同视角？请给我几个选项，然后让 Claude 和 GPT 对我选中的那一项发表意见。",
+    "Summarize what we're building and the risks most likely to prevent a successful outcome. Then have Claude and GPT weigh in. Ask specifically how we can best mitigate those risks, and if there are others we're missing.": "总结我们正在构建的内容，以及最可能导致失败的风险。然后让 Claude 和 GPT 参与评估，重点询问如何最有效地降低这些风险，以及是否还有我们遗漏的隐患。",
+    "Ask Claude and GPT: Postgres or MongoDB for a new SaaS app? Show me where they agree and disagree, then give me your recommendation.": "向 Claude 和 GPT 提问：新建一个 SaaS 应用应该选 Postgres 还是 MongoDB？向我展示它们的共识与分歧，然后给出你的建议。",
+    "Create a project on this computer or remotely.": "在本机电脑或远程创建项目。",
+    "Developer": "开发者",
+    "Publisher": "发布者",
+    "Source Code": "源代码",
+    "Report Issue": "报告问题",
+    "Keywords": "关键词",
+    "Tags": "标签",
+    "Support": "支持",
+    "Build an iOS and Android app with Expo and React Native": "使用 Expo 和 React Native 构建 iOS 与 Android 应用",
+    "Run and test my app on an iOS simulator or Android emulator": "在 iOS 模拟器或 Android 仿真器上运行并测试我的应用",
+    "Build and deploy my mobile app to TestFlight, the App Store, or Google Play": "构建并将我的移动应用部署到 TestFlight、App Store 或 Google Play",
+    "How do I set up a proxy in the latest Next.js?": "如何在最新版 Next.js 中配置代理？",
+    "Show me how to define relations in Prisma": "向我展示如何在 Prisma 中定义数据关联关系",
+    "What are the Supabase auth methods?": "Supabase 有哪些身份认证方式？",
+    "Open the interactive 3D robotic actuator assembly demo in the viewport and inspect its joints, cross-section, and exploded view.": "在视口中打开交互式 3D 机器人执行器装配体演示，并检查其关节、剖面图与爆炸视图。",
+    "Generate a parametric aluminum mounting bracket with M4 heat-set inserts, export STEP, run DFM checks, and inspect it in 3D.": "生成一个带 M4 热熔螺母柱的参数化铝合金安装支架，导出 STEP、运行 DFM 检查并在 3D 视口中查看。",
+    "Size a 12V-to-5V 3A synchronous buck converter, verify ripple and phase margin in SPICE, and inspect the waveforms in the viewport.": "设计一个 12V 转 5V 3A 同步降压转换器，在 SPICE 中验证纹波与相位裕度，并在视口中查看波形。"
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",
@@ -2674,6 +2724,235 @@
     {
       "regex": "^Bring Claude, GPT, Muse, Kimi & more into.*$",
       "replace": "将 Claude、GPT、Muse、Kimi 等多款大模型接入 Antigravity。"
+    },
+    {
+      "regex": "^Bring Claude, GPT, Kimi & more into.*$",
+      "replace": "将 Claude、GPT、Kimi 等多款大模型接入 Antigravity。可运行多模型交叉讨论面板，或向单个模型征求第二意见（仅限美国与加拿大）。"
+    },
+    {
+      "regex": "^For contested decisions or questions with multiple defensible framings, connects to AI models.*$",
+      "replace": "适用于存在争议或有多种可行思路的决策与问题：通过 mumo MCP 服务连接来自不同实验室的 AI 模型（Claude、GPT、Gemini、Grok、Kimi 等），发起多模型交叉讨论或向单个模型征求第二意见。"
+    },
+    {
+      "regex": "^Develop, verify, deploy, and monitor mobile ap.*$",
+      "replace": "使用 Expo 与 React Native 开发、验证、部署并监控移动应用，涵盖 Expo 文档、EAS 构建、TestFlight 与应用商店发布。"
+    },
+    {
+      "regex": "^Build and submit iOS and Android apps with EAS to TestFlight,.*$",
+      "replace": "使用 EAS 构建并提交 iOS 与 Android 应用到 TestFlight、App Store 或 Google Play。"
+    },
+    {
+      "regex": "^Deploy Expo websites and Expo Router API routes to EAS Hosting.*$",
+      "replace": "将 Expo 网站和 Expo Router API 路由部署到 EAS Hosting（导出 Web 产物、发布生产环境等）。"
+    },
+    {
+      "regex": "^Use for anything related to EAS Observe.*$",
+      "replace": "处理与 EAS Observe 相关的各类任务，包括在 Expo 项目中接入 expo-observe 监控与指标采集。"
+    },
+    {
+      "regex": "^Run and control a user's app on a remote iOS/Android simulator with Expo Simulators.*$",
+      "replace": "借助 Expo Simulators（EAS Simulators）在远程 iOS/Android 模拟器上运行并操控用户应用。"
+    },
+    {
+      "regex": "^Configure and use EAS Update for over-the-air JavaScript and asset updates.*$",
+      "replace": "使用 expo-updates 与 EAS CLI 配置和发布 EAS Update 无线热更新（JS 与静态资源）。"
+    },
+    {
+      "regex": "^Check the health of published EAS Update: crash rates,.*$",
+      "replace": "检查已发布 EAS Update 的健康状况：崩溃率、安装与启动次数、独立用户数与包体大小等。"
+    },
+    {
+      "regex": "^Helps understand and write EAS workflow YAML files for Expo projects\\..*$",
+      "replace": "帮助理解并编写适用于 Expo 项目的 EAS 工作流 YAML 配置文件。"
+    },
+    {
+      "regex": "^Build animations in React Native and Expo, making the decisions.*$",
+      "replace": "在 React Native 与 Expo 中构建流畅动画，并合理选型动画方案与实现细节。"
+    },
+    {
+      "regex": "^Add an iOS App Clip target to an Expo app\\..*$",
+      "replace": "为 Expo 应用添加 iOS App Clip（轻 App）目标，并配置 AASA 与关联域名。"
+    },
+    {
+      "regex": "^Integrate Expo and React Native into an existing native iOS or Android app\\..*$",
+      "replace": "将 Expo 与 React Native 集成到现有的原生 iOS 或 Android 项目（混合开发 / Brownfield）。"
+    },
+    {
+      "regex": "^Implement or debug data fetching in Expo apps\\..*$",
+      "replace": "在 Expo 应用中实现或调试数据请求，涵盖 fetch API、React Query、SWR 与认证请求。"
+    },
+    {
+      "regex": "^Create or extend an Expo app's theme, design tokens, and reusable component conventions\\..*$",
+      "replace": "创建或扩展 Expo 应用的主题体系、设计令牌（Design Tokens）与可复用组件规范。"
+    },
+    {
+      "regex": "^Build and distribute Expo development clients locally or via TestFlight.*$",
+      "replace": "在本地或通过 TestFlight 构建并分发用于内部测试的 Expo 开发客户端（Dev Client）。"
+    },
+    {
+      "regex": "^Use Expo DOM components to run web code in a webview on native.*$",
+      "replace": "使用 Expo DOM 组件在原生 WebView 中运行 Web 代码，并在 Web 端直接运行，助力平滑迁移。"
+    },
+    {
+      "regex": "^Expo's official example projects - the expo/examples repo.*$",
+      "replace": "检索与参考 Expo 官方示例项目库（expo/examples），涵盖 Stripe、Clerk、Supabase 等约 70 个集成示例。"
+    },
+    {
+      "regex": "^Guide for creating and writing Expo native modules and views using the Expo Modules API.*$",
+      "replace": "使用 Expo Modules API（Swift、Kotlin、TypeScript）创建与编写原生模块和原生视图指南。"
+    },
+    {
+      "regex": "^Build beautiful, native-feeling Expo screens\\. Covers Apple HIG styling.*$",
+      "replace": "打造美观且具备原生体验的 Expo 界面，涵盖 Apple HIG 设计规范、语义化配色、原生控件与 SF Symbols。"
+    },
+    {
+      "regex": "^Entry point for Expo and EAS tasks\\. Load first when the request mentions Expo.*$",
+      "replace": "Expo 与 EAS 任务的统一入口技能：当需求涉及 Expo、EAS、Expo Go 或 expo-* 包时优先加载。"
+    },
+    {
+      "regex": "^Folder structure for a new Expo app\\. Use when scaffolding or laying out.*$",
+      "replace": "新建 Expo 应用的目录结构规范，用于初始化脚手架与规划项目文件组织。"
+    },
+    {
+      "regex": "^Navigation and routing for Expo Router\\. Covers file-based routes.*$",
+      "replace": "Expo Router 导航与路由指南：涵盖基于文件的路由、路由分组、动态路由与目录组织。"
+    },
+    {
+      "regex": "^Build native UI with the @expo/ui package: real SwiftUI on iOS.*$",
+      "replace": "使用 @expo/ui 构建真正的原生界面：在 iOS 上渲染原生 SwiftUI，在 Android 上渲染 Jetpack Compose。"
+    },
+    {
+      "regex": "^Guidelines for upgrading Expo SDK versions and fixing dependency issues.*$",
+      "replace": "升级 Expo SDK 版本及排查修复依赖冲突的完整指南。"
+    },
+    {
+      "regex": "^3D mechanical & electrical CAD, PCB layout, FE.*$",
+      "replace": "3D 机械与电气 CAD、PCB 布局、有限元 (FEA)、流体 (CFD)、热分析与电路仿真，内置交互式 3D STEP/STL/GLB 查看器，支持参数化建模、物理求解器与 DFM 自动化检查。"
+    },
+    {
+      "regex": "^Desktop PCB layout, schematic capture, ECAD-MCAD co-design.*$",
+      "replace": "桌面端 PCB 布局、原理图设计、ECAD-MCAD 协同设计、DRC/DFM 检查、生产文件导出（STEP、Gerber、ODB++、IPC-2581、BOM）与模拟电路仿真。"
+    },
+    {
+      "regex": "^Mechanical 3D CAD, parametric part and assembly modeling.*$",
+      "replace": "机械 3D CAD、参数化零件与装配体建模、工程图、CAM、钣金、结构/热有限元分析以及商业桌面/云端 MCAD 的 PDM 工作流。"
+    },
+    {
+      "regex": "^Enterprise CAE solvers \\(structural FEA, CFD, thermal, multiphysics\\).*$",
+      "replace": "企业级 CAE 求解器（结构 FEA、CFD、热分析、多物理场）、电磁/信号/电源完整性与射频仿真、Touchstone S 参数与 TDR 阻抗分析、数据中心 BIM 与工业设计。"
+    },
+    {
+      "regex": "^Sources COTS 3D STEP/STL models, KiCad footprints, mating callouts.*$",
+      "replace": "获取标准外购件 (COTS) 3D STEP/STL 模型、KiCad 封装、配合尺寸与数据手册：涵盖机器人/创客部件、ISO/DIN 标准紧固件、本地库及官方分销商 API。"
+    },
+    {
+      "regex": "^Connects CAD workflows to user-configured external CAD, PLM, COTS.*$",
+      "replace": "通过服务连接器与本地系统密钥链将 CAD 工作流接入外部 CAD、PLM、COTS 供应链及代码仓库 REST/GraphQL 接口。"
+    },
+    {
+      "regex": "^Zero-license open-source parametric 3D CAD, 3D printing.*$",
+      "replace": "零许可开源参数化 3D CAD、3D 打印、KiCad PCB、CalculiX/Gmsh FEA、Ngspice 电路仿真、MuJoCo 物理仿真与 Blender Cycles 工作室渲染。"
+    },
+    {
+      "regex": "^Read-only, vault-safe enterprise PLM search, multi-level BOM.*$",
+      "replace": "只读且保险库安全的企业级 PLM 搜索、多级 BOM、反查使用位置 (Where-Used)、AML/AVL 供应商管理、ECO 状态查询与中性 CAD 下载。"
+    },
+    {
+      "regex": "^Analog circuit verification \\(`ngspice_run_simulation`\\).*$",
+      "replace": "模拟电路仿真验证（ngspice）、Buck/Boost/四开关升降压/LDO 电源选型计算、原理图截图转 SPICE 以及 KiCad 电气设计审查。"
+    },
+    {
+      "regex": "^Work with local Obsidian vaults using the Obsid.*$",
+      "replace": "通过 Obsidian CLI 与专属技能操作本地 Obsidian 知识库，支持 Markdown、Bases、Canvas、同步与发布、网页提取及模板管理。"
+    },
+    {
+      "regex": "^Search and access more data\\. Search the web,.*$",
+      "replace": "搜索并获取更多数据：通过托管 Firecrawl MCP 联网搜索、将任意网页抓取为干净的 Markdown 或结构化数据，并与实时网页交互。"
+    },
+    {
+      "regex": "^Antigravity CLI plugin for Sinch: Conversation A.*$",
+      "replace": "Sinch 的 Antigravity CLI 插件：涵盖会话 API（短信、RCS、WhatsApp）、语音、身份验证、传真、号码、10DLC、邮件（Mailgun、Mailjet）等通信能力。"
+    },
+    {
+      "regex": "^Search patent publications and non-patent liter.*$",
+      "replace": "借助 Solve Intelligence 检索专利文献与非专利文献、查询专利法律状态，并查阅专利法规与技术标准。"
+    },
+    {
+      "regex": "^Build and manage Whenever workflow automat.*$",
+      "replace": "在 Antigravity 中构建与管理 Whenever 自动化工作流：编写并保存工作流、启用运行，并查看历史执行结果。"
+    },
+    {
+      "regex": "^Easily deploy managed PostgreSQL \\(pg\\), Kafka,.*$",
+      "replace": "轻松部署托管 PostgreSQL (pg)、Kafka、OpenSearch、ClickHouse 等数据库、流式服务与应用。提供免费套餐，几分钟即可上线。"
+    },
+    {
+      "regex": "^Bird is the communications infrastructure AI ag.*$",
+      "replace": "专为 AI 智能体打造的通信基础设施：支持邮件、短信与 WhatsApp Business 发送，并提供精确的送达时间戳或失败原因。"
+    },
+    {
+      "regex": "^Work with your Ideals virtual data rooms: find a.*$",
+      "replace": "操作你的 Ideals 虚拟数据室：查找与阅读文档、管理数据室、文件夹、用户与权限，并处理尽职调查问答 (Q&A)。"
+    },
+    {
+      "regex": "^General guidance for licensed professionals fac.*$",
+      "replace": "为面临执业委员会投诉、调查、继续教育审计、截止日期与后续应对步骤的持证专业人士提供通用指引（不构成法律意见）。"
+    },
+    {
+      "regex": "^Ask questions across your contracts and get an.*$",
+      "replace": "跨合同提问并获取直接引用条款原文的解答，在你的 Syntheia 工作区中查找条款并审阅修订合同文档。"
+    },
+    {
+      "regex": "^Legal research over national and EU law for law.*$",
+      "replace": "面向律师的国家法与欧盟法检索工具：涵盖法律法规、判例法与监管裁决，每条结果均附原始出处链接。"
+    },
+    {
+      "regex": "^Reliable Polish, Lithuanian and EU legal sources.*$",
+      "replace": "权威的波兰、立陶宛及欧盟法律数据源：涵盖法规与法院判例（含欧盟法院 ECJ 与欧洲人权法院 ECHR 判例），每条结果均可直接溯源引用。"
+    },
+    {
+      "regex": "^Research and note up New Zealand case law an.*$",
+      "replace": "检索与核查新西兰判例法及成文法、阅读判决全文，并查询英格兰与威尔士参考判例（需拥有 Res Ipsa 账号）。"
+    },
+    {
+      "regex": "^Draft client-ready legal documents through nat.*$",
+      "replace": "通过自然语言对话起草可直接交付客户的法律文书，每份文档均严格基于律所在 Smarter Drafter 中审定的标准范本生成。"
+    },
+    {
+      "regex": "^Real-time SAST guardrails, supply chain packag.*$",
+      "replace": "由 Palo Alto Networks Cortex AppSec 提供支持：为智能体文件编辑提供实时 SAST 安全护栏、供应链依赖包风险分析以及密钥与 SCA 扫描。"
+    },
+    {
+      "regex": "^Manage your WordPress website with AI: create.*$",
+      "replace": "使用 AI 管理你的 WordPress 网站：创建文章草稿、更新 WooCommerce 商品、优化 SEO 并协作使用受支持的页面构建器。"
+    },
+    {
+      "regex": "^Run your comethru workspace: events, tickets,.*$",
+      "replace": "在权限范围内管理你的 comethru 工作区：涵盖活动、票务、嘉宾、派对、联系人、消息、会议、入场核验、场地、推广方与销售报表。"
+    },
+    {
+      "regex": "^Use files, terminal and processes on your own c.*$",
+      "replace": "通过 Desktop Commander 托管的远程 MCP 服务，在 Antigravity 中操作你自己电脑上的文件、终端与进程。"
+    },
+    {
+      "regex": "^Design pages, components, and snippets in Su.*$",
+      "replace": "在基于 HTML 与 CSS 的可视化设计工具 Subframe 中设计页面、组件与代码片段，从真实网站获取灵感并管理主题与设计令牌。"
+    },
+    {
+      "regex": "^Create images and videos from your store's pro.*$",
+      "replace": "基于店铺商品生成图片与视频，使用 Tolstoy 管理媒体库并查看店铺数据分析。"
+    },
+    {
+      "regex": "^Generate and edit 3D models from text or imag.*$",
+      "replace": "通过 Tripo API 从文本或图像生成并编辑 3D 模型，支持贴图、分割、骨骼绑定与动画，适用于游戏、应用开发与 3D 打印。"
+    },
+    {
+      "regex": "^Create images, logos, slide decks, videos, ads,.*$",
+      "replace": "无需离开编辑器，即可借助 Wix 推出的 AI 设计工作室 Wixel 创建图像、徽标、演示文稿、视频、广告、游戏美术与文档。"
+    },
+    {
+      "regex": "^Plugin:\\s*(.+)$",
+      "allowMixedCJK": true,
+      "replace": "插件：$1"
     },
     {
       "regex": "^Show\\s+(\\d+)\\s+more(\\.*)$",

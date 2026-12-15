@@ -482,6 +482,14 @@ function createMockDomEnv(customDict, customCache, config) {
       return child;
     }
     hasAttributes() { return this._attrs.size > 0; }
+    get textContent() {
+      let out = '';
+      for (const ch of this.childNodes) {
+        if (ch.nodeType === 3) out += ch.nodeValue || '';
+        else if (ch.nodeType === 1) out += ch.textContent || '';
+      }
+      return out;
+    }
     getAttribute(name) { return this._attrs.has(name) ? this._attrs.get(name) : null; }
     setAttribute(name, val) { this._attrs.set(name, String(val)); }
     matches(sel) {
@@ -587,6 +595,22 @@ function createMockDomEnv(customDict, customCache, config) {
         mainQueryCount++;
       }
       return body.querySelector(sel);
+    },
+    querySelectorAll: (sel) => {
+      if (sel && sel.includes('main')) {
+        mainQueryCount++;
+      }
+      const out = [];
+      const visit = (el) => {
+        for (const ch of el.childNodes) {
+          if (ch.nodeType === 1) {
+            if (ch.matches(sel)) out.push(ch);
+            visit(ch);
+          }
+        }
+      };
+      visit(body);
+      return out;
     },
     addEventListener: () => {}
   };
@@ -1151,6 +1175,224 @@ function createMockDomEnv(customDict, customCache, config) {
   );
   assert.strictEqual(translateString('Show Details', false), '查看详情');
   assert.strictEqual(translateString('Hide Details', false), '隐藏详情');
+}
+
+// Regression Test 11: Marketplace sort, plugin detail UI, and newly added plugin descriptions (list & detail views).
+{
+  assert.strictEqual(translateString('Most popular first', false), '按热门程度优先');
+  assert.strictEqual(translateString('Connections', false), '连接');
+  assert.strictEqual(translateString('Not connected', false), '未连接');
+  assert.strictEqual(translateString('Delete plugin', false), '删除插件');
+  assert.strictEqual(translateString('Plugin: mumo', false), '插件：mumo');
+  assert.strictEqual(translateString('Create a project on this computer or remotely.', false), '在本机电脑或远程创建项目。');
+
+  const pluginCases = [
+    ['Develop, verify, deploy, and monitor mobile ap...', 'Expo'],
+    ['Develop, verify, deploy, and monitor mobile apps with Expo and React Native, from Expo docs to EAS builds, TestFlight, and app stores.', 'Expo'],
+    ['Bring Claude, GPT, Kimi & more into Antigravity. Run a multi-model panel with cross-model reactions, or ask one model for a second opinion. US & Canada only.', 'Claude'],
+    ['For contested decisions or questions with multiple defensible framings, connects to AI models from different labs (Claude, GPT, Gemini, Grok, Kimi, and more) via mumo\'s MCP server. Runs a multi-model deliberation, where the models answer the prompt and then react to each other\'s answers, or asks a single model for a second opinion. Use for architecture/product decisions, design and plan review before implementation, pre-launch pressure tests, or when the user explicitly requests a panel, a second opinion from another model, or another lab\'s model. Especially valuable before implementing changes touching auth, security, tokens, payments, data exposure, or migrations. Also fits when the user says they are going in circles, wants fresh eyes on something, or asks what they are missing or what to cut. Connects via mumo OAuth sign-in in Google Antigravity.', 'mumo'],
+    ['3D mechanical & electrical CAD, PCB layout, FE...', 'CAD'],
+    ['Work with local Obsidian vaults using the Obsid...', 'Obsidian'],
+    ['Search and access more data. Search the web, scrape any page into clean Markdown or structured data, and interact with live pages through hosted Firecrawl MCP.', 'Firecrawl'],
+    ['Antigravity CLI plugin for Sinch: Conversation A...', 'Sinch'],
+    ['Search patent publications and non-patent liter...', 'Solve Intelligence'],
+    ['Build and manage Whenever workflow automat...', 'Whenever'],
+    ['Easily deploy managed PostgreSQL (pg), Kafka,...', 'PostgreSQL'],
+    ['Bird is the communications infrastructure AI ag...', 'AI 智能体'],
+    ['Work with your Ideals virtual data rooms: find a...', 'Ideals'],
+    ['General guidance for licensed professionals fac...', '执业委员会'],
+    ['Ask questions across your contracts and get an...', 'Syntheia'],
+    ['Legal research over national and EU law for law...', '欧盟法'],
+    ['Reliable Polish, Lithuanian and EU legal sources – legal acts and court rulings, including ECJ rulings, plus ECHR case law. Every result has a link your agent can cite.', '波兰'],
+    ['Research and note up New Zealand case law an...', 'Res Ipsa'],
+    ['Draft client-ready legal documents through nat...', 'Smarter Drafter'],
+    ['Real-time SAST guardrails, supply chain packag...', 'Cortex AppSec'],
+    ['Manage your WordPress website with AI: create...', 'WordPress'],
+    ['Run your comethru workspace: events, tickets, ...', 'comethru'],
+    ['Use files, terminal and processes on your own c...', 'Desktop Commander'],
+    ['Design pages, components, and snippets in Su...', 'Subframe'],
+    ["Create images and videos from your store's pro...", 'Tolstoy'],
+    ['Generate and edit 3D models from text or imag...', 'Tripo API'],
+    ['Create images, logos, slide decks, videos, ads, ...', 'Wixel']
+  ];
+  for (const [input, expectedSubstr] of pluginCases) {
+    const out = translateString(input, false);
+    assert.ok(out && out.includes(expectedSubstr), `Expected translation for "${input.slice(0, 40)}" to include "${expectedSubstr}", got: ${out}`);
+  }
+
+  assert.ok(
+    translateString("Ask Claude and GPT: Postgres or MongoDB for a new SaaS app? Show me where they agree and disagree, then give me your recommendation.", false).includes('Postgres'),
+    'mumo suggestedPrompt must translate'
+  );
+
+  // Plugin detail view autoTranslate detection via Delete plugin + Connections.
+  const detailDesc = 'Custom plugin detail overview paragraph for testing.';
+  const env = createMockDomEnv(
+    { exact: {}, patterns: [] },
+    { [detailDesc]: '用于测试的插件详情页概览段落。' },
+    { enabled: true, autoTranslate: true }
+  );
+  const header = new env.MockElement('DIV');
+  header.appendChild(new env.MockText('删除插件 · 连接'));
+  env.main.appendChild(header);
+  const p = new env.MockElement('P');
+  const txt = new env.MockText(detailDesc);
+  p.appendChild(txt);
+  env.main.appendChild(p);
+  env.api.translateNode(p);
+  assert.strictEqual(txt.nodeValue, '用于测试的插件详情页概览段落。', 'plugin detail page must trigger autoTranslate');
+
+  // Uninstalled plugin detail view (no "插件市场" or "删除插件" in main, only "概览 技能 (Skills) MCP" tabs)
+  // plus prompt/skill descriptions inside header/title-class wrappers.
+  {
+    const promptTxt = 'Build an iOS and Android app with custom tools';
+    const skillTxt = 'Deploy custom routes to cloud hosting and verify production bundles.';
+    const env2 = createMockDomEnv(
+      { exact: {}, patterns: [] },
+      {
+        [promptTxt]: '使用自定义工具构建 iOS 与 Android 应用',
+        [skillTxt]: '将自定义路由部署到云端托管并验证生产构建产物。'
+      },
+      { enabled: true, autoTranslate: true }
+    );
+    const topHeader = new env2.MockElement('HEADER');
+    const brandName = new env2.MockElement('SPAN');
+    brandName.setAttribute('class', 'plugin-title');
+    brandName.appendChild(new env2.MockText('Expo'));
+    topHeader.appendChild(brandName);
+    const promptNode = new env2.MockElement('DIV');
+    promptNode.setAttribute('class', 'prompt-title');
+    const promptTextNode = new env2.MockText(promptTxt);
+    promptNode.appendChild(promptTextNode);
+    topHeader.appendChild(promptNode);
+    env2.main.appendChild(topHeader);
+
+    const tabs = new env2.MockElement('DIV');
+    tabs.appendChild(new env2.MockText('概览 技能 (Skills) MCP'));
+    env2.main.appendChild(tabs);
+
+    const skillRow = new env2.MockElement('DIV');
+    skillRow.setAttribute('class', 'skill-name-row');
+    const skillTextNode = new env2.MockText(skillTxt);
+    skillRow.appendChild(skillTextNode);
+    env2.main.appendChild(skillRow);
+
+    env2.api.translateNode(env2.main);
+    assert.strictEqual(brandName.childNodes[0].nodeValue, 'Expo', 'short plugin brand name must not be auto-translated');
+    assert.strictEqual(promptTextNode.nodeValue, '使用自定义工具构建 iOS 与 Android 应用', 'uninstalled plugin detail prompt must auto-translate');
+    assert.strictEqual(skillTextNode.nodeValue, '将自定义路由部署到云端托管并验证生产构建产物。', 'uninstalled plugin detail skill description must auto-translate');
+  }
+
+  assert.strictEqual(translateString('Developer', false), '开发者');
+  assert.strictEqual(translateString('How do I set up a proxy in the latest Next.js?', false), '如何在最新版 Next.js 中配置代理？');
+  assert.strictEqual(translateString('Show me how to define relations in Prisma', false), '向我展示如何在 Prisma 中定义数据关联关系');
+  assert.strictEqual(translateString('What are the Supabase auth methods?', false), 'Supabase 有哪些身份认证方式？');
+  assert.strictEqual(
+    translateString('Build an iOS and Android app with Expo and React Native', false),
+    '使用 Expo 和 React Native 构建 iOS 与 Android 应用'
+  );
+  assert.ok(
+    translateString('Guidelines for upgrading Expo SDK versions and fixing dependency issues', false).includes('Expo SDK'),
+    'Expo skill description must translate'
+  );
+  assert.ok(
+    translateString('Open the interactive 3D robotic actuator assembly demo in the viewport and inspect its joints, cross-section, and exploded view.', false).includes('3D 机器人执行器'),
+    'CAD suggested prompt must translate'
+  );
+  assert.ok(
+    translateString('Desktop PCB layout, schematic capture, ECAD-MCAD co-design, DRC/DFM checks, fabrication exports (...', false).includes('PCB 布局'),
+    'CAD skill description must translate'
+  );
+  assert.ok(
+    translateString('Analog circuit verification (`ngspice_run_simulation`), Buck/Boost/4-Switch Buck-Boost/LD...', false).includes('模拟电路仿真验证'),
+    'CAD spice skill description must translate'
+  );
+
+  // Plugin detail rendered inside role="dialog" must be detected as plugin-detail and allow autoTranslate.
+  {
+    const dialogSkillTxt = 'Run custom automated security scans across all repositories in this workspace.';
+    const env3 = createMockDomEnv(
+      { exact: {}, patterns: [] },
+      { [dialogSkillTxt]: '在此工作区的所有代码仓库中运行自定义自动化安全扫描。' },
+      { enabled: true, autoTranslate: true }
+    );
+    const dlg = new env3.MockElement('DIV');
+    dlg.setAttribute('role', 'dialog');
+    const dlgTabs = new env3.MockElement('DIV');
+    dlgTabs.appendChild(new env3.MockText('概览 技能 (Skills) MCP 规则 (Rules)'));
+    dlg.appendChild(dlgTabs);
+    const dlgP = new env3.MockElement('P');
+    const dlgTxtNode = new env3.MockText(dialogSkillTxt);
+    dlgP.appendChild(dlgTxtNode);
+    dlg.appendChild(dlgP);
+    env3.body.appendChild(dlg);
+
+    env3.api.translateNode(dlg);
+    assert.strictEqual(dlgTxtNode.nodeValue, '在此工作区的所有代码仓库中运行自定义自动化安全扫描。', 'plugin detail inside role="dialog" must auto-translate');
+  }
+
+  // Plugin detail with long sidebar (> 4000 chars before content) and plain <button> tabs (no role="tablist").
+  {
+    const obsidianPrompt = 'Find notes about my current project and summarize the open tasks.';
+    const obsidianSkill = 'Extract clean Markdown from HTML pages with Defuddle CLI.';
+    const env4 = createMockDomEnv(
+      { exact: {}, patterns: [] },
+      {
+        [obsidianPrompt]: '查找关于我当前项目的笔记并总结未完成的任务。',
+        [obsidianSkill]: '使用 Defuddle CLI 从 HTML 页面中提取干净的 Markdown。'
+      },
+      { enabled: true, autoTranslate: true }
+    );
+    const sidebar = new env4.MockElement('ASIDE');
+    sidebar.appendChild(new env4.MockText('Sidebar conversation history item. '.repeat(140)));
+    env4.main.appendChild(sidebar);
+
+    const detail = new env4.MockElement('DIV');
+    const promptEl = new env4.MockElement('DIV');
+    const promptTxtNode = new env4.MockText(obsidianPrompt);
+    promptEl.appendChild(promptTxtNode);
+    detail.appendChild(promptEl);
+
+    const tabBar = new env4.MockElement('DIV');
+    const btnOverview = new env4.MockElement('BUTTON');
+    btnOverview.appendChild(new env4.MockText('概览'));
+    const btnSkills = new env4.MockElement('BUTTON');
+    btnSkills.appendChild(new env4.MockText('技能 (Skills)'));
+    tabBar.appendChild(btnOverview);
+    tabBar.appendChild(btnSkills);
+    detail.appendChild(tabBar);
+
+    const skillEl = new env4.MockElement('DIV');
+    const skillTxtNode = new env4.MockText(obsidianSkill);
+    skillEl.appendChild(skillTxtNode);
+    detail.appendChild(skillEl);
+    env4.main.appendChild(detail);
+
+    env4.api.translateNode(detail);
+    assert.strictEqual(promptTxtNode.nodeValue, '查找关于我当前项目的笔记并总结未完成的任务。', 'detail prompt after long sidebar must auto-translate via tab buttons');
+    assert.strictEqual(skillTxtNode.nodeValue, '使用 Defuddle CLI 从 HTML 页面中提取干净的 Markdown。', 'detail skill after long sidebar must auto-translate via tab buttons');
+  }
+
+  // Verify aglaunch_hook.js multi-engine batch translator helpers.
+  {
+    const hook = require('./aglaunch_hook.js');
+    const chunks = hook.chunkTranslateBatch(['a'.repeat(3000), 'b'.repeat(3000), 'c'.repeat(3000)], 25, 6000);
+    assert.strictEqual(chunks.length, 2);
+    assert.strictEqual(chunks[0].length, 2);
+    assert.strictEqual(chunks[1].length, 1);
+
+    const parsed = hook.parseEdgeTranslateResponse(
+      [
+        { translations: [{ text: '查找笔记', to: 'zh-Hans' }] },
+        { translations: [{ text: 'Same', to: 'zh-Hans' }] },
+        { translations: [{ text: '提取 Markdown', to: 'zh-Hans' }] }
+      ],
+      ['Find notes', 'Same', 'Extract Markdown']
+    );
+    assert.strictEqual(parsed['Find notes'], '查找笔记');
+    assert.strictEqual(parsed['Same'], undefined);
+    assert.strictEqual(parsed['Extract Markdown'], '提取 Markdown');
+  }
 }
 
 // Performance check (5000 unmatched lookups).
