@@ -1393,6 +1393,32 @@ function createMockDomEnv(customDict, customCache, config) {
     assert.strictEqual(parsed['Same'], undefined);
     assert.strictEqual(parsed['Extract Markdown'], '提取 Markdown');
   }
+
+  // Regression Test 12: Antigravity 2.41.1 upgrade banner, side panel setting, MCP tools, and plugin search placeholder.
+  assert.strictEqual(translateString('Upgrade to Antigravity 2.41.1', false), '升级到 Antigravity 2.41.1');
+  assert.strictEqual(
+    translateString('Antigravity is now available to Google Workspace accounts. Upgrade to 2.41.1 today to get all of the capabilities!', false),
+    'Antigravity 现已向 Google Workspace 账号开放。立即升级至 2.41.1 以体验全部功能！'
+  );
+  assert.strictEqual(translateString('Side Panel', false), '侧边面板');
+  assert.strictEqual(translateString('Floating chat input', false), '悬浮对话输入框');
+  assert.strictEqual(
+    translateString('Show a floating input bar at the bottom when the side panel is maximized.', false),
+    '当侧边面板最大化时，在底部显示悬浮输入框。'
+  );
+  assert.strictEqual(translateString('Mcp Tools', false), 'MCP 工具');
+  assert.strictEqual(translateString('140 tools', false), '140 个工具');
+  assert.strictEqual(translateString('1 tool', false), '1 个工具');
+  assert.strictEqual(translateString('Hide tools', false), '隐藏工具');
+  assert.strictEqual(translateString('Show tools', false), '显示工具');
+  assert.strictEqual(translateString('Search plugins...', true), '搜索插件...');
+  assert.strictEqual(translateString('Search plugins\u2026', true), '搜索插件...');
+  assert.strictEqual(translateString('Refreshing...', false), '正在刷新...');
+  assert.strictEqual(translateString('Refreshing\u2026', false), '正在刷新...');
+  assert.ok(
+    translateString('Guide and live docs workflow for Google Antigravity (AGY, `agy` CLI, App, IDE, extensions, Python SDK). Activate for questions on Antigravity features, models, sign-in, plans, Google Workspace,...', false).includes('官方指南与实时文档查询工作流'),
+    'antigravity-guide skill description must translate'
+  );
 }
 
 // Performance check (5000 unmatched lookups).

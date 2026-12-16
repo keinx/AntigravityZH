@@ -1,5 +1,5 @@
 {
-  "version": "2.40.1.0",
+  "version": "2.41.1.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1683,7 +1683,19 @@
     "What are the Supabase auth methods?": "Supabase 有哪些身份认证方式？",
     "Open the interactive 3D robotic actuator assembly demo in the viewport and inspect its joints, cross-section, and exploded view.": "在视口中打开交互式 3D 机器人执行器装配体演示，并检查其关节、剖面图与爆炸视图。",
     "Generate a parametric aluminum mounting bracket with M4 heat-set inserts, export STEP, run DFM checks, and inspect it in 3D.": "生成一个带 M4 热熔螺母柱的参数化铝合金安装支架，导出 STEP、运行 DFM 检查并在 3D 视口中查看。",
-    "Size a 12V-to-5V 3A synchronous buck converter, verify ripple and phase margin in SPICE, and inspect the waveforms in the viewport.": "设计一个 12V 转 5V 3A 同步降压转换器，在 SPICE 中验证纹波与相位裕度，并在视口中查看波形。"
+    "Size a 12V-to-5V 3A synchronous buck converter, verify ripple and phase margin in SPICE, and inspect the waveforms in the viewport.": "设计一个 12V 转 5V 3A 同步降压转换器，在 SPICE 中验证纹波与相位裕度，并在视口中查看波形。",
+    "Side Panel": "侧边面板",
+    "Floating chat input": "悬浮对话输入框",
+    "Show a floating input bar at the bottom when the side panel is maximized.": "当侧边面板最大化时，在底部显示悬浮输入框。",
+    "Mcp Tools": "MCP 工具",
+    "Mcp tools": "MCP 工具",
+    "Hide tools": "隐藏工具",
+    "Hide Tools": "隐藏工具",
+    "Show tools": "显示工具",
+    "Show Tools": "显示工具",
+    "Search plugins...": "搜索插件...",
+    "Refreshing": "正在刷新",
+    "Refreshing...": "正在刷新..."
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",
@@ -1694,6 +1706,7 @@
     "Search settings...": "搜索设置...",
     "Search files...": "搜索文件...",
     "Search sites...": "搜索网站...",
+    "Search plugins...": "搜索插件...",
     "Filter...": "筛选...",
     "user@host:port": "用户名@主机:端口",
     "Attach files": "附加文件",
@@ -1740,6 +1753,10 @@
     {
       "regex": "^Provides a comprehensive guide, quick reference, and sitemap for Google Antigravity.*$",
       "replace": "Google Antigravity (AGY) 完整使用指南、快速参考与功能导航。"
+    },
+    {
+      "regex": "^Guide and live docs workflow for Google Antigravity.*$",
+      "replace": "Google Antigravity（AGY、agy CLI、桌面端、IDE、扩展与 Python SDK）官方指南与实时文档查询工作流，涵盖功能、模型、登录、方案、计费、配额、升级与自定义配置等问题。"
     },
     {
       "regex": "^Interactive guide to design and create a scheduled background automation\\..*$",
@@ -3574,6 +3591,18 @@
     {
       "regex": "^Error:\\s*fork/exec\\s+(.+?):\\s*(.+)$",
       "replace": "错误：无法启动 $1：$2"
+    },
+    {
+      "regex": "^Upgrade to Antigravity\\s+([0-9][0-9A-Za-z._-]*)$",
+      "replace": "升级到 Antigravity $1"
+    },
+    {
+      "regex": "^Antigravity is now available to Google Workspace accounts\\.\\s*Upgrade to\\s+([0-9][0-9A-Za-z._-]*)\\s+today to get all of the capabilities!$",
+      "replace": "Antigravity 现已向 Google Workspace 账号开放。立即升级至 $1 以体验全部功能！"
+    },
+    {
+      "regex": "^(\\d+)\\s+tools?$",
+      "replace": "$1 个工具"
     }
   ],
   "skipSelectors": [
