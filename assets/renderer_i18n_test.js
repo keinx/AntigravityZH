@@ -1419,6 +1419,18 @@ function createMockDomEnv(customDict, customCache, config) {
     translateString('Guide and live docs workflow for Google Antigravity (AGY, `agy` CLI, App, IDE, extensions, Python SDK). Activate for questions on Antigravity features, models, sign-in, plans, Google Workspace,...', false).includes('官方指南与实时文档查询工作流'),
     'antigravity-guide skill description must translate'
   );
+  assert.strictEqual(translateString('Offline', false), '离线');
+  assert.strictEqual(translateString('· Offline', false), '· 离线');
+  assert.strictEqual(translateString('keinx-home-deep-titan · Offline', false), 'keinx-home-deep-titan · 离线');
+  assert.strictEqual(translateString('Online', false), '在线');
+  assert.strictEqual(translateString('keinx-home-deep-titan · Online', false), 'keinx-home-deep-titan · 在线');
+  assert.strictEqual(translateString('Its projects appear when it reconnects.', false), '重新连接后将显示其项目。');
+  assert.strictEqual(translateString('Refresh plan and quota', false), '刷新方案与配额');
+  assert.strictEqual(translateString('Refresh plan and quota', true), '刷新方案与配额');
+  assert.strictEqual(translateString(' Customize Sidebar).', false), ' 自定义侧边栏）中查看已归档对话。');
+  assert.strictEqual(translateString('Restore Conversation', false), '恢复对话');
+  assert.strictEqual(translateString('Restore Conversation', true), '恢复对话');
+  assert.strictEqual(translateString('Conversation Unarchived', false), '对话已取消归档');
 }
 
 // Performance check (5000 unmatched lookups).

@@ -1,5 +1,5 @@
 {
-  "version": "2.41.1.0",
+  "version": "2.41.3.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -417,8 +417,16 @@
     "Export as PDF": "导出为 PDF",
     "Select a folder.": "选择一个文件夹。",
     "Conversation Archived": "对话已归档",
+    "Conversation Unarchived": "对话已取消归档",
+    "Conversation Restored": "对话已恢复",
+    "Restore Conversation": "恢复对话",
+    "Restore conversation": "恢复对话",
+    "Unarchive Conversation": "取消归档对话",
+    "Unarchive conversation": "取消归档对话",
     "View archived in the sidebar (": "在侧边栏的（",
     "menu).": "菜单）中查看已归档对话。",
+    "Customize Sidebar).": "自定义侧边栏）中查看已归档对话。",
+    "Customize sidebar).": "自定义侧边栏）中查看已归档对话。",
     "Pinned Conversations": "置顶对话",
     "Sort By": "排序方式",
     "Delete Conversation": "删除对话",
@@ -1695,7 +1703,12 @@
     "Show Tools": "显示工具",
     "Search plugins...": "搜索插件...",
     "Refreshing": "正在刷新",
-    "Refreshing...": "正在刷新..."
+    "Refreshing...": "正在刷新...",
+    "Offline": "离线",
+    "· Offline": "· 离线",
+    "Online": "在线",
+    "· Online": "· 在线",
+    "Refresh plan and quota": "刷新方案与配额"
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",
@@ -3603,6 +3616,20 @@
     {
       "regex": "^(\\d+)\\s+tools?$",
       "replace": "$1 个工具"
+    },
+    {
+      "regex": "^(.+?)\\s*·\\s*Offline$",
+      "replace": "$1 · 离线",
+      "allowMixedCJK": true
+    },
+    {
+      "regex": "^(.+?)\\s*·\\s*Online$",
+      "replace": "$1 · 在线",
+      "allowMixedCJK": true
+    },
+    {
+      "regex": "^Its projects appear when it recon.*$",
+      "replace": "重新连接后将显示其项目。"
     }
   ],
   "skipSelectors": [
