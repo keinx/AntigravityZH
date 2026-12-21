@@ -4,8 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -237,5 +240,140 @@ func TestInjectAndResumeContextCancelsPromptly(t *testing.T) {
 	}
 	if elapsed >= time.Second {
 		t.Fatalf("expected prompt cancellation (<1s), took %v", elapsed)
+	}
+}
+
+func TestBase64EncodeMatchesStdlib(t *testing.T) {
+	for _, n := range []int{0, 1, 2, 3, 4, 5, 15, 16, 20, 64, 255} {
+		in := make([]byte, n)
+		for i := range in {
+			in[i] = byte((i*37 + 13) & 0xff)
+		}
+		got := base64Encode(in)
+		want := base64.StdEncoding.EncodeToString(in)
+		if got != want {
+			t.Fatalf("base64Encode(len=%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestSplitHostPort(t *testing.T) {
+	valid := []struct {
+		in, wantHost, wantPort string
+	}{
+		{"127.0.0.1:9229", "127.0.0.1", "9229"},
+		{"localhost:8080", "localhost", "8080"},
+		{"[::1]:9229", "::1", "9229"},
+	}
+	for _, tc := range valid {
+		h, p, err := splitHostPort(tc.in)
+		if err != nil || h != tc.wantHost || p != tc.wantPort {
+			t.Fatalf("splitHostPort(%q) = (%q, %q, %v), want (%q, %q, nil)", tc.in, h, p, err, tc.wantHost, tc.wantPort)
+		}
+	}
+	for _, bad := range []string{"", "127.0.0.1", "127.0.0.1:", "[::1]", "[::1]:", "::1:9229", "[::1:9229"} {
+		if _, _, err := splitHostPort(bad); err == nil {
+			t.Errorf("splitHostPort(%q) expected error, got nil", bad)
+		}
+	}
+}
+
+func TestReadBoundedHTTPLine(t *testing.T) {
+	br := bufio.NewReader(strings.NewReader("HTTP/1.1 200 OK\r\n" + strings.Repeat("a", maxHTTPHeaderLine) + "\r\n"))
+	l1, err := readBoundedHTTPLine(br)
+	if err != nil || l1 != "HTTP/1.1 200 OK" {
+		t.Fatalf("line 1 = %q, %v", l1, err)
+	}
+	l2, err := readBoundedHTTPLine(br)
+	if err != nil || len(l2) != maxHTTPHeaderLine {
+		t.Fatalf("line 2 len=%d err=%v", len(l2), err)
+	}
+
+	over := bufio.NewReader(strings.NewReader(strings.Repeat("x", maxHTTPHeaderLine+1) + "\r\n"))
+	if _, err := readBoundedHTTPLine(over); err == nil {
+		t.Fatal("expected overlong HTTP header line to be rejected")
+	}
+}
+
+func TestWSReadTextRepliesPongOnPing(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+
+	port := ln.Addr().(*net.TCPAddr).Port
+	pongCh := make(chan []byte, 1)
+	errCh := make(chan error, 1)
+
+	go func() {
+		srv, err := ln.Accept()
+		if err != nil {
+			errCh <- err
+			return
+		}
+		defer srv.Close()
+		_ = srv.SetDeadline(time.Now().Add(3 * time.Second))
+
+		// Send unmasked server Ping (FIN=1, opcode=0x9, payload="ping42") then Text ("after-ping").
+		ping := append([]byte{0x89, 6}, []byte("ping42")...)
+		text := append([]byte{0x81, 10}, []byte("after-ping")...)
+		if _, err := srv.Write(append(ping, text...)); err != nil {
+			errCh <- err
+			return
+		}
+
+		// Read client's masked Pong frame.
+		var hdr [2]byte
+		if _, err := io.ReadFull(srv, hdr[:]); err != nil {
+			errCh <- err
+			return
+		}
+		if hdr[0] != 0x8A || (hdr[1]&0x80) == 0 {
+			errCh <- fmt.Errorf("unexpected pong header: %02x %02x", hdr[0], hdr[1])
+			return
+		}
+		n := int(hdr[1] & 0x7F)
+		var mask [4]byte
+		if _, err := io.ReadFull(srv, mask[:]); err != nil {
+			errCh <- err
+			return
+		}
+		payload := make([]byte, n)
+		if _, err := io.ReadFull(srv, payload); err != nil {
+			errCh <- err
+			return
+		}
+		for i := range payload {
+			payload[i] ^= mask[i%4]
+		}
+		pongCh <- payload
+	}()
+
+	conn, err := dialLoopback(context.Background(), "127.0.0.1", port, 3*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+
+	ws := &wsConn{conn: conn, r: bufio.NewReader(conn)}
+	got, err := ws.ReadText()
+	if err != nil {
+		t.Fatalf("ReadText after ping failed: %v", err)
+	}
+	if string(got) != "after-ping" {
+		t.Fatalf("ReadText = %q, want %q", string(got), "after-ping")
+	}
+
+	select {
+	case srvErr := <-errCh:
+		t.Fatalf("server error: %v", srvErr)
+	case pong := <-pongCh:
+		if string(pong) != "ping42" {
+			t.Fatalf("pong payload = %q, want %q", string(pong), "ping42")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for pong reply")
 	}
 }

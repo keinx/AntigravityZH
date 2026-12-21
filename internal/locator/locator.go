@@ -3,7 +3,6 @@ package locator
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -61,7 +60,7 @@ func SaveConfig(configPath, exePath string) error {
 			parsed, pErr := minijson.ParseObject(existing)
 			if pErr != nil {
 				// Never overwrite a hand-edited config that fails to parse; that would wipe i18n/skin/theme settings.
-				return fmt.Errorf("%s is not valid JSON, refusing to overwrite it: %w", configPath, pErr)
+				return errors.New(configPath + " is not valid JSON, refusing to overwrite it: " + pErr.Error())
 			}
 			raw = parsed
 		}
@@ -112,7 +111,7 @@ func CheckInspectFuse(exePath string) (FuseStatus, error) {
 	}
 	defer f.Close()
 
-	const chunkSize = 1024 * 1024 // 1 MB buffer
+	const chunkSize = 256 * 1024 // 256 KB streaming buffer (low peak memory)
 	overlap := len(fuseSentinel) + 32
 	buf := make([]byte, chunkSize+overlap)
 	carry := 0

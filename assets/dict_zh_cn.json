@@ -1,5 +1,5 @@
 {
-  "version": "2.41.3.0",
+  "version": "2.42.0.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -666,6 +666,7 @@
     "SCHEDULE": "计划时间",
     "Schedule": "计划时间",
     "AGENT": "智能体",
+    "Agent": "智能体",
     "Runs": "运行记录",
     "Paused. Resume it to schedule the next run.": "已暂停。恢复启用后将安排下次运行。",
     "Task Logs": "任务日志",
@@ -680,7 +681,15 @@
     "Explored files, edited file": "已浏览文件、编辑文件",
     "Explored files, edited files": "已浏览文件、编辑多个文件",
     "Explored files, ran command, edited file": "已浏览文件、运行命令、编辑文件",
+    "Explored files, ran command, edited files": "已浏览文件、运行命令、编辑多个文件",
+    "Explored files, ran commands, edited file": "已浏览文件、运行多条命令、编辑文件",
     "Explored files, ran commands, edited files": "已浏览文件、运行多条命令、编辑多个文件",
+    "Explored file, edited file": "已浏览文件、编辑文件",
+    "Explored file, edited files": "已浏览文件、编辑多个文件",
+    "Explored file, ran command, edited file": "已浏览文件、运行命令、编辑文件",
+    "Explored file, ran command, edited files": "已浏览文件、运行命令、编辑多个文件",
+    "Explored file, ran commands, edited file": "已浏览文件、运行多条命令、编辑文件",
+    "Explored file, ran commands, edited files": "已浏览文件、运行多条命令、编辑多个文件",
     "Edited artifact": "已编辑产物",
     "Edited artifacts": "已编辑多个产物",
     "Created artifact": "已创建产物",
@@ -787,7 +796,6 @@
     "Setup Required": "需要配置",
     "Authenticate": "身份验证",
     "Re-authenticate": "重新验证",
-    "Authenticated": "已验证",
     "Authenticating...": "正在验证...",
     "Not authenticated": "未验证",
     "Are you sure you want to delete": "确定要删除",
@@ -957,6 +965,10 @@
     "Copy Conversation Markdown": "复制对话为 Markdown",
     "Toggle Model Selector": "切换模型选择器",
     "Toggle Voice Recording": "切换语音录制",
+    "Start Voice Recording": "开始语音录制",
+    "Stop Voice Recording": "停止语音录制",
+    "Start voice recording": "开始语音录制",
+    "Stop voice recording": "停止语音录制",
     "Submit Prompt (Alternate to Enter)": "提交提问（替代回车键）",
     "Find in Conversation": "在对话中查找",
     "Toggle Overview Panel": "切换概览面板",
@@ -1370,6 +1382,10 @@
     "Introducing Gemini 4 Neon": "全新推出 Gemini 4 Neon",
     "Our best balance of intelligence, cost, and latency. Get building today with Neon.": "在智能、成本与延迟之间实现最佳平衡。立即使用 Neon 开启构建。",
     "Our best balance of intelligence, cost, and latency. Get building today with Neon": "在智能、成本与延迟之间实现最佳平衡。立即使用 Neon 开启构建",
+    "The next evolution of Gemini models for efficient, fast tasks.": "面向高效、快速任务的下一代 Gemini 演进模型。",
+    "The next evolution of Gemini models for efficient, fast tasks": "面向高效、快速任务的下一代 Gemini 演进模型",
+    "The precursor to Helium for speed and efficiency": "面向速度与效率的 Helium 前代模型",
+    "The precursor to Helium for speed and efficiency.": "面向速度与效率的 Helium 前代模型。",
     "Fix with Agent": "使用智能体修复",
     "Interrupt Agent": "中断智能体",
     "Clone from This Computer": "从本机电脑克隆",
@@ -1708,7 +1724,53 @@
     "· Offline": "· 离线",
     "Online": "在线",
     "· Online": "· 在线",
-    "Refresh plan and quota": "刷新方案与配额"
+    "Refresh plan and quota": "刷新方案与配额",
+    "Robotics & Hardware Engineering": "机器人与硬件工程",
+    "Robot simulation, planning and control, human-robot interaction, and hardware engineering.": "机器人仿真、规划与控制、人机交互以及硬件工程。",
+    "Configure your interface layout, chat input, application behavior, and workspace defaults.": "配置界面布局、对话输入、应用行为与工作区默认选项。",
+    "Configure voice mode and speech dictation preferences.": "配置语音模式与语音听写偏好设置。",
+    "Control what the agent can access and run without asking for approval.": "控制智能体无需请求批准即可访问与运行的内容。",
+    "Environments": "环境",
+    "Configure remote control, network secrets, environment variables, and runtime settings for your local and remote environments.": "为你的本地与远程环境配置远程控制、网络密钥、环境变量与运行时设置。",
+    "Configure default behaviors, skills, and MCP servers.": "配置默认行为、技能与 MCP 服务。",
+    "Requires manual review for all terminal commands and file accesses outside of the working folders.": "所有终端命令及工作文件夹之外的文件访问均需人工审查。",
+    "Full machine": "整机访问",
+    "All terminal commands require review. The agent can read or write to any file in the machine.": "所有终端命令均需审查。智能体可读写本机上的任意文件。",
+    "Turbo mode": "极速模式",
+    "Disables all safety barriers for maximal iteration velocity.": "禁用全部安全限制，以获得最快的迭代速度。",
+    "Manually customize individual settings.": "手动自定义各项独立设置。",
+    "Security preset": "安全预设",
+    "Security Preset": "安全预设",
+    "Outside of folders file access policy": "工作文件夹外的文件访问策略",
+    "Configures how the agent tries to access files outside of its working folders.": "配置智能体访问工作文件夹之外文件时的处理方式。",
+    "Always Ask": "始终询问",
+    "Always ask": "始终询问",
+    "Always Deny": "始终拒绝",
+    "Allow Read": "允许读取",
+    "Allow Read & Write": "允许读写",
+    "Allow Read and Write": "允许读写",
+    "Terminal command auto execution": "终端命令自动执行",
+    "Controls whether terminal commands require your approval before running.": "控制终端命令运行前是否需要你的批准。",
+    "Require Review": "需要审查",
+    "Require review": "需要审查",
+    "Enable sandbox mode": "启用沙盒模式",
+    "Restricts agent tools to a secure, isolated local sandbox.": "将智能体工具限制在安全、隔离的本地沙盒中运行。",
+    "Terminal & Tooling Permissions": "终端与工具权限",
+    "Commands outside sandbox": "沙盒外命令",
+    "Commands Outside Sandbox": "沙盒外命令",
+    "Configure allowed commands outside the sandbox.": "配置允许在沙盒外执行的命令。",
+    "Allow/deny agent command execution outside the sandbox.": "允许/拒绝智能体在沙盒外执行命令。",
+    "Too many files to upload": "上传的文件过多",
+    "Try attaching fewer files at once or splitting large folders into smaller uploads.": "请尝试一次附加更少的文件，或将大型文件夹拆分为多次上传。",
+    "Browser JavaScript execution policy": "浏览器 JavaScript 执行策略",
+    "Controls whether the agent can run custom JavaScript to automate complex browser actions.": "控制智能体是否可运行自定义 JavaScript 以自动化复杂的浏览器操作。",
+    "Configure allowed and denied URLs for the browser subagent (invoked with /browser). Requires": "配置浏览器子智能体（使用 /browser 调用）允许与拒绝访问的网址。需要",
+    "Configure allowed and denied URLs for the browser subagent (invoked with /browser). Requires Google Chrome.": "配置浏览器子智能体（使用 /browser 调用）允许与拒绝访问的网址。需要 Google Chrome。",
+    "Block all browser JavaScript execution.": "阻止所有浏览器 JavaScript 执行。",
+    "Prompt for approval before running browser scripts.": "在运行浏览器脚本前请求批准。",
+    "Allow full browser script execution without prompting.": "允许直接执行所有浏览器脚本，无需提示确认。",
+    "Preparing tool call": "正在准备工具调用",
+    "Preparing tool calls": "正在准备工具调用"
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",
@@ -1719,7 +1781,6 @@
     "Search settings...": "搜索设置...",
     "Search files...": "搜索文件...",
     "Search sites...": "搜索网站...",
-    "Search plugins...": "搜索插件...",
     "Filter...": "筛选...",
     "user@host:port": "用户名@主机:端口",
     "Attach files": "附加文件",
@@ -2400,6 +2461,18 @@
     {
       "regex": "^Stopped voice chat\\s*·\\s*(.+)$",
       "replace": "已结束语音对话 · $1"
+    },
+    {
+      "regex": "^Worked for\\s+(\\d+)m\\s+(\\d+)s\\s*·\\s*(\\d+)\\s+updates?$",
+      "replace": "已耗时 $1 分 $2 秒 · $3 条更新"
+    },
+    {
+      "regex": "^Worked for\\s+(\\d+)s\\s*·\\s*(\\d+)\\s+updates?$",
+      "replace": "已耗时 $1 秒 · $2 条更新"
+    },
+    {
+      "regex": "^Worked for\\s+(.+?)\\s*·\\s*(\\d+)\\s+updates?$",
+      "replace": "已耗时 $1 · $2 条更新"
     },
     {
       "regex": "^Worked for\\s+(\\d+)m\\s+(\\d+)s$",
@@ -3630,6 +3703,42 @@
     {
       "regex": "^Its projects appear when it recon.*$",
       "replace": "重新连接后将显示其项目。"
+    },
+    {
+      "regex": "^(\\d+)\\s+updates?$",
+      "replace": "$1 条更新"
+    },
+    {
+      "regex": "^·\\s*(\\d+)\\s+updates?$",
+      "replace": "· $1 条更新"
+    },
+    {
+      "regex": "^Overview and routing guide for the Antigravity Robotics plugin suite.*$",
+      "replace": "Antigravity 机器人插件套件与配套 CAD 和仿真插件概览及导航指南，附带打包与分享技能。"
+    },
+    {
+      "regex": "^Create, customize, and package UI theme plugins.*$",
+      "replace": "创建、自定义并打包 UI 主题插件（配色方案、语法高亮以及可选的主页与对话壁纸）。"
+    },
+    {
+      "regex": "^You can attach up to (\\d+) files? per message\\.$",
+      "replace": "每条消息最多可附加 $1 个文件。"
+    },
+    {
+      "regex": "^Direct upload limits:\\s*up to\\s+([\\d,]+)\\s+files?\\s+and\\s+([\\d.,]+\\s*[KMGT]?B)\\s+per message,\\s*or\\s+([\\d,]+)\\s+files?\\s+per folder\\.$",
+      "replace": "直接上传限制：每条消息最多 $1 个文件且不超过 $2，每个文件夹最多 $3 个文件。"
+    },
+    {
+      "regex": "^Exited with code\\s+(-?\\d+)$",
+      "replace": "已退出，退出码 $1"
+    },
+    {
+      "regex": "^·\\s*Exited with code\\s+(-?\\d+)$",
+      "replace": "· 已退出，退出码 $1"
+    },
+    {
+      "regex": "^Preparing tool calls?\\s*\\((\\d+)\\)$",
+      "replace": "正在准备工具调用（$1）"
     }
   ],
   "skipSelectors": [

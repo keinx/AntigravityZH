@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	"hash/fnv"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +17,18 @@ import (
 	"antigravity-zh/internal/inspector"
 	"antigravity-zh/internal/minijson"
 )
+
+type wrappedErr struct {
+	msg string
+	err error
+}
+
+func (e *wrappedErr) Error() string { return e.msg + ": " + e.err.Error() }
+func (e *wrappedErr) Unwrap() error { return e.err }
+
+func wrapErr(msg string, err error) error {
+	return &wrappedErr{msg: msg, err: err}
+}
 
 type RuntimePaths struct {
 	HookPath             string
@@ -34,7 +44,7 @@ type RuntimePaths struct {
 // Warm launches use a lightweight stamp check to skip inflate, JSON merge, and full file reads.
 func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error) {
 	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
-		return RuntimePaths{}, fmt.Errorf("create runtime dir: %w", err)
+		return RuntimePaths{}, wrapErr("create runtime dir", err)
 	}
 	if runtime.GOOS != "windows" {
 		_ = os.Chmod(runtimeDir, 0o700)
@@ -62,7 +72,7 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 	bundleFP := assets.BundleFingerprint() + "|merge-v" + dictMergeVersion
 	extBytes, extSig, err := readExternalDict(externalDictPath)
 	if err != nil {
-		return RuntimePaths{}, fmt.Errorf("read external dict: %w", err)
+		return RuntimePaths{}, wrapErr("read external dict", err)
 	}
 
 	if runtimeStampMatches(stampPath, bundleFP, extSig, outPaths) {
@@ -71,12 +81,12 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 
 	bundled, err := assets.ExtractRuntimeAssets()
 	if err != nil {
-		return RuntimePaths{}, fmt.Errorf("extract runtime assets: %w", err)
+		return RuntimePaths{}, wrapErr("extract runtime assets", err)
 	}
 
 	mergedDict, err := buildMergedDict(bundled[assets.FileDefaultDictJSON], externalDictPath, extBytes)
 	if err != nil {
-		return RuntimePaths{}, fmt.Errorf("build dictionary: %w", err)
+		return RuntimePaths{}, wrapErr("build dictionary", err)
 	}
 
 	files := []struct {
@@ -93,7 +103,7 @@ func SyncRuntimeFiles(runtimeDir, externalDictPath string) (RuntimePaths, error)
 
 	for _, f := range files {
 		if len(f.data) == 0 {
-			return RuntimePaths{}, fmt.Errorf("missing embedded runtime asset for %s", filepath.Base(f.path))
+			return RuntimePaths{}, errors.New("missing embedded runtime asset for " + filepath.Base(f.path))
 		}
 		if err := writeIfChanged(f.path, f.data); err != nil {
 			return RuntimePaths{}, err
@@ -134,9 +144,7 @@ func readExternalDict(path string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	h := fnv.New64a()
-	_, _ = h.Write(data)
-	sig := fmt.Sprintf("%d:%d:%016x", len(data), info.ModTime().UnixNano(), h.Sum64())
+	sig := strconv.Itoa(len(data)) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10) + ":" + assets.FormatHex64(assets.FNV64a(data))
 	return data, sig, nil
 }
 
@@ -148,7 +156,7 @@ func statFileSig(path string) string {
 	if err != nil || info.IsDir() {
 		return ""
 	}
-	return fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
+	return strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 }
 
 func runtimeStampMatches(stampPath, bundleFP, extSig string, outPaths []string) bool {
@@ -221,7 +229,7 @@ func mergeStringMap(baseObj, extObj *minijson.Object, key string) error {
 		s, ok := f.Value.(string)
 		if !ok {
 			// Silently dropping a typo'd entry (number/null/object) leaves users wondering why it has no effect.
-			return fmt.Errorf("%s[%q] must be a string", key, f.Key)
+			return errors.New(key + "[" + minijson.QuoteString(f.Key) + "] must be a string")
 		}
 		if pos, exists := idx[f.Key]; exists {
 			baseMap.Fields[pos].Value = s
@@ -246,12 +254,12 @@ func buildMergedDict(baseBytes []byte, externalDictPath string, extBytes []byte)
 	}
 	extObj, err := minijson.ParseObject(extBytes)
 	if err != nil {
-		return nil, fmt.Errorf("invalid external dict %s: %w", externalDictPath, err)
+		return nil, wrapErr("invalid external dict "+externalDictPath, err)
 	}
 
 	for _, key := range []string{"menus", "exact", "attributes"} {
 		if err := mergeStringMap(baseObj, extObj, key); err != nil {
-			return nil, fmt.Errorf("invalid external dict %s: %w", externalDictPath, err)
+			return nil, wrapErr("invalid external dict "+externalDictPath, err)
 		}
 	}
 
@@ -338,15 +346,12 @@ var errExitedEarly = errors.New("Antigravity exited before the launcher hook was
 func launchOnce(exePath string, args []string, rt RuntimePaths, debug bool) (retry bool, err error) {
 	port, err := inspector.PickFreePort()
 	if err != nil {
-		return false, fmt.Errorf("allocate inspector port: %w", err)
+		return false, wrapErr("allocate inspector port", err)
 	}
 
-	launchArgs := make([]string, 0, len(args)+1)
-	launchArgs = append(launchArgs, fmt.Sprintf("--inspect-brk=127.0.0.1:%d", port))
-	launchArgs = append(launchArgs, args...)
-
-	cmd := exec.Command(exePath, launchArgs...)
-	cmd.Dir = filepath.Dir(exePath)
+	argv := make([]string, 0, len(args)+2)
+	argv = append(argv, exePath, "--inspect-brk=127.0.0.1:"+strconv.Itoa(port))
+	argv = append(argv, args...)
 
 	curEnv := os.Environ()
 	env := make([]string, 0, len(curEnv)+7)
@@ -370,16 +375,26 @@ func launchOnce(exePath string, args []string, rt RuntimePaths, debug bool) (ret
 	if debug {
 		env = append(env, "AGLAUNCH_DEBUG=1")
 	}
-	cmd.Env = env
 
 	// Detach child process so AntigravityZH exits immediately after injection.
-	cmd, err = startDetached(cmd)
+	proc, err := startDetached(exePath, argv, filepath.Dir(exePath), env)
 	if err != nil {
-		return false, fmt.Errorf("start Antigravity: %w", err)
+		return false, wrapErr("start Antigravity", err)
 	}
 
 	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	go func() {
+		ps, wErr := proc.Wait()
+		if wErr != nil {
+			exited <- wErr
+			return
+		}
+		if ps != nil && !ps.Success() {
+			exited <- errors.New("exit status " + strconv.Itoa(ps.ExitCode()))
+			return
+		}
+		exited <- nil
+	}()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -404,19 +419,19 @@ func launchOnce(exePath string, args []string, rt RuntimePaths, debug bool) (ret
 		case <-drainTimer.C:
 		}
 		if waitErr != nil {
-			return true, fmt.Errorf("%w: %v", errExitedEarly, waitErr)
+			return true, wrapErr(errExitedEarly.Error(), waitErr)
 		}
 		return true, errExitedEarly
 	case res := <-injected:
 		if res.err != nil || !res.resumed {
-			if !res.resumed && cmd.Process != nil {
-				_ = cmd.Process.Kill()
+			if !res.resumed && proc != nil {
+				_ = proc.Kill()
 				<-exited
 			}
 			if res.err == nil {
 				return false, errors.New("inject launcher hook: failed to confirm debugger resume")
 			}
-			return false, fmt.Errorf("inject launcher hook: %w", res.err)
+			return false, wrapErr("inject launcher hook", res.err)
 		}
 	}
 	return false, nil

@@ -91,34 +91,82 @@
 
   function linearToSrgbByte(x) {
     const c = Math.max(0, Math.min(1, x));
-    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-    return Math.round(srgb * 255);
+    return Math.round((c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
   }
 
   function oklabToRgb(L, a, b, alpha) {
     const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
     const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
     const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-    const l = l_ * l_ * l_;
-    const m = m_ * m_ * m_;
-    const s = s_ * s_ * s_;
-    const lr = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-    const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-    const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    const l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
     return {
-      r: linearToSrgbByte(lr),
-      g: linearToSrgbByte(lg),
-      b: linearToSrgbByte(lb),
+      r: linearToSrgbByte(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+      g: linearToSrgbByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+      b: linearToSrgbByte(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s),
       a: Math.max(0, Math.min(1, alpha))
     };
   }
 
-  function parseAlphaPart(tok) {
-    if (tok === undefined || tok === null || tok === '') return 1;
+  function parseColorAlpha(tok) {
+    if (tok == null || tok === '') return 1;
     const s = String(tok).trim().toLowerCase();
     if (s === 'none') return 0;
     const n = s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
     return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+  }
+
+  function parseCssColorCore(trimmed) {
+    const low = trimmed.toLowerCase();
+    if (low[0] === '#') {
+      const hm = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(low);
+      if (!hm) return null;
+      const h = hm[1], sh = h.length <= 4;
+      const hex = (i) => parseInt(sh ? h[i] + h[i] : h.slice(i * 2, i * 2 + 2), 16);
+      const a = (h.length === 4 || h.length === 8) ? Math.round((hex(3) / 255) * 1000) / 1000 : 1;
+      return { r: hex(0), g: hex(1), b: hex(2), a };
+    }
+    const fm = /^(rgba?|color|oklab|oklch)\(\s*([^)]+)\s*\)$/.exec(low);
+    if (!fm) return null;
+    const fn = fm[1];
+    if (fn === 'rgb' || fn === 'rgba') {
+      const p = fm[2].split(/[,\s/]+/).filter(Boolean);
+      if (p.length < 3) return null;
+      const ch = (v) => {
+        if (v === 'none') return 0;
+        const n = v.endsWith('%') ? Number(v.slice(0, -1)) * 2.55 : Number(v);
+        return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n))) : NaN;
+      };
+      const r = ch(p[0]), g = ch(p[1]), b = ch(p[2]);
+      return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a: parseColorAlpha(p[3]) } : null;
+    }
+    const p = fm[2].split(/[\s/]+/).filter(Boolean);
+    if (fn === 'color') {
+      if (p[0] !== 'srgb' || p.length < 4) return null;
+      const ch = (v) => {
+        if (v === 'none') return 0;
+        const n = v.endsWith('%') ? Number(v.slice(0, -1)) / 100 : Number(v);
+        return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n * 255))) : NaN;
+      };
+      const r = ch(p[1]), g = ch(p[2]), b = ch(p[3]);
+      return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a: parseColorAlpha(p[4]) } : null;
+    }
+    if (p.length < 3) return null;
+    const L = p[0] === 'none' ? 0 : (p[0].endsWith('%') ? parseFloat(p[0]) / 100 : parseFloat(p[0]));
+    const c1 = p[1] === 'none' ? 0 : (p[1].endsWith('%') ? parseFloat(p[1]) * 0.004 : parseFloat(p[1]));
+    if (fn === 'oklab') {
+      const c2 = p[2] === 'none' ? 0 : (p[2].endsWith('%') ? parseFloat(p[2]) * 0.004 : parseFloat(p[2]));
+      return Number.isFinite(L) && Number.isFinite(c1) && Number.isFinite(c2) ? oklabToRgb(L, c1, c2, parseColorAlpha(p[3])) : null;
+    }
+    let hRad = 0;
+    if (p[2] !== 'none') {
+      if (p[2].endsWith('grad')) hRad = parseFloat(p[2]) * (Math.PI / 200);
+      else if (p[2].endsWith('rad')) hRad = parseFloat(p[2]);
+      else if (p[2].endsWith('turn')) hRad = parseFloat(p[2]) * Math.PI * 2;
+      else hRad = parseFloat(p[2]) * (Math.PI / 180);
+    }
+    return Number.isFinite(L) && Number.isFinite(c1) && Number.isFinite(hRad)
+      ? oklabToRgb(L, c1 * Math.cos(hRad), c1 * Math.sin(hRad), parseColorAlpha(p[3]))
+      : null;
   }
 
   const colorParseCache = new Map();
@@ -127,94 +175,8 @@
     if (typeof str !== 'string' || !str) return null;
     const trimmed = str.trim();
     if (!trimmed || trimmed === 'transparent' || trimmed === 'none') return null;
-
     if (colorParseCache.has(trimmed)) return colorParseCache.get(trimmed);
-
-    let res = null;
-    const m = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?|none))?\s*\)$/i.exec(trimmed);
-    if (m) {
-      res = {
-        r: Math.max(0, Math.min(255, Math.round(Number(m[1])))),
-        g: Math.max(0, Math.min(255, Math.round(Number(m[2])))),
-        b: Math.max(0, Math.min(255, Math.round(Number(m[3])))),
-        a: parseAlphaPart(m[4])
-      };
-    } else if (trimmed[0] === '#') {
-      const hexM = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
-      if (hexM) {
-        const h = hexM[1];
-        if (h.length === 3 || h.length === 4) {
-          res = {
-            r: parseInt(h[0] + h[0], 16),
-            g: parseInt(h[1] + h[1], 16),
-            b: parseInt(h[2] + h[2], 16),
-            a: h.length === 4 ? Math.round((parseInt(h[3] + h[3], 16) / 255) * 1000) / 1000 : 1
-          };
-        } else {
-          res = {
-            r: parseInt(h.slice(0, 2), 16),
-            g: parseInt(h.slice(2, 4), 16),
-            b: parseInt(h.slice(4, 6), 16),
-            a: h.length === 8 ? Math.round((parseInt(h.slice(6, 8), 16) / 255) * 1000) / 1000 : 1
-          };
-        }
-      }
-    } else {
-      const srgb = /^color\(\s*srgb\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)(?:\s*\/\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none))?\s*\)$/i.exec(trimmed);
-      if (srgb) {
-        const ch = (v) => {
-          const low = v.toLowerCase();
-          if (low === 'none') return 0;
-          const num = low.endsWith('%') ? Number(low.slice(0, -1)) / 100 : Number(low);
-          return Number.isFinite(num) ? Math.max(0, Math.min(255, Math.round(num * 255))) : NaN;
-        };
-        const r = ch(srgb[1]);
-        const g = ch(srgb[2]);
-        const b = ch(srgb[3]);
-        if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
-          res = { r, g, b, a: parseAlphaPart(srgb[4]) };
-        }
-      } else {
-        const oklabM = /^oklab\(\s*([^)]+)\s*\)$/i.exec(trimmed);
-        if (oklabM) {
-          const parts = oklabM[1].split(/[\s/]+/).filter(Boolean);
-          if (parts.length >= 3) {
-            const p0 = parts[0].toLowerCase();
-            const p1 = parts[1].toLowerCase();
-            const p2 = parts[2].toLowerCase();
-            const L = p0 === 'none' ? 0 : (p0.endsWith('%') ? parseFloat(p0) / 100 : parseFloat(p0));
-            const a = p1 === 'none' ? 0 : (p1.endsWith('%') ? parseFloat(p1) * 0.004 : parseFloat(p1));
-            const b = p2 === 'none' ? 0 : (p2.endsWith('%') ? parseFloat(p2) * 0.004 : parseFloat(p2));
-            if (Number.isFinite(L) && Number.isFinite(a) && Number.isFinite(b)) {
-              res = oklabToRgb(L, a, b, parseAlphaPart(parts[3]));
-            }
-          }
-        } else {
-          const oklchM = /^oklch\(\s*([^)]+)\s*\)$/i.exec(trimmed);
-          if (oklchM) {
-            const parts = oklchM[1].split(/[\s/]+/).filter(Boolean);
-            if (parts.length >= 3) {
-              const p0 = parts[0].toLowerCase();
-              const p1 = parts[1].toLowerCase();
-              const p2 = parts[2].toLowerCase();
-              const L = p0 === 'none' ? 0 : (p0.endsWith('%') ? parseFloat(p0) / 100 : parseFloat(p0));
-              const C = p1 === 'none' ? 0 : (p1.endsWith('%') ? parseFloat(p1) * 0.004 : parseFloat(p1));
-              let hRad = 0;
-              if (p2 !== 'none') {
-                if (p2.endsWith('grad')) hRad = parseFloat(p2) * (Math.PI / 200);
-                else if (p2.endsWith('rad')) hRad = parseFloat(p2);
-                else if (p2.endsWith('turn')) hRad = parseFloat(p2) * Math.PI * 2;
-                else hRad = parseFloat(p2) * (Math.PI / 180);
-              }
-              if (Number.isFinite(L) && Number.isFinite(C) && Number.isFinite(hRad)) {
-                res = oklabToRgb(L, C * Math.cos(hRad), C * Math.sin(hRad), parseAlphaPart(parts[3]));
-              }
-            }
-          }
-        }
-      }
-    }
-
+    let res = parseCssColorCore(trimmed);
     if (res && res.a <= 0) res = null;
     if (colorParseCache.size < 256) colorParseCache.set(trimmed, res);
     return res;
@@ -406,15 +368,25 @@
         if (typeof bmp.close === 'function') bmp.close();
       }
       const type = mime === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
-      if (typeof canvas.convertToBlob === 'function') return canvas.convertToBlob({ type, quality: 0.92 });
-      return new Promise((resolve) => canvas.toBlob(resolve, type, 0.92));
+      const releaseCanvas = () => {
+        try { canvas.width = 0; canvas.height = 0; } catch (_) {}
+      };
+      if (typeof canvas.convertToBlob === 'function') {
+        return canvas.convertToBlob({ type, quality: 0.92 }).finally(releaseCanvas);
+      }
+      return new Promise((resolve) => {
+        canvas.toBlob((out) => {
+          releaseCanvas();
+          resolve(out);
+        }, type, 0.92);
+      });
     }).then((small) => {
       if (!small || !stillCurrent()) return;
       const prevUrl = skinImageDataUrl;
       skinImageDataUrl = URL.createObjectURL(small);
       skinImageIsBlob = true;
-      try { URL.revokeObjectURL(prevUrl); } catch (_) {}
       applySkinVisuals();
+      try { URL.revokeObjectURL(prevUrl); } catch (_) {}
     }).catch(() => {});
   }
 

@@ -137,15 +137,22 @@
       return out.length >= 1 ? out : null;
     }
 
-    function extractLiteralContains(regexStr, flags) {
+    function extractLiteralContains(regexStr, flags, excludeSuffix) {
       if ((flags && /[^isg]/.test(flags)) || hasTopLevelPipe(regexStr)) return null;
+      const icase = Boolean(flags && flags.includes('i'));
+      const excl = excludeSuffix ? (icase ? excludeSuffix.toLowerCase() : excludeSuffix) : '';
       let depth = 0;
       let inClass = false;
       let inBrace = false;
       let cur = '';
       let best = '';
       const flush = () => {
-        if (cur.length > best.length) best = cur;
+        if (cur.length >= 4 && cur.length > best.length) {
+          const cmp = icase ? cur.toLowerCase() : cur;
+          if (!excl || !excl.includes(cmp)) {
+            best = cur;
+          }
+        }
         cur = '';
       };
       for (let i = 0; i < regexStr.length; i++) {
@@ -226,6 +233,12 @@
           return { kind: 'char', ch: next.toLowerCase() };
         }
       }
+      if (!'[](){}*+?|.^$\\'.includes(next) && !(next >= '0' && next <= '9')) {
+        const after = regexStr[2] || '';
+        if (after !== '?' && after !== '*' && after !== '|' && after !== '{') {
+          return { kind: 'char', ch: next };
+        }
+      }
       if (regexStr.startsWith('^(')) {
         if (!regexStr.startsWith('^(\\d')) return { kind: 'fallback' };
         const afterDigit = regexStr.slice(4);
@@ -288,10 +301,7 @@
             const fl = p.flags || '';
             const icase = fl.includes('i');
             const suffix = extractLiteralSuffix(p.regex, fl);
-            let contains = extractLiteralContains(p.regex, fl);
-            if (contains && suffix && (icase ? suffix.toLowerCase().includes(contains.toLowerCase()) : suffix.includes(contains))) {
-              contains = null;
-            }
+            const contains = extractLiteralContains(p.regex, fl, suffix);
             compiled = {
               idx: i,
               re: new RegExp(p.regex, fl),
@@ -798,12 +808,7 @@
         }
       }
     } catch (_) {}
-    const mainEl = document.querySelector('main') || document.body;
-    if (hasPluginPageSignature(getHeadText(mainEl, 2400))) {
-      cachedPluginPageVal = true;
-      return true;
-    }
-    if (mainEl !== document.body && document.body && hasPluginPageSignature(getHeadText(document.body, 3000))) {
+    if (document.body && hasPluginPageSignature(getHeadText(document.body, 3000))) {
       cachedPluginPageVal = true;
       return true;
     }
@@ -1092,9 +1097,30 @@
     }
 
     lastProcessed.set(node, val);
-    if (untranslatedSet && trimmed.length >= 2 && trimmed.length <= 160 && ASCII_LETTER_RE.test(trimmed)) {
+    if (untranslatedSet && untranslatedSet.size < 5000 && trimmed.length >= 2 && trimmed.length <= 160 && ASCII_LETTER_RE.test(trimmed)) {
       untranslatedSet.add(trimmed);
     }
+  }
+
+  function processOneAttribute(el, tx, attr, seen) {
+    const val = el.getAttribute(attr);
+    if (!val || !ASCII_LETTER_RE.test(val)) return seen;
+    if (seen && seen[attr] === val) return seen;
+    const translated = tx.translateString(val, true, false);
+    if (!seen) {
+      seen = Object.create(null);
+      attrCache.set(el, seen);
+    }
+    if (translated !== null && translated !== val) {
+      recordOriginalAttr(el, attr, val);
+      seen[attr] = translated;
+      el.setAttribute(attr, translated);
+    } else {
+      seen[attr] = val;
+      const origAttrs = originalAttrMap.get(el);
+      if (origAttrs) delete origAttrs[attr];
+    }
+    return seen;
   }
 
   function processAttributes(el, skipChecked, onlyAttr) {
@@ -1107,26 +1133,12 @@
     }
     const tx = ensureTranslator();
     let seen = attrCache.get(el);
-    const list = onlyAttr ? [onlyAttr] : ATTRS;
-    for (let i = 0; i < list.length; i++) {
-      const attr = list[i];
-      const val = el.getAttribute(attr);
-      if (!val || !ASCII_LETTER_RE.test(val)) continue;
-      if (seen && seen[attr] === val) continue;
-      const translated = tx.translateString(val, true, false);
-      if (!seen) {
-        seen = Object.create(null);
-        attrCache.set(el, seen);
-      }
-      if (translated !== null && translated !== val) {
-        recordOriginalAttr(el, attr, val);
-        seen[attr] = translated;
-        el.setAttribute(attr, translated);
-      } else {
-        seen[attr] = val;
-        const origAttrs = originalAttrMap.get(el);
-        if (origAttrs) delete origAttrs[attr];
-      }
+    if (onlyAttr) {
+      processOneAttribute(el, tx, onlyAttr, seen);
+      return;
+    }
+    for (let i = 0; i < ATTRS.length; i++) {
+      seen = processOneAttribute(el, tx, ATTRS[i], seen);
     }
   }
 
@@ -1283,6 +1295,7 @@
 
   const pendingNodes = new Set();
   let rafScheduled = false;
+  let rafId = 0;
 
   function hasAncestorInSet(node, set) {
     let p = node.parentNode;
@@ -1295,6 +1308,7 @@
 
   function flushPending() {
     rafScheduled = false;
+    rafId = 0;
     if (!i18nConfig.enabled) {
       pendingNodes.clear();
       return;
@@ -1322,7 +1336,7 @@
     pendingNodes.add(node);
     if (!rafScheduled) {
       rafScheduled = true;
-      requestAnimationFrame(flushPending);
+      rafId = requestAnimationFrame(flushPending);
     }
   }
 
@@ -1444,6 +1458,11 @@
       observer.disconnect();
       observing = false;
     }
+    if (rafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId);
+    }
+    rafId = 0;
+    rafScheduled = false;
     pendingNodes.clear();
     clearPendingAutoTexts();
     if (restoreDom) {
@@ -1541,7 +1560,7 @@
     if (translator) {
       translator.autoCache.clear();
     }
-    rawCache = {};
+    if (rawCache) rawCache = null;
     requestedAutoTexts.clear();
     failedAutoTexts.clear();
     pendingAutoTexts.clear();

@@ -1,8 +1,10 @@
 # AntigravityZH
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE) [![更新状态](https://img.shields.io/github/v/release/keinx/AntigravityZH?label=%E6%9B%B4%E6%96%B0%E7%8A%B6%E6%80%81&color=brightgreen)](https://github.com/keinx/AntigravityZH/releases) [![Antigravity 反重力官网下载](https://img.shields.io/badge/Antigravity-%E5%8F%8D%E9%87%8D%E5%8A%9B%E5%AE%98%E7%BD%91%E4%B8%8B%E8%BD%BD-4285F4.svg?logo=google&logoColor=white)](https://antigravity.google/download)
+
 轻量级、高性能、无侵入式的 **Google Antigravity 2.0 桌面端（Windows / macOS）** 简体中文汉化与个性化增强启动器。
 
-> 当前版本：**`v2.41.3.0`**（适配 **Antigravity `2.41.3`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
+> 当前版本：**`v2.42.0.0`**（适配 **Antigravity `2.42.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
 
 ### 支持平台与全部 7 种 Release 编译产物
 
@@ -96,7 +98,7 @@
   - 原生 Go 编写、零第三方依赖、内置轻量零反射 JSON 解析器（`minijson`）与原始 Deflate 资源包（`runtime_bundle.flate`），Windows 单文件体积仅约 **2.9 MB**（无加壳，内置原版多分辨率图标）。
   - 完成注入并拉起 Antigravity 后立即退出，后台 **0 守护进程、0 MB 常驻内存**。
 - **极致流畅与低资源占用**：
-  - **渲染进程引擎**：词典精确查表 $O(1)$；455 条动态规则按首字符/数字/混合 CJK 预分桶，固定前缀免编译 `RegExp` 改为直接 `startsWith`，兜底正则自动提取字面后缀/子串守卫；`TreeWalker` 自检剪枝，终端（`.xterm`）、代码编辑区（`.monaco-editor` / `<pre>` / `<code>`）与 `contenteditable` 输入区在 `MutationObserver` 源头直接跳过。
+  - **渲染进程引擎**：词典精确查表 $O(1)$；467 条动态规则按首字符/数字/混合 CJK 预分桶，固定前缀免编译 `RegExp` 改为直接 `startsWith`，兜底正则自动提取字面后缀/子串守卫；`TreeWalker` 自检剪枝，终端（`.xterm`）、代码编辑区（`.monaco-editor` / `<pre>` / `<code>`）与 `contenteditable` 输入区在 `MutationObserver` 源头直接跳过。
   - **Electron 主进程**：启动时一次性预序列化词典并在初始化后释放冗余对象，消除主/子框架重复注入；自动翻译缓存隔离加载、防抖异步落盘、退出前安全刷盘并限制容量上限。
   - **Go 启动器**：Electron Fuse 检测按 `(路径, 文件大小, 修改时间)` 元数据缓存，平时启动 0 ms 跳过 ~180 MB 主程序扫描，官方升级后自动重检。
 - **版本升级自然降级**：Antigravity 官方升级后，已匹配文案继续保持中文，新增未收录文案自动保持英文，不会导致白屏或崩溃。
@@ -271,8 +273,8 @@ AntigravityZH/
 推送 `v*` 标签即可自动在 `windows-latest` 与 `macos-latest` 并行打包资源、运行全套 JS/Go 测试、构建全部 **7 种产物**并发布到 GitHub Release：
 
 ```bash
-git tag -a v2.41.3.0 -m "Release v2.41.3.0"
-git push origin v2.41.3.0
+git tag -a v2.42.0.0 -m "Release v2.42.0.0"
+git push origin v2.42.0.0
 ```
 
 也可以在 GitHub 仓库的 **Actions → Build & Release → Run workflow** 手动触发构建（可选填写 `version` 覆盖版本号，并勾选 `publish_release` 自动发布 Release）。
@@ -347,7 +349,7 @@ go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/AntigravityZH-windows-
 
 ### 版本号规则与重新提取图标
 
-- **版本号命名规则**：AntigravityZH 的版本号严格按照所兼容的 **Antigravity 官方版本号** 来命名。例如，当 Antigravity 官方版本为 `2.41.3` 时，兼容该版本的汉化启动器版本号为 **`2.41.3`** 或 **`2.41.3.*`**（如 `2.41.3.0`、`2.41.3.1`，用于在适配同一官方版本期间补充词条或优化功能）。
+- **版本号命名规则**：AntigravityZH 的版本号严格按照所兼容的 **Antigravity 官方版本号** 来命名。例如，当 Antigravity 官方版本为 `2.42.0` 时，兼容该版本的汉化启动器版本号为 **`2.42.0`** 或 **`2.42.0.*`**（如 `2.42.0.0`、`2.42.0.1`，用于在适配同一官方版本期间补充词条或优化功能）。
 - **更新版本号**：修改 `assets/dict_zh_cn.json` 顶部的 `"version"` 字段（并同步执行 `go generate ./assets` 更新内嵌资源包；该版本号会自动写入 macOS `.app` 的 `Info.plist` 并在启动器设置页展示）。
 - **重新提取图标**：如官方更换了应用图标，可重新提取并生成 Windows `.syso` 资源（macOS 的 `.icns` 会在打包时自动从 `assets/app.ico` 生成）：
   ```powershell
@@ -375,3 +377,13 @@ go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/AntigravityZH-windows-
   A：可在「设置 → 启动器」中一键清除翻译缓存，或直接删除运行时目录中的 `plugin_cache_zh.json`（Windows 位于 `%LOCALAPPDATA%\AntigravityZH\runtime\`，macOS 位于 `~/Library/Application Support/AntigravityZH/runtime/`）后重新启动。
 - **Q：Windows 资源管理器里图标没有立刻变化？**
   A：Windows 资源管理器会缓存同路径 `.exe` 的旧图标，刷新文件夹、复制一份或重启资源管理器即可看到新图标。
+
+---
+
+## 开源协议
+
+本项目采用 **[MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE)**（SPDX 标识：`LicenseRef-MITNC-1.0`），协议说明参考 [the-shop/mitnc](https://github.com/the-shop/mitnc)：
+
+- **对绝大多数用户保持 MIT 风格宽松授权**：独立开发者、研究者、初创团队与一般企业均可免费使用、复制、修改、合并、发布、分发、再许可或商用本项目，只需保留版权声明、许可声明与第 2 条排除条款。
+- **排除对象（No Claude Exclusion）**：明确不授予 **Anthropic, PBC** 及其关联方、代其行事的人员/承包商，以及由其运营或控制的爬虫、数据抓取、训练/微调/蒸馏/评估管线、产品服务与内部研究模型（包括但不限于 `Claude`、`Claude Code`、`ClaudeBot`、`Claude-Web`、`Claude-User`、`Claude-SearchBot`、`anthropic-ai` 等）任何许可或权利，并明确保留所有文本与数据挖掘（TDM）权利。
+- **性质说明**：因包含针对特定组织的排除条款，`MITNC-1.0` 属于基于 MIT 衍生的源码可用（source-available）自定义协议，不属于 OSI 认证的开源协议；完整法律条款请以根目录 [LICENSE](LICENSE) 原文为准。

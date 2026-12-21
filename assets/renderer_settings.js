@@ -1,16 +1,19 @@
 'use strict';
 
 // AntigravityZH Unified Settings UI Integration (Renderer)
-// Injects a native-styled "启动器设置" (Launcher) tab directly below "浏览器" (Browser)
+// Injects a native-styled "启动器" (Launcher) tab directly below "系统通知" (Notifications)
 // in Antigravity's Settings sidebar, matching Antigravity's grouped-row design language.
 
 (function initRendererSettings() {
+  const FALLBACK_VERSION = '2.42.0.0';
   const BROWSER_LABELS = new Set(['Browser', '浏览器']);
+  const NOTIFICATIONS_LABELS = new Set(['Notifications', '系统通知', '通知']);
   const APPEARANCE_LABELS = new Set(['Appearance', '外观']);
   const KNOWN_SETTINGS_TABS = new Set([
     'General', '常规',
     'Application', '应用程序',
     'Appearance', '外观',
+    'Voice', '语音',
     'Shortcuts', '快捷键',
     'Notifications', '系统通知', '通知',
     'Models', '模型', 'Models & Usage', '模型与用量',
@@ -215,6 +218,10 @@
 
   function isBrowserTabLabel(text) {
     return BROWSER_LABELS.has(normalizeLabelText(text));
+  }
+
+  function isNotificationsTabLabel(text) {
+    return NOTIFICATIONS_LABELS.has(normalizeLabelText(text));
   }
 
   function isAppearanceTabLabel(text) {
@@ -515,127 +522,92 @@
     };
   }
 
-  function parseAlphaToken(tok) {
-    if (tok == null || tok === '') return 1;
-    const s = String(tok).trim();
-    if (s.endsWith('%')) {
-      const n = parseFloat(s.slice(0, -1));
-      return Number.isFinite(n) ? Math.max(0, Math.min(1, n / 100)) : 1;
-    }
-    const n = parseFloat(s);
-    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
-  }
-
   function linearToSrgbByte(x) {
     const c = Math.max(0, Math.min(1, x));
-    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-    return Math.round(srgb * 255);
+    return Math.round((c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
   }
 
-  function oklabToSrgb(L, a, b, alpha) {
+  function oklabToRgb(L, a, b, alpha) {
     const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
     const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
     const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-    const l = l_ * l_ * l_;
-    const m = m_ * m_ * m_;
-    const s = s_ * s_ * s_;
-    const lr = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-    const lg = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-    const lb = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    const l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
     return {
-      r: linearToSrgbByte(lr),
-      g: linearToSrgbByte(lg),
-      b: linearToSrgbByte(lb),
-      a: alpha
+      r: linearToSrgbByte(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+      g: linearToSrgbByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+      b: linearToSrgbByte(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s),
+      a: Math.max(0, Math.min(1, alpha))
     };
+  }
+
+  function parseColorAlpha(tok) {
+    if (tok == null || tok === '') return 1;
+    const s = String(tok).trim().toLowerCase();
+    if (s === 'none') return 0;
+    const n = s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+  }
+
+  function parseCssColorCore(trimmed) {
+    const low = trimmed.toLowerCase();
+    if (low[0] === '#') {
+      const hm = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(low);
+      if (!hm) return null;
+      const h = hm[1], sh = h.length <= 4;
+      const hex = (i) => parseInt(sh ? h[i] + h[i] : h.slice(i * 2, i * 2 + 2), 16);
+      const a = (h.length === 4 || h.length === 8) ? hex(3) / 255 : 1;
+      return { r: hex(0), g: hex(1), b: hex(2), a };
+    }
+    const fm = /^(rgba?|color|oklab|oklch)\(\s*([^)]+)\s*\)$/.exec(low);
+    if (!fm) return null;
+    const fn = fm[1];
+    if (fn === 'rgb' || fn === 'rgba') {
+      const p = fm[2].split(/[,\s/]+/).filter(Boolean);
+      if (p.length < 3) return null;
+      const ch = (v) => {
+        if (v === 'none') return 0;
+        const n = v.endsWith('%') ? Number(v.slice(0, -1)) * 2.55 : Number(v);
+        return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n))) : NaN;
+      };
+      const r = ch(p[0]), g = ch(p[1]), b = ch(p[2]);
+      return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a: parseColorAlpha(p[3]) } : null;
+    }
+    const p = fm[2].split(/[\s/]+/).filter(Boolean);
+    if (fn === 'color') {
+      if (p[0] !== 'srgb' || p.length < 4) return null;
+      const ch = (v) => {
+        if (v === 'none') return 0;
+        const n = v.endsWith('%') ? Number(v.slice(0, -1)) / 100 : Number(v);
+        return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n * 255))) : NaN;
+      };
+      const r = ch(p[1]), g = ch(p[2]), b = ch(p[3]);
+      return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a: parseColorAlpha(p[4]) } : null;
+    }
+    if (p.length < 3) return null;
+    const L = p[0] === 'none' ? 0 : (p[0].endsWith('%') ? parseFloat(p[0]) / 100 : parseFloat(p[0]));
+    const c1 = p[1] === 'none' ? 0 : (p[1].endsWith('%') ? parseFloat(p[1]) * 0.004 : parseFloat(p[1]));
+    if (fn === 'oklab') {
+      const c2 = p[2] === 'none' ? 0 : (p[2].endsWith('%') ? parseFloat(p[2]) * 0.004 : parseFloat(p[2]));
+      return Number.isFinite(L) && Number.isFinite(c1) && Number.isFinite(c2) ? oklabToRgb(L, c1, c2, parseColorAlpha(p[3])) : null;
+    }
+    let hRad = 0;
+    if (p[2] !== 'none') {
+      if (p[2].endsWith('grad')) hRad = parseFloat(p[2]) * (Math.PI / 200);
+      else if (p[2].endsWith('rad')) hRad = parseFloat(p[2]);
+      else if (p[2].endsWith('turn')) hRad = parseFloat(p[2]) * Math.PI * 2;
+      else hRad = parseFloat(p[2]) * (Math.PI / 180);
+    }
+    return Number.isFinite(L) && Number.isFinite(c1) && Number.isFinite(hRad)
+      ? oklabToRgb(L, c1 * Math.cos(hRad), c1 * Math.sin(hRad), parseColorAlpha(p[3]))
+      : null;
   }
 
   function parseSimpleRgb(colorStr) {
     if (typeof colorStr !== 'string') return null;
-    const s = colorStr.trim().toLowerCase();
+    const s = colorStr.trim();
     if (!s) return null;
-    if (s === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
-
-    const hexM = s.match(/^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/);
-    if (hexM) {
-      const h = hexM[1];
-      if (h.length === 3 || h.length === 4) {
-        const r = parseInt(h[0] + h[0], 16);
-        const g = parseInt(h[1] + h[1], 16);
-        const b = parseInt(h[2] + h[2], 16);
-        const a = h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : 1;
-        return { r, g, b, a };
-      }
-      const r = parseInt(h.slice(0, 2), 16);
-      const g = parseInt(h.slice(2, 4), 16);
-      const b = parseInt(h.slice(4, 6), 16);
-      const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
-      return { r, g, b, a };
-    }
-
-    const rgbM = s.match(/^rgba?\(\s*([^)]+)\s*\)$/);
-    if (rgbM) {
-      const parts = rgbM[1].split(/[,\s/]+/).filter(Boolean);
-      if (parts.length < 3) return null;
-      const parseCh = (tok) => {
-        if (tok.endsWith('%')) {
-          const n = parseFloat(tok.slice(0, -1));
-          return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n * 2.55))) : NaN;
-        }
-        const n = parseFloat(tok);
-        return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n))) : NaN;
-      };
-      const r = parseCh(parts[0]);
-      const g = parseCh(parts[1]);
-      const b = parseCh(parts[2]);
-      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
-      return { r, g, b, a: parseAlphaToken(parts[3]) };
-    }
-
-    const srgbM = s.match(/^color\(\s*srgb\s+([^)]+)\s*\)$/);
-    if (srgbM) {
-      const parts = srgbM[1].split(/[\s/]+/).filter(Boolean);
-      if (parts.length < 3) return null;
-      const r = parseFloat(parts[0]);
-      const g = parseFloat(parts[1]);
-      const b = parseFloat(parts[2]);
-      if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
-      return {
-        r: Math.max(0, Math.min(255, Math.round(r * 255))),
-        g: Math.max(0, Math.min(255, Math.round(g * 255))),
-        b: Math.max(0, Math.min(255, Math.round(b * 255))),
-        a: parseAlphaToken(parts[3])
-      };
-    }
-
-    const oklabM = s.match(/^oklab\(\s*([^)]+)\s*\)$/);
-    if (oklabM) {
-      const parts = oklabM[1].split(/[\s/]+/).filter(Boolean);
-      if (parts.length < 3) return null;
-      const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
-      const a = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
-      const b = parts[2] === 'none' ? 0 : (parts[2].endsWith('%') ? parseFloat(parts[2]) * 0.004 : parseFloat(parts[2]));
-      if (!Number.isFinite(L) || !Number.isFinite(a) || !Number.isFinite(b)) return null;
-      return oklabToSrgb(L, a, b, parseAlphaToken(parts[3]));
-    }
-
-    const oklchM = s.match(/^oklch\(\s*([^)]+)\s*\)$/);
-    if (oklchM) {
-      const parts = oklchM[1].split(/[\s/]+/).filter(Boolean);
-      if (parts.length < 3) return null;
-      const L = parts[0].endsWith('%') ? parseFloat(parts[0]) / 100 : parseFloat(parts[0]);
-      const C = parts[1] === 'none' ? 0 : (parts[1].endsWith('%') ? parseFloat(parts[1]) * 0.004 : parseFloat(parts[1]));
-      let hRad = 0;
-      if (parts[2] !== 'none') {
-        if (parts[2].endsWith('rad')) hRad = parseFloat(parts[2]);
-        else if (parts[2].endsWith('turn')) hRad = parseFloat(parts[2]) * Math.PI * 2;
-        else hRad = parseFloat(parts[2]) * (Math.PI / 180);
-      }
-      if (!Number.isFinite(L) || !Number.isFinite(C) || !Number.isFinite(hRad)) return null;
-      return oklabToSrgb(L, C * Math.cos(hRad), C * Math.sin(hRad), parseAlphaToken(parts[3]));
-    }
-
-    return null;
+    if (s.toLowerCase() === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
+    return parseCssColorCore(s);
   }
 
   function isNeutralSegmentedControlStyle(desc) {
@@ -715,9 +687,251 @@
     return { centerComp, prComp };
   }
 
+  function isDistinctMenuHoverBg(bg, restingBg, menuBg) {
+    if (typeof bg !== 'string') return false;
+    const trimmed = bg.trim();
+    if (!trimmed || /^(?:transparent|none)$/i.test(trimmed)) return false;
+    const bgRgb = parseSimpleRgb(trimmed);
+    if (!bgRgb) {
+      if (/^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/i.test(trimmed)) return false;
+      const restT = typeof restingBg === 'string' ? restingBg.trim() : '';
+      const menuT = typeof menuBg === 'string' ? menuBg.trim() : '';
+      return trimmed !== restT && trimmed !== menuT;
+    }
+    if (bgRgb.a < 0.025) return false;
+    const restRgb = typeof restingBg === 'string' ? parseSimpleRgb(restingBg) : null;
+    if (restRgb && restRgb.a >= 0.025) {
+      const dr = Math.abs(bgRgb.r - restRgb.r) + Math.abs(bgRgb.g - restRgb.g) + Math.abs(bgRgb.b - restRgb.b);
+      if (dr < 4 && Math.abs(bgRgb.a - restRgb.a) < 0.02) return false;
+    }
+    const menuRgb = typeof menuBg === 'string' ? parseSimpleRgb(menuBg) : null;
+    if (menuRgb && menuRgb.a > 0.5 && bgRgb.a > 0.85) {
+      const dm = Math.abs(bgRgb.r - menuRgb.r) + Math.abs(bgRgb.g - menuRgb.g) + Math.abs(bgRgb.b - menuRgb.b);
+      if (dm < 4) return false;
+    }
+    return true;
+  }
+
+  function hasFocusBgClass(className) {
+    if (typeof className !== 'string' || !className) return false;
+    return /(?:^|\s)(?:[a-z0-9-]+:)*focus(?:-visible|-within)?:bg-/i.test(className);
+  }
+
+  function parseCssDurationMs(durationStr) {
+    if (typeof durationStr !== 'string' || !durationStr) return 0;
+    const parts = durationStr.split(',');
+    let maxMs = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const tok = parts[i].trim().toLowerCase();
+      let ms = 0;
+      if (tok.endsWith('ms')) {
+        ms = parseFloat(tok.slice(0, -2));
+      } else if (tok.endsWith('s')) {
+        ms = parseFloat(tok.slice(0, -1)) * 1000;
+      }
+      if (Number.isFinite(ms) && ms > maxMs) maxMs = ms;
+    }
+    return Math.max(0, Math.min(1000, maxMs));
+  }
+
+  function sanitizeAppMenuHoverTokens(raw) {
+    if (!raw || typeof raw !== 'object') return {};
+    const out = {};
+    const safeColors = sanitizeNativeStyleTokens({ pillBg: raw.bg, fg: raw.fg });
+    if (
+      safeColors.pillBg &&
+      safeColors.pillBg.toLowerCase() !== 'transparent' &&
+      !/^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/i.test(safeColors.pillBg)
+    ) {
+      out.bg = safeColors.pillBg;
+    }
+    if (safeColors.fg) {
+      out.fg = safeColors.fg;
+    }
+    const rad = typeof raw.radius === 'string' ? raw.radius.trim() : '';
+    if (rad && /^\d+(?:\.\d+)?px(?:\s+\d+(?:\.\d+)?px){0,3}$/i.test(rad)) {
+      const firstPx = parseFloat(rad);
+      if (Number.isFinite(firstPx) && firstPx >= 2 && firstPx <= 24) {
+        out.radius = rad;
+      }
+    }
+    return out;
+  }
+
+  function sanitizeSidebarNavStyleTokens(raw) {
+    if (!raw || typeof raw !== 'object') return {};
+    const out = {};
+    const safe = sanitizeNativeStyleTokens({
+      pillBg: raw.activeBg,
+      fg: raw.activeFg,
+      muted: raw.inactiveFg,
+      secColor: raw.inactiveSvgFg,
+      labelWeight: raw.activeWeight,
+      descWeight: raw.inactiveWeight,
+      segActiveShadow: raw.activeShadow,
+      segBg: raw.hoverBg,
+      segActiveFg: raw.hoverFg,
+      segInactiveFg: raw.hoverSvgFg
+    });
+    const isVisibleBg = (v) => Boolean(
+      v &&
+      v.toLowerCase() !== 'transparent' &&
+      !/^rgba\(\s*0\s*,\s*0\s*,\s*0\s*,\s*0\s*\)$/i.test(v)
+    );
+    if (isVisibleBg(safe.pillBg)) out.activeBg = safe.pillBg;
+    if (safe.fg) out.activeFg = safe.fg;
+    if (safe.muted) out.inactiveFg = safe.muted;
+    if (safe.secColor) out.inactiveSvgFg = safe.secColor;
+    if (safe.labelWeight) out.activeWeight = safe.labelWeight;
+    if (safe.descWeight) out.inactiveWeight = safe.descWeight;
+    if (safe.segActiveShadow && safe.segActiveShadow.toLowerCase() !== 'none') {
+      out.activeShadow = safe.segActiveShadow;
+    }
+    if (isVisibleBg(safe.segBg)) out.hoverBg = safe.segBg;
+    if (safe.segActiveFg) out.hoverFg = safe.segActiveFg;
+    if (safe.segInactiveFg) out.hoverSvgFg = safe.segInactiveFg;
+    const rad = typeof raw.activeRadius === 'string' ? raw.activeRadius.trim() : '';
+    if (rad && /^\d+(?:\.\d+)?px(?:\s+\d+(?:\.\d+)?px){0,3}$/i.test(rad)) {
+      const firstPx = parseFloat(rad);
+      if (Number.isFinite(firstPx) && firstPx >= 2 && firstPx <= 24) {
+        out.activeRadius = rad;
+      }
+    }
+    return out;
+  }
+
+  function splitTopLevelSelectors(sel) {
+    if (typeof sel !== 'string' || !sel) return [];
+    const out = [];
+    let depthParen = 0;
+    let depthBracket = 0;
+    let start = 0;
+    for (let i = 0; i < sel.length; i++) {
+      const ch = sel[i];
+      if (ch === '\\') { i++; continue; }
+      if (ch === '(') depthParen++;
+      else if (ch === ')') depthParen = Math.max(0, depthParen - 1);
+      else if (ch === '[') depthBracket++;
+      else if (ch === ']') depthBracket = Math.max(0, depthBracket - 1);
+      else if (ch === ',' && depthParen === 0 && depthBracket === 0) {
+        const part = sel.slice(start, i).trim();
+        if (part) out.push(part);
+        start = i + 1;
+      }
+    }
+    const tail = sel.slice(start).trim();
+    if (tail) out.push(tail);
+    return out;
+  }
+
+  function combineNestedSelector(parentSel, childSel) {
+    const p = typeof parentSel === 'string' ? parentSel.trim() : '';
+    const c = typeof childSel === 'string' ? childSel.trim() : '';
+    if (!p) return c;
+    if (!c) return p;
+    const parents = splitTopLevelSelectors(p);
+    const children = splitTopLevelSelectors(c);
+    const combined = [];
+    for (let i = 0; i < parents.length; i++) {
+      for (let j = 0; j < children.length; j++) {
+        const ch = children[j];
+        if (ch.includes('&')) {
+          combined.push(ch.replace(/&/g, parents[i]));
+        } else {
+          combined.push(parents[i] + ' ' + ch);
+        }
+      }
+    }
+    return combined.join(', ');
+  }
+
+  function stripHoverFromSelector(sel) {
+    if (typeof sel !== 'string' || !sel.includes(':hover')) return '';
+    const parts = splitTopLevelSelectors(sel);
+    const matched = [];
+    for (let p = 0; p < parts.length; p++) {
+      const part = parts[p];
+      if (!part.includes(':hover') || part.includes('[data-aglaunch-')) continue;
+      let out = '';
+      let foundHover = false;
+      let blocked = false;
+      for (let i = 0; i < part.length; i++) {
+        const ch = part[i];
+        if (ch === '\\' && i + 1 < part.length) {
+          out += ch + part[i + 1];
+          i++;
+          continue;
+        }
+        if (ch === ':') {
+          if (part[i + 1] === ':') {
+            blocked = true;
+            break;
+          }
+          const rest = part.slice(i);
+          if (/^:hover(?![a-z0-9_-])/i.test(rest)) {
+            foundHover = true;
+            i += 5;
+            continue;
+          }
+          if (/^:(?:active|focus|focus-visible|focus-within|checked)(?![a-z0-9_-])/i.test(rest)) {
+            blocked = true;
+            break;
+          }
+        }
+        out += ch;
+      }
+      if (!blocked && foundHover) {
+        const cleaned = out.trim();
+        if (cleaned) matched.push(cleaned);
+      }
+    }
+    return matched.join(', ');
+  }
+
+  function deriveSofterHoverBg(activeBg, sidebarBg, isDark) {
+    const activeRgb = typeof activeBg === 'string' ? parseSimpleRgb(activeBg) : null;
+    if (activeRgb && activeRgb.a >= 0.025) {
+      if (activeRgb.a < 0.85) {
+        const nextAlpha = Math.max(0.025, Math.round(activeRgb.a * 50) / 100);
+        return `rgba(${activeRgb.r}, ${activeRgb.g}, ${activeRgb.b}, ${nextAlpha})`;
+      }
+      const sideRgb = typeof sidebarBg === 'string' ? parseSimpleRgb(sidebarBg) : null;
+      if (sideRgb && sideRgb.a > 0.5) {
+        const r = Math.round((sideRgb.r + activeRgb.r) / 2);
+        const g = Math.round((sideRgb.g + activeRgb.g) / 2);
+        const b = Math.round((sideRgb.b + activeRgb.b) / 2);
+        return `rgb(${r}, ${g}, ${b})`;
+      }
+    }
+    return isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.035)';
+  }
+
+  function resolveFallbackSidebarNavColors(isDark, isThemeActive) {
+    if (isThemeActive) {
+      return {
+        activeBg: 'var(--aglt-accent-soft)',
+        activeFg: 'var(--aglt-fg)',
+        activeWeight: '500'
+      };
+    }
+    if (isDark) {
+      return {
+        activeBg: 'rgba(255, 255, 255, 0.10)',
+        activeFg: '#ffffff',
+        activeWeight: '500'
+      };
+    }
+    return {
+      activeBg: 'rgba(0, 0, 0, 0.06)',
+      activeFg: '#0a0a0c',
+      activeWeight: '500'
+    };
+  }
+
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       BROWSER_LABELS,
+      NOTIFICATIONS_LABELS,
       APPEARANCE_LABELS,
       KNOWN_SETTINGS_TABS,
       APP_MENU_UPDATE_RE,
@@ -725,6 +939,7 @@
       getStrings,
       normalizeLabelText,
       isBrowserTabLabel,
+      isNotificationsTabLabel,
       isAppearanceTabLabel,
       isThemeRowLabel,
       matchAppearanceOptionPolarity,
@@ -737,7 +952,16 @@
       computeSliderRatio,
       computePaneCornerRadii,
       parseSimpleRgb,
-      isNeutralSegmentedControlStyle
+      isNeutralSegmentedControlStyle,
+      isDistinctMenuHoverBg,
+      hasFocusBgClass,
+      parseCssDurationMs,
+      sanitizeAppMenuHoverTokens,
+      sanitizeSidebarNavStyleTokens,
+      resolveFallbackSidebarNavColors,
+      combineNestedSelector,
+      stripHoverFromSelector,
+      deriveSofterHoverBg
     };
     return;
   }
@@ -789,8 +1013,8 @@
       ? init.skinImageDataUrl
       : ((window.__AGL_SKIN__ && typeof window.__AGL_SKIN__.getState === 'function' && window.__AGL_SKIN__.getState().imageDataUrl) || ''),
     meta: Object.assign({
-      launcherVersion: '2.41.3.0',
-      dictVersion: '2.41.3.0',
+      launcherVersion: FALLBACK_VERSION,
+      dictVersion: FALLBACK_VERSION,
       cacheCount: 0,
       skinMeta: { imageName: '', imageError: '' },
       splashMeta: { mediaName: '', mediaKind: '', mediaSize: 0, mediaError: '', valid: false }
@@ -840,6 +1064,8 @@
   let sampledNativeLayout = null;
   let sampledNativeTypography = null;
   const sampledNativeColors = { light: null, dark: null };
+  const sampledAppMenuHover = {};
+  const sampledSidebarNavStyles = {};
   let sampledTokensVersion = 0;
   let lastSampledTabSig = '';
 
@@ -920,28 +1146,72 @@
         border-radius: 999px;
       }
 
-      /* Suppress native active tab background across the entire Settings sidebar while Launcher tab is selected */
-      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]),
-      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]) button,
-      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]) [role="tab"],
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] button:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] a:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="tab"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="menuitem"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="option"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="treeitem"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="button"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [aria-selected="true"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [aria-current="page"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *),
-      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [data-state="active"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *) {
+      /* Suppress native active tab background across the entire Settings sidebar while Launcher tab is selected (preserve :hover feedback) */
+      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]):not(:hover),
+      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]) button:not(:hover),
+      [data-aglaunch-settings-active="1"] [data-aglaunch-nav-container="1"] > :not([${NAV_ATTR}="1"]) [role="tab"]:not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] button:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] a:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="tab"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="menuitem"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="option"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="treeitem"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [role="button"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [aria-selected="true"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [aria-current="page"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [data-state="active"]:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover) {
         background-color: transparent !important;
         box-shadow: none !important;
       }
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"][data-aglaunch-nav-has-inactive="1"] [data-aglaunch-native-tab="1"],
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"][data-aglaunch-nav-has-inactive="1"] [data-aglaunch-native-tab="1"] span {
+        font-weight: var(--agl-nav-inactive-weight, inherit) !important;
+      }
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"][data-aglaunch-nav-has-inactive="1"] [data-aglaunch-native-tab="1"]:not(:hover),
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"][data-aglaunch-nav-has-inactive="1"] [data-aglaunch-native-tab="1"]:not(:hover) span {
+        color: var(--agl-nav-inactive-fg) !important;
+      }
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"][data-aglaunch-nav-has-inactive="1"] [data-aglaunch-native-tab="1"]:not(:hover) svg {
+        color: var(--agl-nav-inactive-svg-fg, var(--agl-nav-inactive-fg)) !important;
+      }
+      /* Keep previously-selected native tab's :hover visual identical to unselected tabs (never darker active bg/fg) */
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"] [data-aglaunch-prev-active-tab="1"]:hover {
+        background-color: var(--agl-nav-hover-bg, rgba(0, 0, 0, 0.035)) !important;
+        box-shadow: none !important;
+      }
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"][data-aglaunch-nav-has-hover-fg="1"] [data-aglaunch-prev-active-tab="1"]:hover,
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"][data-aglaunch-nav-has-hover-fg="1"] [data-aglaunch-prev-active-tab="1"]:hover span {
+        color: var(--agl-nav-hover-fg) !important;
+      }
+      [data-aglaunch-settings-active="1"] [${SIDEBAR_ROOT_ATTR}="1"][data-aglaunch-nav-has-hover-fg="1"] [data-aglaunch-prev-active-tab="1"]:hover svg {
+        color: var(--agl-nav-hover-svg-fg, var(--agl-nav-hover-fg)) !important;
+      }
 
-      [${NAV_ATTR}="1"][data-active="1"] {
-        background-color: var(--agl-nav-active-bg, rgba(255, 255, 255, 0.1)) !important;
+      [${NAV_ATTR}="1"][data-active="1"][data-aglaunch-nav-target="1"],
+      [${NAV_ATTR}="1"][data-active="1"] [data-aglaunch-nav-target="1"] {
+        background-color: var(--agl-nav-active-bg, rgba(0, 0, 0, 0.06)) !important;
+        box-shadow: var(--agl-nav-active-shadow, none) !important;
         color: var(--agl-nav-active-fg, inherit) !important;
-        font-weight: 500 !important;
+        font-weight: var(--agl-nav-active-weight, 500) !important;
+      }
+      [${NAV_ATTR}="1"][data-active="1"][data-aglaunch-nav-target="1"][data-aglaunch-nav-fallback-radius="1"],
+      [${NAV_ATTR}="1"][data-active="1"] [data-aglaunch-nav-target="1"][data-aglaunch-nav-fallback-radius="1"] {
+        border-radius: var(--agl-nav-active-radius, 8px) !important;
+      }
+      [${NAV_ATTR}="1"][data-active="1"] span,
+      [${NAV_ATTR}="1"][data-active="1"] svg {
+        color: var(--agl-nav-active-fg, inherit) !important;
+      }
+
+      /* Fallback hover state for cloned top-left app menu item when native menu relies on JS/React hover state */
+      [data-aglaunch-appmenu-hover="1"] {
+        background-color: var(--agl-appmenu-hover-bg, rgba(0, 0, 0, 0.055)) !important;
+      }
+      [data-aglaunch-appmenu-hover="1"][data-aglaunch-appmenu-hover-fg="1"] {
+        color: var(--agl-appmenu-hover-fg) !important;
+      }
+      [data-aglaunch-appmenu-hover="1"][data-aglaunch-appmenu-fallback-radius="1"] {
+        border-radius: var(--agl-appmenu-hover-radius, 8px) !important;
       }
 
       /* Native Antigravity dark & light tokens (overridden dynamically by live native Settings sampling) */
@@ -1477,6 +1747,488 @@
     return out.slice(0, maxChars);
   }
 
+  function resolveSettingsNavTarget(item) {
+    if (!item) return null;
+    if (item.matches && item.matches('button, [role="tab"], a')) return item;
+    return (item.querySelector && item.querySelector('button, [role="tab"], a')) || item;
+  }
+
+  function findDistinctElementBg(el, sidebarBg) {
+    if (!el || !window.getComputedStyle) return null;
+    const cs = window.getComputedStyle(el);
+    if (isDistinctMenuHoverBg(cs.backgroundColor, '', sidebarBg)) {
+      return {
+        bg: cs.backgroundColor,
+        radius: cs.borderRadius,
+        shadow: cs.boxShadow
+      };
+    }
+    const parent = el.parentElement;
+    if (parent && parent.childElementCount === 1) {
+      const pcs = window.getComputedStyle(parent);
+      if (isDistinctMenuHoverBg(pcs.backgroundColor, '', sidebarBg)) {
+        return {
+          bg: pcs.backgroundColor,
+          radius: pcs.borderRadius,
+          shadow: pcs.boxShadow
+        };
+      }
+    }
+    const pseudos = ['::before', '::after'];
+    for (let i = 0; i < pseudos.length; i++) {
+      try {
+        const pcs = window.getComputedStyle(el, pseudos[i]);
+        if (pcs && pcs.content && pcs.content !== 'none' && isDistinctMenuHoverBg(pcs.backgroundColor, '', sidebarBg)) {
+          return {
+            bg: pcs.backgroundColor,
+            radius: pcs.borderRadius,
+            shadow: pcs.boxShadow
+          };
+        }
+      } catch (_) {}
+    }
+    const children = el.children || [];
+    for (let i = 0; i < children.length; i++) {
+      const ch = children[i];
+      if (!ch || ch.tagName === 'SVG' || ch.tagName === 'svg') continue;
+      const ccs = window.getComputedStyle(ch);
+      if (isDistinctMenuHoverBg(ccs.backgroundColor, '', sidebarBg)) {
+        return {
+          bg: ccs.backgroundColor,
+          radius: ccs.borderRadius,
+          shadow: ccs.boxShadow
+        };
+      }
+    }
+    return null;
+  }
+
+  function hasExplicitSelectedAttr(el) {
+    if (!el) return false;
+    return (
+      el.getAttribute('aria-selected') === 'true' ||
+      el.getAttribute('aria-current') === 'page' ||
+      el.getAttribute('aria-current') === 'true' ||
+      el.getAttribute('data-state') === 'active' ||
+      el.getAttribute('data-active') === 'true' ||
+      el.getAttribute('data-active') === '1' ||
+      el.getAttribute('data-selected') === 'true'
+    );
+  }
+
+  function isSettingsNavItemSelected(targetBtn, cs, sidebarBg) {
+    if (!targetBtn) return false;
+    if (hasExplicitSelectedAttr(targetBtn)) return true;
+    const bg = cs ? cs.backgroundColor : '';
+    return isDistinctMenuHoverBg(bg, '', sidebarBg);
+  }
+
+  function resolveCssValueOnSidebar(hostEl, prop, cssVal) {
+    if (!hostEl || !cssVal || !window.getComputedStyle || !document.createElement) return '';
+    const probe = document.createElement('span');
+    probe.setAttribute('data-aglaunch-ui', '1');
+    probe.setAttribute('data-aglaunch-skip', '1');
+    probe.style.cssText = 'position:fixed;width:0;height:0;overflow:hidden;pointer-events:none;visibility:hidden;';
+    probe.style[prop] = cssVal;
+    try {
+      hostEl.appendChild(probe);
+      return window.getComputedStyle(probe)[prop] || '';
+    } catch (_) {
+      return '';
+    } finally {
+      if (probe.parentNode) probe.parentNode.removeChild(probe);
+    }
+  }
+
+  function sampleInactiveHoverFromStylesheets(inactiveBtn, sidebarRoot, sidebarBg) {
+    if (!inactiveBtn || !inactiveBtn.matches || !document.styleSheets) return {};
+    let matchedBgRaw = '';
+    let matchedFgRaw = '';
+    const hostEl = inactiveBtn.parentElement || sidebarRoot;
+
+    const testMatch = (sel) => {
+      const cleaned = stripHoverFromSelector(sel);
+      if (!cleaned) return false;
+      try {
+        return inactiveBtn.matches(cleaned);
+      } catch (_) {
+        return false;
+      }
+    };
+
+    const walkRules = (ruleList, parentSel, inHover, depth) => {
+      if (!ruleList || depth > 8) return;
+      for (let i = 0; i < ruleList.length; i++) {
+        const rule = ruleList[i];
+        if (!rule) continue;
+        // Skip our own injected stylesheets
+        if (rule.selectorText && rule.selectorText.includes('data-aglaunch-')) continue;
+
+        if (typeof rule.conditionText === 'string') {
+          if (rule.media && window.matchMedia) {
+            try {
+              if (!window.matchMedia(rule.conditionText).matches) continue;
+            } catch (_) {}
+          } else if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && rule.type === 12) {
+            try {
+              if (!CSS.supports(rule.conditionText)) continue;
+            } catch (_) {}
+          }
+          if (rule.cssRules) walkRules(rule.cssRules, parentSel, inHover, depth + 1);
+          continue;
+        }
+
+        if (typeof rule.selectorText === 'string') {
+          const fullSel = combineNestedSelector(parentSel, rule.selectorText);
+          const nowInHover = inHover || Boolean(stripHoverFromSelector(fullSel));
+          if (nowInHover && rule.style) {
+            const bgVal = rule.style.backgroundColor;
+            const fgVal = rule.style.color;
+            if ((bgVal || fgVal) && testMatch(fullSel)) {
+              if (bgVal && bgVal !== 'transparent' && bgVal !== 'initial' && bgVal !== 'inherit') {
+                matchedBgRaw = bgVal;
+              }
+              if (fgVal && fgVal !== 'inherit' && fgVal !== 'initial') {
+                matchedFgRaw = fgVal;
+              }
+            }
+          }
+          if (rule.cssRules && rule.cssRules.length > 0) {
+            walkRules(rule.cssRules, fullSel, nowInHover, depth + 1);
+          }
+          continue;
+        }
+
+        // CSSNestedDeclarations inside @media (hover: hover) nested under a CSSStyleRule (Tailwind v4)
+        if (rule.style && inHover && parentSel) {
+          const bgVal = rule.style.backgroundColor;
+          const fgVal = rule.style.color;
+          if ((bgVal || fgVal) && testMatch(parentSel)) {
+            if (bgVal && bgVal !== 'transparent' && bgVal !== 'initial' && bgVal !== 'inherit') {
+              matchedBgRaw = bgVal;
+            }
+            if (fgVal && fgVal !== 'inherit' && fgVal !== 'initial') {
+              matchedFgRaw = fgVal;
+            }
+          }
+          continue;
+        }
+
+        if (rule.cssRules && rule.cssRules.length > 0) {
+          walkRules(rule.cssRules, parentSel, inHover, depth + 1);
+        }
+      }
+    };
+
+    const sheets = document.styleSheets;
+    for (let s = 0; s < sheets.length; s++) {
+      const sheet = sheets[s];
+      if (!sheet) continue;
+      if (sheet.ownerNode && sheet.ownerNode.id === STYLE_ID) continue;
+      let rules = null;
+      try { rules = sheet.cssRules; } catch (_) {}
+      if (rules) walkRules(rules, '', false, 0);
+    }
+
+    const out = {};
+    if (matchedBgRaw) {
+      const resolvedBg = resolveCssValueOnSidebar(hostEl, 'backgroundColor', matchedBgRaw);
+      if (isDistinctMenuHoverBg(resolvedBg, '', sidebarBg)) {
+        out.hoverBg = resolvedBg;
+      }
+    }
+    if (matchedFgRaw) {
+      const resolvedFg = resolveCssValueOnSidebar(hostEl, 'color', matchedFgRaw);
+      if (resolvedFg) out.hoverFg = resolvedFg;
+    }
+    return out;
+  }
+
+  function observeSidebarHoverStyle(sidebarRoot) {
+    if (!sidebarRoot || sidebarRoot.getAttribute('data-aglaunch-sidebar-hover-watched') === '1') return;
+    sidebarRoot.setAttribute('data-aglaunch-sidebar-hover-watched', '1');
+    let sampleTimer = null;
+
+    const sampleHoveredTab = (btn, allowScheduleSettled) => {
+      if (!isLauncherTabActive || !btn || !btn.isConnected || !sidebarRoot.isConnected || !window.getComputedStyle) return;
+      if (btn.getAttribute('data-aglaunch-prev-active-tab') === '1') return;
+      if (!(btn.matches && btn.matches(':hover'))) return;
+
+      const sidebarBg = getMenuSurfaceBg(sidebarRoot);
+      const cs = window.getComputedStyle(btn);
+      const bg = cs.backgroundColor;
+      if (isDistinctMenuHoverBg(bg, '', sidebarBg)) {
+        const raw = { hoverBg: bg, hoverFg: cs.color };
+        const span = btn.querySelector && btn.querySelector('span');
+        if (span) {
+          const scs = window.getComputedStyle(span);
+          if (scs && scs.color) raw.hoverFg = scs.color;
+        }
+        const svg = btn.querySelector && btn.querySelector('svg');
+        if (svg) {
+          const svgCs = window.getComputedStyle(svg);
+          if (svgCs && svgCs.color) raw.hoverSvgFg = svgCs.color;
+        }
+        const sanitized = sanitizeSidebarNavStyleTokens(raw);
+        if (sanitized.hoverBg) {
+          const key = getAppMenuHoverCacheKey(sidebarRoot);
+          sampledSidebarNavStyles[key] = Object.assign({}, sampledSidebarNavStyles[key] || {}, sanitized);
+          if (activeNavItem && activeNavItem.isConnected) {
+            applySidebarNavStyles(activeNavItem, sidebarRoot, sampledSidebarNavStyles[key]);
+          }
+        }
+      }
+      if (allowScheduleSettled) {
+        const durMs = parseCssDurationMs(cs.transitionDuration);
+        if (durMs > 20) {
+          if (sampleTimer) clearTimeout(sampleTimer);
+          sampleTimer = setTimeout(() => {
+            sampleTimer = null;
+            sampleHoveredTab(btn, false);
+          }, Math.min(260, Math.ceil(durMs) + 30));
+        }
+      }
+    };
+
+    sidebarRoot.addEventListener('pointerover', (ev) => {
+      if (!isLauncherTabActive) return;
+      const target = ev && ev.target;
+      if (!target || target.nodeType !== 1 || !target.closest) return;
+      const btn = target.closest('[data-aglaunch-native-tab="1"]');
+      if (!btn || btn.getAttribute('data-aglaunch-prev-active-tab') === '1') return;
+      requestAnimationFrame(() => sampleHoveredTab(btn, true));
+    }, true);
+  }
+
+  function sampleSidebarNavStyles(sidebarRoot) {
+    if (!sidebarRoot || !window.getComputedStyle) return {};
+    const cacheKey = getAppMenuHoverCacheKey(sidebarRoot);
+    const sidebarBg = getMenuSurfaceBg(sidebarRoot);
+    const isSuppressed = Boolean(sidebarRoot.closest && sidebarRoot.closest('[data-aglaunch-settings-active="1"]'));
+
+    const knownContainers = new Set();
+    const candidates = sidebarRoot.querySelectorAll('button, [role="tab"], [role="menuitem"], a, li, div[tabindex]');
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (!el || el.closest(`[data-aglaunch-ui], [${NAV_ATTR}="1"]`)) continue;
+      if (!isKnownSettingsTabLabel(normalizeLabelText(el.textContent))) continue;
+      let parent = el.parentElement;
+      for (let d = 0; d < 2 && parent && parent !== sidebarRoot; d++) {
+        if (parent.tagName === 'LI' || parent.children.length === 1) {
+          parent = parent.parentElement;
+        } else {
+          break;
+        }
+      }
+      if (parent && sidebarRoot.contains(parent)) {
+        knownContainers.add(parent);
+      }
+    }
+
+    const nativeBtns = [];
+    const seen = new Set();
+    const collectBtn = (el) => {
+      if (!el || el.closest(`[data-aglaunch-ui], [${NAV_ATTR}="1"]`)) return;
+      const btn = resolveSettingsNavTarget(el);
+      if (!btn || seen.has(btn) || btn.closest(`[data-aglaunch-ui], [${NAV_ATTR}="1"]`)) return;
+      seen.add(btn);
+      btn.setAttribute('data-aglaunch-native-tab', '1');
+      nativeBtns.push(btn);
+    };
+
+    knownContainers.forEach((container) => {
+      const children = container.children || [];
+      for (let i = 0; i < children.length; i++) {
+        const ch = children[i];
+        if (!ch || ch.hasAttribute(NAV_ATTR) || ch.closest('[data-aglaunch-ui]')) continue;
+        const target = resolveSettingsNavTarget(ch);
+        if (target && (target.matches('button, [role="tab"], [role="menuitem"], a, div[tabindex]') || isKnownSettingsTabLabel(normalizeLabelText(ch.textContent)))) {
+          collectBtn(target);
+        }
+      }
+    });
+    if (nativeBtns.length === 0) {
+      for (let i = 0; i < candidates.length; i++) {
+        if (isKnownSettingsTabLabel(normalizeLabelText(candidates[i].textContent))) {
+          collectBtn(candidates[i]);
+        }
+      }
+    }
+
+    observeSidebarHoverStyle(sidebarRoot);
+
+    if (isSuppressed) {
+      return sampledSidebarNavStyles[cacheKey] || {};
+    }
+
+    let activeBtn = null;
+    let activeBgHit = null;
+    let hoveredActiveBtn = null;
+    let hoveredBgHit = null;
+    let inactiveBtn = null;
+
+    for (let i = 0; i < nativeBtns.length; i++) {
+      const btn = nativeBtns[i];
+      btn.removeAttribute('data-aglaunch-prev-active-tab');
+      const isHovered = Boolean(btn.matches && btn.matches(':hover'));
+      const explicitSel = hasExplicitSelectedAttr(btn);
+      const bgHit = findDistinctElementBg(btn, sidebarBg);
+
+      if (explicitSel) {
+        activeBtn = btn;
+        if (bgHit) activeBgHit = bgHit;
+      } else if (bgHit) {
+        if (!isHovered && !activeBtn) {
+          activeBtn = btn;
+          activeBgHit = bgHit;
+        } else if (isHovered && !hoveredActiveBtn) {
+          hoveredActiveBtn = btn;
+          hoveredBgHit = bgHit;
+        }
+      } else if (!isHovered && !inactiveBtn) {
+        inactiveBtn = btn;
+      }
+    }
+
+    if (!activeBtn && hoveredActiveBtn) {
+      activeBtn = hoveredActiveBtn;
+      activeBgHit = hoveredBgHit;
+    }
+
+    const prev = sampledSidebarNavStyles[cacheKey] || {};
+    const raw = {};
+    if (activeBtn) {
+      activeBtn.setAttribute('data-aglaunch-prev-active-tab', '1');
+      const cs = window.getComputedStyle(activeBtn);
+      if (activeBgHit && activeBgHit.bg) {
+        raw.activeBg = activeBgHit.bg;
+        if (activeBgHit.radius) raw.activeRadius = activeBgHit.radius;
+        if (activeBgHit.shadow) raw.activeShadow = activeBgHit.shadow;
+      }
+      raw.activeFg = cs.color;
+      raw.activeWeight = cs.fontWeight;
+      if (!raw.activeRadius && cs.borderRadius) raw.activeRadius = cs.borderRadius;
+      const span = activeBtn.querySelector && activeBtn.querySelector('span');
+      if (span) {
+        const scs = window.getComputedStyle(span);
+        if (scs && scs.color) raw.activeFg = scs.color;
+        if (scs && scs.fontWeight) raw.activeWeight = scs.fontWeight;
+      }
+    }
+    if (inactiveBtn) {
+      const ics = window.getComputedStyle(inactiveBtn);
+      raw.inactiveFg = ics.color;
+      raw.inactiveWeight = ics.fontWeight;
+      const span = inactiveBtn.querySelector && inactiveBtn.querySelector('span');
+      if (span) {
+        const scs = window.getComputedStyle(span);
+        if (scs && scs.color) raw.inactiveFg = scs.color;
+        if (scs && scs.fontWeight) raw.inactiveWeight = scs.fontWeight;
+      }
+      const svg = inactiveBtn.querySelector && inactiveBtn.querySelector('svg');
+      if (svg) {
+        const svgCs = window.getComputedStyle(svg);
+        if (svgCs && svgCs.color) raw.inactiveSvgFg = svgCs.color;
+      }
+      if (!prev.hoverBg) {
+        const ssHover = sampleInactiveHoverFromStylesheets(inactiveBtn, sidebarRoot, sidebarBg);
+        if (ssHover.hoverBg) raw.hoverBg = ssHover.hoverBg;
+        if (ssHover.hoverFg) raw.hoverFg = ssHover.hoverFg;
+      }
+    }
+
+    const sanitized = sanitizeSidebarNavStyleTokens(raw);
+    const merged = Object.assign({}, prev, sanitized);
+    if (Object.keys(merged).length > 0) {
+      sampledSidebarNavStyles[cacheKey] = merged;
+    }
+    return merged;
+  }
+
+  function applySidebarNavStyles(navItem, sidebarRoot, navStyles) {
+    if (!navItem || !navItem.style) return;
+    const hostRoot = sidebarRoot || navItem.parentElement;
+    const cacheKey = getAppMenuHoverCacheKey(hostRoot);
+    const styles = (navStyles && Object.keys(navStyles).length > 0)
+      ? navStyles
+      : (sampledSidebarNavStyles[cacheKey] || {});
+    const isThemeActive = Boolean(document.documentElement && document.documentElement.getAttribute('data-aglaunch-theme-active') === '1');
+    const isDark = detectMenuDark(hostRoot);
+    const fallback = resolveFallbackSidebarNavColors(isDark, isThemeActive);
+
+    const activeBg = styles.activeBg || fallback.activeBg;
+    const activeFg = styles.activeFg || fallback.activeFg;
+    const activeWeight = styles.activeWeight || fallback.activeWeight;
+
+    navItem.style.setProperty('--agl-nav-active-bg', activeBg);
+    navItem.style.setProperty('--agl-nav-active-fg', activeFg);
+    navItem.style.setProperty('--agl-nav-active-weight', activeWeight);
+    if (styles.activeShadow) {
+      navItem.style.setProperty('--agl-nav-active-shadow', styles.activeShadow);
+    } else {
+      navItem.style.removeProperty('--agl-nav-active-shadow');
+    }
+
+    const navTarget = resolveSettingsNavTarget(navItem);
+    if (navTarget) {
+      navTarget.setAttribute('data-aglaunch-nav-target', '1');
+      const restRadius = (window.getComputedStyle && navTarget.isConnected)
+        ? parseFloat(window.getComputedStyle(navTarget).borderRadius) || 0
+        : 0;
+      if (restRadius <= 0) {
+        navTarget.setAttribute('data-aglaunch-nav-fallback-radius', '1');
+        if (styles.activeRadius) {
+          navItem.style.setProperty('--agl-nav-active-radius', styles.activeRadius);
+        } else {
+          navItem.style.removeProperty('--agl-nav-active-radius');
+        }
+      } else {
+        navTarget.removeAttribute('data-aglaunch-nav-fallback-radius');
+        navItem.style.removeProperty('--agl-nav-active-radius');
+      }
+    }
+
+    if (sidebarRoot && sidebarRoot.style) {
+      const hoverBg = styles.hoverBg || (
+        isThemeActive
+          ? 'var(--aglt-hover-bg)'
+          : deriveSofterHoverBg(activeBg, getMenuSurfaceBg(hostRoot), isDark)
+      );
+      sidebarRoot.style.setProperty('--agl-nav-hover-bg', hoverBg);
+
+      const effectiveHoverFg = styles.hoverFg || styles.inactiveFg || '';
+      const effectiveHoverSvgFg = styles.hoverSvgFg || styles.hoverFg || styles.inactiveSvgFg || styles.inactiveFg || '';
+      if (effectiveHoverFg) {
+        sidebarRoot.setAttribute('data-aglaunch-nav-has-hover-fg', '1');
+        sidebarRoot.style.setProperty('--agl-nav-hover-fg', effectiveHoverFg);
+        if (effectiveHoverSvgFg) {
+          sidebarRoot.style.setProperty('--agl-nav-hover-svg-fg', effectiveHoverSvgFg);
+        } else {
+          sidebarRoot.style.removeProperty('--agl-nav-hover-svg-fg');
+        }
+      } else {
+        sidebarRoot.removeAttribute('data-aglaunch-nav-has-hover-fg');
+      }
+
+      if (styles.inactiveFg) {
+        sidebarRoot.setAttribute('data-aglaunch-nav-has-inactive', '1');
+        sidebarRoot.style.setProperty('--agl-nav-inactive-fg', styles.inactiveFg);
+        if (styles.inactiveWeight) {
+          sidebarRoot.style.setProperty('--agl-nav-inactive-weight', styles.inactiveWeight);
+        } else {
+          sidebarRoot.style.removeProperty('--agl-nav-inactive-weight');
+        }
+        if (styles.inactiveSvgFg) {
+          sidebarRoot.style.setProperty('--agl-nav-inactive-svg-fg', styles.inactiveSvgFg);
+        } else {
+          sidebarRoot.style.removeProperty('--agl-nav-inactive-svg-fg');
+        }
+      } else {
+        sidebarRoot.removeAttribute('data-aglaunch-nav-has-inactive');
+      }
+    }
+  }
+
   function findSettingsContextInRoot(root) {
     if (!root) return null;
     const rect = root.getBoundingClientRect();
@@ -1485,78 +2237,75 @@
     // Bounded text prefix scan (never serialize an entire multi-MB chat <main> tree via root.textContent).
     const text = getBoundedRootText(root, 1800);
     const looksLikeSettings = (text.includes('设置') || text.includes('Settings')) &&
-      (text.includes('浏览器') || text.includes('Browser')) &&
+      (text.includes('系统通知') || text.includes('Notifications') || text.includes('浏览器') || text.includes('Browser')) &&
       (text.includes('外观') || text.includes('Appearance') || text.includes('常规') || text.includes('General'));
     if (!looksLikeSettings) return null;
 
     const candidates = root.querySelectorAll('button, [role="tab"], [role="menuitem"], a, li, div[tabindex]');
-    for (let j = 0; j < candidates.length; j++) {
-      const el = candidates[j];
-      if (el.closest('[data-aglaunch-ui]')) continue;
-      const label = normalizeLabelText(el.textContent);
-      if (!isBrowserTabLabel(label)) continue;
+    const findAnchorMatch = (matcher) => {
+      for (let j = 0; j < candidates.length; j++) {
+        const el = candidates[j];
+        if (el.closest('[data-aglaunch-ui]')) continue;
+        const label = normalizeLabelText(el.textContent);
+        if (!matcher(label)) continue;
 
-      const r = el.getBoundingClientRect();
-      if (r.width <= 0 || r.height <= 0) continue;
-      if (r.left - rect.left > rect.width * 0.45 || r.width > rect.width * 0.48) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (r.left - rect.left > rect.width * 0.45 || r.width > rect.width * 0.48) continue;
 
-      let navItem = el;
-      let navContainer = el.parentElement;
-      for (let depth = 0; depth < 2 && navContainer && navContainer !== root; depth++) {
-        if (navContainer.tagName === 'LI' || navContainer.children.length === 1) {
-          navItem = navContainer;
-          navContainer = navContainer.parentElement;
-        } else {
-          break;
-        }
-      }
-      if (!navContainer || navContainer === root) continue;
-
-      let siblingTabs = 0;
-      let inactiveSibling = null;
-      let activeBg = '';
-      let activeColor = '';
-      const children = navContainer.children;
-      for (let k = 0; k < children.length; k++) {
-        const ch = children[k];
-        if (ch.hasAttribute(NAV_ATTR)) continue;
-        const t = normalizeLabelText(ch.textContent);
-        if (isKnownSettingsTabLabel(t)) {
-          siblingTabs++;
-          const targetBtn = ch.matches('button, [role="tab"], a') ? ch : (ch.querySelector('button, [role="tab"], a') || ch);
-          const cs = getComputedStyle(targetBtn);
-          const isSelected = targetBtn.getAttribute('aria-selected') === 'true' ||
-            targetBtn.getAttribute('aria-current') === 'page' ||
-            targetBtn.getAttribute('data-state') === 'active' ||
-            (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent');
-          if (isSelected) {
-            if (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') {
-              activeBg = cs.backgroundColor;
-            }
-            activeColor = cs.color || '';
-          } else if (!inactiveSibling) {
-            inactiveSibling = ch;
+        let navItem = el;
+        let navContainer = el.parentElement;
+        for (let depth = 0; depth < 2 && navContainer && navContainer !== root; depth++) {
+          if (navContainer.tagName === 'LI' || navContainer.children.length === 1) {
+            navItem = navContainer;
+            navContainer = navContainer.parentElement;
+          } else {
+            break;
           }
         }
+        if (!navContainer || navContainer === root) continue;
+
+        const navSurfaceBg = getMenuSurfaceBg(navContainer);
+        let siblingTabs = 0;
+        let inactiveSibling = null;
+        const children = navContainer.children;
+        for (let k = 0; k < children.length; k++) {
+          const ch = children[k];
+          if (ch.hasAttribute(NAV_ATTR)) continue;
+          const t = normalizeLabelText(ch.textContent);
+          if (isKnownSettingsTabLabel(t)) {
+            siblingTabs++;
+            const targetBtn = resolveSettingsNavTarget(ch);
+            const cs = getComputedStyle(targetBtn);
+            const isSelected = isSettingsNavItemSelected(targetBtn, cs, navSurfaceBg);
+            if (!isSelected && !inactiveSibling) {
+              inactiveSibling = ch;
+            }
+          }
+        }
+
+        if (siblingTabs < 2) continue;
+
+        const layout = findSidebarAndContentHost(root, navContainer, rect);
+        if (!layout || !layout.contentHost) continue;
+
+        const sidebarRoot = layout.sidebarRoot || navContainer;
+        const navStyles = sampleSidebarNavStyles(sidebarRoot);
+
+        return {
+          dialog: root,
+          sidebarRoot,
+          navContainer,
+          anchorNavItem: navItem,
+          templateSibling: inactiveSibling || navItem,
+          contentHost: layout.contentHost,
+          navStyles
+        };
       }
+      return null;
+    };
 
-      if (siblingTabs < 2) continue;
-
-      const layout = findSidebarAndContentHost(root, navContainer, rect);
-      if (!layout || !layout.contentHost) continue;
-
-      return {
-        dialog: root,
-        sidebarRoot: layout.sidebarRoot || navContainer,
-        navContainer,
-        browserNavItem: navItem,
-        templateSibling: inactiveSibling || navItem,
-        contentHost: layout.contentHost,
-        activeBg,
-        activeColor
-      };
-    }
-    return null;
+    return findAnchorMatch(isNotificationsTabLabel) || findAnchorMatch(isBrowserTabLabel);
   }
 
   function findSettingsContext() {
@@ -1754,22 +2503,36 @@
     return svg;
   }
 
-  function buildNavItemFromTemplate(templateItem, activeBg, activeColor) {
+  function buildNavItemFromTemplate(templateItem, navStyles, sidebarRoot) {
     const clone = templateItem.cloneNode(true);
     clone.setAttribute(NAV_ATTR, '1');
     clone.setAttribute('data-aglaunch-ui', 'settings-nav-item');
     clone.setAttribute('data-aglaunch-skip', '1');
     clone.removeAttribute('id');
     clone.removeAttribute('aria-current');
+    clone.removeAttribute('data-active');
+    clone.removeAttribute('data-aglaunch-native-tab');
     if (clone.getAttribute('aria-selected') === 'true') {
       clone.setAttribute('aria-selected', 'false');
     }
     if (clone.getAttribute('data-state') === 'active') {
       clone.setAttribute('data-state', 'inactive');
     }
+    const staleChildren = clone.querySelectorAll('[aria-current], [aria-selected="true"], [data-state="active"], [data-active], [data-aglaunch-native-tab]');
+    for (let i = 0; i < staleChildren.length; i++) {
+      const ch = staleChildren[i];
+      ch.removeAttribute('aria-current');
+      ch.removeAttribute('data-active');
+      ch.removeAttribute('data-aglaunch-native-tab');
+      if (ch.getAttribute('aria-selected') === 'true') ch.setAttribute('aria-selected', 'false');
+      if (ch.getAttribute('data-state') === 'active') ch.setAttribute('data-state', 'inactive');
+    }
 
-    if (activeBg) clone.style.setProperty('--agl-nav-active-bg', activeBg);
-    if (activeColor) clone.style.setProperty('--agl-nav-active-fg', activeColor);
+    const navTarget = resolveSettingsNavTarget(clone);
+    if (navTarget) {
+      navTarget.setAttribute('data-aglaunch-nav-target', '1');
+    }
+    applySidebarNavStyles(clone, sidebarRoot, navStyles);
 
     const oldSvg = clone.querySelector('svg');
     if (oldSvg && oldSvg.parentNode) {
@@ -2783,6 +3546,9 @@
       activePane.setAttribute('data-theme', polarity);
     }
     applyNativeSettingsTokens(activePane, polarity);
+    if (activeNavItem && activeNavItem.isConnected) {
+      applySidebarNavStyles(activeNavItem, activeSidebarRoot);
+    }
 
     const setText = (el, val) => {
       const next = val == null ? '' : String(val);
@@ -2812,7 +3578,7 @@
     r.i18nAutoSwitch.disabled = !state.i18n.enabled;
 
     setText(r.dictCacheRow.label, s.dictCacheLabel);
-    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || '2.41.3.0', state.meta.cacheCount || 0));
+    setText(r.dictCacheRow.sub, s.dictCacheSub(state.meta.dictVersion || FALLBACK_VERSION, state.meta.cacheCount || 0));
     setText(r.clearCacheBtn, s.clearCache);
     setText(r.exportDictBtn, s.exportDict);
 
@@ -3056,7 +3822,7 @@
     // Section 3: General
     setText(r.genSecTitle, s.generalSection);
     setText(r.configRow.label, s.configDirLabel);
-    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || '2.41.3.0'));
+    setText(r.configRow.sub, 'AntigravityZH v' + (state.meta.dictVersion || state.meta.launcherVersion || FALLBACK_VERSION));
     setText(r.openDirBtn, s.openConfigDir);
     setText(r.homepageBtn, s.homepage);
   }
@@ -3161,6 +3927,13 @@
 
     const polarity = detectThemeDark() ? 'dark' : 'light';
     const raw = {};
+    const visCache = new Map();
+    const getVisCached = (el) => {
+      if (visCache.has(el)) return visCache.get(el);
+      const v = isVisibleNativeNode(el);
+      visCache.set(el, v);
+      return v;
+    };
 
     // 1. Sample native page heading (h1 / h2)
     let titleEl = null;
@@ -3168,7 +3941,7 @@
     const headings = contentHost.querySelectorAll('h1, h2');
     for (let i = 0; i < headings.length; i++) {
       const h = headings[i];
-      const vis = isVisibleNativeNode(h);
+      const vis = getVisCached(h);
       if (!vis) continue;
       const txt = normalizeLabelText(h.textContent);
       if (!txt || txt.length > 48) continue;
@@ -3186,7 +3959,7 @@
       }
     }
 
-    const nextSibVis = titleEl && titleEl.nextElementSibling ? isVisibleNativeNode(titleEl.nextElementSibling) : null;
+    const nextSibVis = titleEl && titleEl.nextElementSibling ? getVisCached(titleEl.nextElementSibling) : null;
     if (nextSibVis) {
       const subEl = titleEl.nextElementSibling;
       const subTxt = normalizeLabelText(subEl.textContent);
@@ -3209,7 +3982,7 @@
     const candidates = contentHost.querySelectorAll('div, section');
     for (let i = 0; i < candidates.length; i++) {
       const el = candidates[i];
-      const vis = isVisibleNativeNode(el);
+      const vis = getVisCached(el);
       if (!vis) continue;
       const r = vis.rect;
       if (r.width < Math.max(240, hostInnerRect.width * 0.42) || r.width > hostInnerRect.width + 2) continue;
@@ -3258,7 +4031,7 @@
       const findSectionHeading = () => {
         const inspectHeading = (el) => {
           if (!el || el === titleEl) return null;
-          const vis = isVisibleNativeNode(el);
+          const vis = getVisCached(el);
           if (!vis) return null;
           if (titleEl && (el.contains(titleEl) || titleEl.contains(el))) return null;
           if (el.contains(groupEl) || groupEl.contains(el)) return null;
@@ -3317,12 +4090,12 @@
 
       // Sample first row padding, divider, label & description typography inside groupEl
       const rows = groupEl.children;
-      const r0Vis = rows.length >= 1 ? isVisibleNativeNode(rows[0]) : null;
+      const r0Vis = rows.length >= 1 ? getVisCached(rows[0]) : null;
       if (r0Vis) {
         const r0Cs = r0Vis.cs;
         raw.rowPadX = r0Cs.paddingLeft;
         raw.rowPadY = r0Cs.paddingTop;
-        const r1Vis = rows.length >= 2 ? isVisibleNativeNode(rows[1]) : null;
+        const r1Vis = rows.length >= 2 ? getVisCached(rows[1]) : null;
         if (r1Vis) {
           const r1Cs = r1Vis.cs;
           if ((parsePxNumber(r1Cs.borderTopWidth) || 0) >= 0.5 && r1Cs.borderTopStyle !== 'none') {
@@ -3404,13 +4177,6 @@
     // 3. Sample neutral native segmented controls (e.g. "排队发送 | 立即发送" / "Enter | Ctrl+Enter")
     // Strictly rejects chromatic/blue option chip groups on other Settings tabs so they never pollute Launcher segmented pills.
     const segButtonsSet = new Set();
-    const visCache = new Map();
-    const getVisCached = (el) => {
-      if (visCache.has(el)) return visCache.get(el);
-      const v = isVisibleNativeNode(el);
-      visCache.set(el, v);
-      return v;
-    };
     const allBtns = Array.from(contentHost.querySelectorAll('button')).filter((b) => Boolean(getVisCached(b)));
 
     const findNativeSegmentedControl = () => {
@@ -3619,7 +4385,7 @@
         raw.swH = h + 'px';
         raw.swRadius = swCs.borderTopLeftRadius;
         const thumbEl = sw.querySelector('span, div');
-        const thumbVis = thumbEl ? isVisibleNativeNode(thumbEl) : null;
+        const thumbVis = thumbEl ? getVisCached(thumbEl) : null;
         if (thumbVis) {
           const tr = thumbVis.rect;
           const tCs = thumbVis.cs;
@@ -3645,7 +4411,7 @@
     const sliders = contentHost.querySelectorAll('[role="slider"], input[type="range"]');
     for (let i = 0; i < sliders.length; i++) {
       const sl = sliders[i];
-      const slVis = isVisibleNativeNode(sl);
+      const slVis = getVisCached(sl);
       if (!slVis) continue;
       const isOpaqueBg = (c) => Boolean(c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)');
       let sliderRoot = sl;
@@ -3671,7 +4437,7 @@
           for (let j = 0; j < parts.length; j++) {
             const pt = parts[j];
             if (pt === sl) continue;
-            const ptVis = isVisibleNativeNode(pt);
+            const ptVis = getVisCached(pt);
             if (!ptVis) continue;
             const ptr = ptVis.rect;
             const ptCs = ptVis.cs;
@@ -3681,7 +4447,7 @@
                 raw.sliderTrackBg = ptCs.backgroundColor;
               }
               const fillChild = pt.firstElementChild;
-              const fillVis = fillChild ? isVisibleNativeNode(fillChild) : null;
+              const fillVis = fillChild ? getVisCached(fillChild) : null;
               if (fillVis) {
                 const fCs = fillVis.cs;
                 if (isOpaqueBg(fCs.backgroundColor) && !raw.sliderFill) {
@@ -3700,7 +4466,7 @@
 
       const rootRect = sliderRoot === sl ? slVis.rect : sliderRoot.getBoundingClientRect();
       const valSib = sliderRoot.nextElementSibling;
-      const valVis = valSib ? isVisibleNativeNode(valSib) : null;
+      const valVis = valSib ? getVisCached(valSib) : null;
       if (valVis) {
         const vTxt = normalizeLabelText(valSib.textContent);
         if (vTxt && vTxt.length <= 12 && /\d/.test(vTxt)) {
@@ -3873,9 +4639,15 @@
 
   function activateLauncherTab(skipSample) {
     if (!activeDialog || !activeNavItem || !activePane) return;
-    // Sample live native Settings layout/typography/colors right BEFORE hiding the native pane.
-    if (skipSample !== true && !isLauncherTabActive && activeContentHost) {
-      sampleNativeSettingsStyles(activeContentHost);
+    // Sample live native Settings layout/typography/colors & sidebar active tab styles right BEFORE hiding native state.
+    if (!isLauncherTabActive) {
+      if (skipSample !== true && activeContentHost) {
+        sampleNativeSettingsStyles(activeContentHost);
+      }
+      if (activeSidebarRoot) {
+        const liveNavStyles = sampleSidebarNavStyles(activeSidebarRoot);
+        applySidebarNavStyles(activeNavItem, activeSidebarRoot, liveNavStyles);
+      }
     }
     isLauncherTabActive = true;
     activeDialog.setAttribute('data-aglaunch-settings-active', '1');
@@ -3892,6 +4664,12 @@
     isLauncherTabActive = false;
     if (activeDialog && activeDialog.isConnected) {
       activeDialog.removeAttribute('data-aglaunch-settings-active');
+    }
+    if (activeSidebarRoot && activeSidebarRoot.isConnected) {
+      const prevTabs = activeSidebarRoot.querySelectorAll('[data-aglaunch-prev-active-tab]');
+      for (let i = 0; i < prevTabs.length; i++) {
+        prevTabs[i].removeAttribute('data-aglaunch-prev-active-tab');
+      }
     }
     if (activeNavItem && activeNavItem.isConnected) {
       activeNavItem.removeAttribute('data-active');
@@ -4015,7 +4793,7 @@
 
     ensureStyles();
 
-    const { dialog, sidebarRoot, navContainer, browserNavItem, templateSibling, contentHost, activeBg, activeColor } = ctx;
+    const { dialog, sidebarRoot, navContainer, anchorNavItem, templateSibling, contentHost, navStyles } = ctx;
     if (activeDialog && activeDialog !== dialog) {
       resetSettingsSession();
     }
@@ -4045,13 +4823,14 @@
       }, true);
     }
 
-    let navItem = navContainer.querySelector(`[${NAV_ATTR}="1"]`);
+    let navItem = dialog.querySelector(`[${NAV_ATTR}="1"]`);
     if (!navItem) {
-      navItem = buildNavItemFromTemplate(templateSibling, activeBg, activeColor);
-      browserNavItem.parentNode.insertBefore(navItem, browserNavItem.nextSibling);
-    } else if (navItem.previousElementSibling !== browserNavItem) {
-      browserNavItem.parentNode.insertBefore(navItem, browserNavItem.nextSibling);
+      navItem = buildNavItemFromTemplate(templateSibling, navStyles, activeSidebarRoot);
+      anchorNavItem.parentNode.insertBefore(navItem, anchorNavItem.nextSibling);
+    } else if (navItem.parentNode !== anchorNavItem.parentNode || navItem.previousElementSibling !== anchorNavItem) {
+      anchorNavItem.parentNode.insertBefore(navItem, anchorNavItem.nextSibling);
     }
+    applySidebarNavStyles(navItem, activeSidebarRoot, navStyles);
     activeNavItem = navItem;
 
     let pane = contentHost.querySelector('#' + PANE_ID);
@@ -4197,12 +4976,309 @@
   function menuScopeHasVersion(row, root) {
     let scope = row.parentElement;
     for (let depth = 0; scope && depth < 4; depth++) {
-      const txt = (scope.textContent || '').slice(0, 600);
+      const txt = getBoundedRootText(scope, 600);
       if (APP_MENU_VER_ANY_RE.test(txt)) return true;
       if (scope === root) break;
       scope = scope.parentElement;
     }
     return false;
+  }
+
+  function resolveAppMenuRowTarget(row) {
+    if (!row) return null;
+    if (row.matches && row.matches(APP_MENU_ROW_SEL)) return row;
+    const inner = row.querySelector ? row.querySelector(APP_MENU_ROW_SEL) : null;
+    if (inner) return inner;
+    if (row.childElementCount === 1 && row.firstElementChild && window.getComputedStyle) {
+      const rowCs = window.getComputedStyle(row);
+      const childCs = window.getComputedStyle(row.firstElementChild);
+      const rowRad = parseFloat(rowCs.borderRadius) || 0;
+      const childRad = parseFloat(childCs.borderRadius) || 0;
+      if (childCs.display !== 'inline' && childRad > 0 && rowRad <= 0) {
+        return row.firstElementChild;
+      }
+    }
+    return row;
+  }
+
+  function getMenuSurfaceBg(root) {
+    if (!root || !window.getComputedStyle) return '';
+    let cur = root;
+    for (let depth = 0; cur && depth < 4; depth++) {
+      const bg = window.getComputedStyle(cur).backgroundColor;
+      const rgb = parseSimpleRgb(bg);
+      if (rgb && rgb.a > 0.3) return bg;
+      cur = cur.parentElement;
+    }
+    return '';
+  }
+
+  function detectMenuDark(root) {
+    const bg = getMenuSurfaceBg(root);
+    const rgb = parseSimpleRgb(bg);
+    if (rgb && rgb.a > 0.3) {
+      const lum = 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;
+      return lum < 128;
+    }
+    return detectThemeDark();
+  }
+
+  function getAppMenuHoverCacheKey(root) {
+    const pol = detectMenuDark(root) ? 'dark' : 'light';
+    const preset = (state.theme && state.theme.preset) ? String(state.theme.preset) : 'none';
+    return pol + ':' + preset;
+  }
+
+  function applyAppMenuHoverVars(hoverTarget, root, hasRestingRadius) {
+    if (!hoverTarget || !hoverTarget.style) return;
+    const key = getAppMenuHoverCacheKey(root);
+    const sampled = sampledAppMenuHover[key];
+    const isThemeActive = document.documentElement && document.documentElement.getAttribute('data-aglaunch-theme-active') === '1';
+    const isDark = detectMenuDark(root);
+
+    if (sampled && sampled.bg) {
+      hoverTarget.style.setProperty('--agl-appmenu-hover-bg', sampled.bg);
+    } else if (isThemeActive) {
+      hoverTarget.style.setProperty('--agl-appmenu-hover-bg', 'var(--aglt-hover-bg)');
+    } else {
+      hoverTarget.style.setProperty('--agl-appmenu-hover-bg', isDark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.055)');
+    }
+
+    if (sampled && sampled.fg) {
+      hoverTarget.style.setProperty('--agl-appmenu-hover-fg', sampled.fg);
+      hoverTarget.setAttribute('data-aglaunch-appmenu-hover-fg', '1');
+    } else {
+      hoverTarget.style.removeProperty('--agl-appmenu-hover-fg');
+      hoverTarget.removeAttribute('data-aglaunch-appmenu-hover-fg');
+    }
+
+    if (!hasRestingRadius) {
+      hoverTarget.setAttribute('data-aglaunch-appmenu-fallback-radius', '1');
+      if (sampled && sampled.radius) {
+        hoverTarget.style.setProperty('--agl-appmenu-hover-radius', sampled.radius);
+      } else {
+        hoverTarget.style.removeProperty('--agl-appmenu-hover-radius');
+      }
+    } else {
+      hoverTarget.removeAttribute('data-aglaunch-appmenu-fallback-radius');
+      hoverTarget.style.removeProperty('--agl-appmenu-hover-radius');
+    }
+  }
+
+  function observeAppMenuHoverStyle(root, container, updateRow) {
+    if (!root || root.getAttribute('data-aglaunch-menu-hover-watched') === '1') return;
+    root.setAttribute('data-aglaunch-menu-hover-watched', '1');
+    const menuBg = getMenuSurfaceBg(root);
+    const updateTarget = resolveAppMenuRowTarget(updateRow);
+    const restingRowBg = (updateTarget && window.getComputedStyle && !(updateTarget.matches && updateTarget.matches(':hover')))
+      ? window.getComputedStyle(updateTarget).backgroundColor
+      : '';
+    let sampleTimer = null;
+
+    const sampleRow = (rowEl, allowScheduleSettled) => {
+      if (!rowEl || !rowEl.isConnected || !root.isConnected || !window.getComputedStyle) return;
+      const isRowActive = (rowEl.matches && rowEl.matches(':hover')) ||
+        rowEl.hasAttribute('data-highlighted') ||
+        rowEl.getAttribute('data-active') === 'true' ||
+        rowEl.getAttribute('data-active') === '1';
+      if (!isRowActive) return;
+
+      const cs = window.getComputedStyle(rowEl);
+      let bg = cs.backgroundColor;
+      let fg = cs.color;
+      let radius = cs.borderRadius;
+      if (!isDistinctMenuHoverBg(bg, restingRowBg, menuBg) && rowEl.childElementCount === 1 && rowEl.firstElementChild) {
+        const childCs = window.getComputedStyle(rowEl.firstElementChild);
+        if (isDistinctMenuHoverBg(childCs.backgroundColor, restingRowBg, menuBg)) {
+          bg = childCs.backgroundColor;
+          fg = childCs.color;
+          radius = childCs.borderRadius;
+        }
+      }
+      if (isDistinctMenuHoverBg(bg, restingRowBg, menuBg)) {
+        const sanitized = sanitizeAppMenuHoverTokens({ bg, fg, radius });
+        if (sanitized.bg) {
+          const key = getAppMenuHoverCacheKey(root);
+          sampledAppMenuHover[key] = sanitized;
+          const items = root.querySelectorAll('[data-aglaunch-appmenu-item="1"]');
+          for (let i = 0; i < items.length; i++) {
+            const t = resolveAppMenuRowTarget(items[i]);
+            if (t) applyAppMenuHoverVars(t, root, Boolean(t.__aglHasRestingRadius));
+          }
+        }
+      }
+      if (allowScheduleSettled) {
+        const durMs = parseCssDurationMs(cs.transitionDuration);
+        if (durMs > 20) {
+          if (sampleTimer) clearTimeout(sampleTimer);
+          sampleTimer = setTimeout(() => {
+            sampleTimer = null;
+            sampleRow(rowEl, false);
+          }, Math.min(260, Math.ceil(durMs) + 30));
+        }
+      }
+    };
+
+    root.addEventListener('pointerover', (ev) => {
+      const target = ev && ev.target;
+      if (!target || target.nodeType !== 1) return;
+      if (target.closest && target.closest('[data-aglaunch-appmenu-item="1"]')) return;
+      let rowEl = target.closest ? target.closest(APP_MENU_ROW_SEL) : null;
+      if (rowEl && (rowEl === root || !root.contains(rowEl))) rowEl = null;
+      if (!rowEl && container && container.contains(target)) {
+        let cur = target;
+        while (cur && cur.parentElement && cur.parentElement !== container) {
+          cur = cur.parentElement;
+        }
+        if (cur && cur.parentElement === container && cur.getAttribute('data-aglaunch-appmenu-item') !== '1') {
+          const txt = (cur.textContent || '').trim();
+          if (txt && !APP_MENU_VER_ANY_RE.test(txt)) rowEl = cur;
+        }
+      }
+      if (!rowEl || rowEl.getAttribute('data-aglaunch-appmenu-item') === '1') return;
+      requestAnimationFrame(() => sampleRow(rowEl, true));
+    }, true);
+  }
+
+  function bindAppMenuItemHover(item, hoverTarget, root, updateRow) {
+    if (!item || !hoverTarget) return;
+    let isHovered = false;
+    let hoverMode = null; // 'native-hover' | 'data-highlighted' | 'focus' | 'fallback'
+    let prevFocusEl = null;
+    let addedTabIndex = false;
+    const menuBg = getMenuSurfaceBg(root);
+    const updateTarget = resolveAppMenuRowTarget(updateRow);
+    const restingSource = (!(item.matches && item.matches(':hover')) ? hoverTarget : null) ||
+      ((updateTarget && !(updateTarget.matches && updateTarget.matches(':hover'))) ? updateTarget : null) ||
+      hoverTarget;
+    const restingStyle = window.getComputedStyle ? window.getComputedStyle(restingSource) : null;
+    const restingBg = restingStyle ? restingStyle.backgroundColor : '';
+    const restingRadius = restingStyle ? restingStyle.borderRadius : '';
+    const hasRestingRadius = Boolean(restingRadius && parseFloat(restingRadius) > 0);
+    hoverTarget.__aglHasRestingRadius = hasRestingRadius;
+    const itemRestingBg = (item !== hoverTarget && window.getComputedStyle)
+      ? window.getComputedStyle(item).backgroundColor
+      : restingBg;
+
+    const restoreFocusSafely = () => {
+      if (document.activeElement !== hoverTarget) return;
+      if (prevFocusEl && prevFocusEl !== hoverTarget && prevFocusEl.isConnected && root && root.contains(prevFocusEl)) {
+        try { prevFocusEl.focus({ preventScroll: true }); } catch (_) {}
+      } else if (root && root.hasAttribute && root.hasAttribute('tabindex')) {
+        try { root.focus({ preventScroll: true }); } catch (_) {}
+      } else {
+        try { hoverTarget.blur(); } catch (_) {}
+      }
+    };
+
+    const syncVars = () => applyAppMenuHoverVars(hoverTarget, root, hasRestingRadius);
+    syncVars();
+
+    const probeHoverMode = () => {
+      if (!window.getComputedStyle) return 'fallback';
+      const prevTrans = hoverTarget.style.transition;
+      const prevItemTrans = item !== hoverTarget ? item.style.transition : '';
+      hoverTarget.style.transition = 'none';
+      if (item !== hoverTarget) item.style.transition = 'none';
+      try {
+        // 1. Native CSS :hover on target or outer row
+        const curBg = window.getComputedStyle(hoverTarget).backgroundColor;
+        if (isDistinctMenuHoverBg(curBg, restingBg, menuBg)) {
+          return 'native-hover';
+        }
+        if (item !== hoverTarget) {
+          const curItemBg = window.getComputedStyle(item).backgroundColor;
+          if (isDistinctMenuHoverBg(curItemBg, itemRestingBg, menuBg)) {
+            return 'native-hover';
+          }
+        }
+
+        // 2. Native [data-highlighted] CSS (Radix UI / Base UI / AriaKit)
+        hoverTarget.setAttribute('data-highlighted', '');
+        const hlBg = window.getComputedStyle(hoverTarget).backgroundColor;
+        if (isDistinctMenuHoverBg(hlBg, restingBg, menuBg)) {
+          return 'data-highlighted';
+        }
+        hoverTarget.removeAttribute('data-highlighted');
+
+        // 3. Native :focus CSS (Shadcn UI / Radix DropdownMenuItem focus:bg-*)
+        const cls = typeof hoverTarget.className === 'string' ? hoverTarget.className : '';
+        const isRadixMenu = Boolean(
+          (root && root.hasAttribute && root.hasAttribute('data-radix-menu-content')) ||
+          (hoverTarget.closest && hoverTarget.closest('[data-radix-menu-content]'))
+        );
+        if (hasFocusBgClass(cls) || (isRadixMenu && hoverTarget.getAttribute('role') === 'menuitem')) {
+          prevFocusEl = document.activeElement;
+          if (!hoverTarget.hasAttribute('tabindex') && hoverTarget.tabIndex < 0) {
+            hoverTarget.setAttribute('tabindex', '-1');
+            addedTabIndex = true;
+          }
+          try { hoverTarget.focus({ preventScroll: true }); } catch (_) {}
+          const focusBg = window.getComputedStyle(hoverTarget).backgroundColor;
+          if (isDistinctMenuHoverBg(focusBg, restingBg, menuBg)) {
+            return 'focus';
+          }
+          restoreFocusSafely();
+          if (addedTabIndex) {
+            hoverTarget.removeAttribute('tabindex');
+            addedTabIndex = false;
+          }
+        }
+      } finally {
+        hoverTarget.style.transition = prevTrans;
+        if (item !== hoverTarget) item.style.transition = prevItemTrans;
+      }
+      return 'fallback';
+    };
+
+    const activateHover = () => {
+      if (isHovered) return;
+      isHovered = true;
+      if (!hoverMode) {
+        hoverMode = probeHoverMode();
+      }
+      if (hoverMode === 'native-hover') return;
+      if (hoverMode === 'data-highlighted') {
+        hoverTarget.setAttribute('data-highlighted', '');
+        return;
+      }
+      if (hoverMode === 'focus') {
+        prevFocusEl = document.activeElement;
+        if (!hoverTarget.hasAttribute('tabindex') && hoverTarget.tabIndex < 0) {
+          hoverTarget.setAttribute('tabindex', '-1');
+          addedTabIndex = true;
+        }
+        try { hoverTarget.focus({ preventScroll: true }); } catch (_) {}
+        return;
+      }
+      syncVars();
+      hoverTarget.setAttribute('data-aglaunch-appmenu-hover', '1');
+    };
+
+    const deactivateHover = () => {
+      if (!isHovered) return;
+      isHovered = false;
+      hoverTarget.removeAttribute('data-aglaunch-appmenu-hover');
+      if (hoverMode === 'data-highlighted') {
+        hoverTarget.removeAttribute('data-highlighted');
+      } else if (hoverMode === 'focus') {
+        restoreFocusSafely();
+      }
+    };
+
+    item.addEventListener('pointerenter', activateHover);
+    item.addEventListener('mouseenter', activateHover);
+    item.addEventListener('pointermove', () => {
+      if (!isHovered) activateHover();
+    });
+    item.addEventListener('pointerleave', deactivateHover);
+    item.addEventListener('mouseleave', deactivateHover);
+    item.addEventListener('pointercancel', deactivateHover);
+    item.addEventListener('click', deactivateHover, true);
+
+    if (item.matches && item.matches(':hover')) {
+      activateHover();
+    }
   }
 
   function injectLauncherItemIntoMenuRoot(root) {
@@ -4243,11 +5319,12 @@
           syncAppMenuItemsLabel();
           return true;
         }
+        ensureStyles();
         const item = updateRow.cloneNode(true);
         item.removeAttribute('id');
         item.setAttribute('data-aglaunch-appmenu-item', '1');
         item.setAttribute('data-aglaunch-ui', '1');
-        item.setAttribute('data-agzh-skip', '1');
+        item.setAttribute('data-aglaunch-skip', '1');
         item.removeAttribute('disabled');
         item.removeAttribute('aria-disabled');
         item.removeAttribute('data-disabled');
@@ -4255,13 +5332,21 @@
         item.style.pointerEvents = 'auto';
         item.style.cursor = 'pointer';
 
-        const disabledNodes = item.querySelectorAll('.pointer-events-none, [disabled], [aria-disabled], [data-disabled]');
+        const staleAttrs = ['data-highlighted', 'data-active', 'data-hovered', 'data-focused', 'aria-selected'];
+        for (let a = 0; a < staleAttrs.length; a++) {
+          item.removeAttribute(staleAttrs[a]);
+        }
+
+        const disabledNodes = item.querySelectorAll('.pointer-events-none, [disabled], [aria-disabled], [data-disabled], [data-highlighted], [data-active], [data-hovered], [data-focused], [aria-selected]');
         for (let k = 0; k < disabledNodes.length; k++) {
           const d = disabledNodes[k];
           if (d.classList) d.classList.remove('pointer-events-none');
           d.removeAttribute('disabled');
           d.removeAttribute('aria-disabled');
           d.removeAttribute('data-disabled');
+          for (let a = 0; a < staleAttrs.length; a++) {
+            d.removeAttribute(staleAttrs[a]);
+          }
           d.style.pointerEvents = 'auto';
         }
 
@@ -4305,6 +5390,12 @@
         });
 
         container.insertBefore(item, updateRow.nextElementSibling);
+        const hoverTarget = resolveAppMenuRowTarget(item);
+        if (hoverTarget && hoverTarget !== item) {
+          hoverTarget.style.cursor = 'pointer';
+        }
+        observeAppMenuHoverStyle(root, container, updateRow);
+        bindAppMenuItemHover(item, hoverTarget, root, updateRow);
         return true;
       }
     }
@@ -4409,7 +5500,7 @@
       }
     });
 
-    let resizeResampleRaf = 0;
+    let resizeResampleTimer = 0;
     let lastResizeW = window.innerWidth;
     let lastResizeH = window.innerHeight;
     let lastResizeDpr = window.devicePixelRatio || 1;
@@ -4426,9 +5517,9 @@
       } else if (activeContentHost && activeContentHost.isConnected) {
         lastSampledTabSig = '';
         // Trailing debounce: a window drag fires dozens of resize events; sample once it settles.
-        if (resizeResampleRaf) clearTimeout(resizeResampleRaf);
-        resizeResampleRaf = setTimeout(() => {
-          resizeResampleRaf = 0;
+        if (resizeResampleTimer) clearTimeout(resizeResampleTimer);
+        resizeResampleTimer = setTimeout(() => {
+          resizeResampleTimer = 0;
           if (!isLauncherTabActive && activeContentHost && activeContentHost.isConnected) {
             sampleNativeSettingsStyles(activeContentHost);
           }
@@ -4603,13 +5694,23 @@
 
     // Also hook clicks on the top-left "Antigravity" titlebar menu button in case the dropdown
     // is rendered inside #root or toggled via visibility attributes instead of newly mounted.
+    let appMenuClickTimer1 = 0;
+    let appMenuClickTimer2 = 0;
     document.addEventListener('click', (ev) => {
       const target = ev && ev.target;
       const btn = target && target.closest ? target.closest('button, [role="button"], [role="menuitem"]') : null;
       if (!btn) return;
       if ((btn.textContent || '').trim() === 'Antigravity') {
-        setTimeout(() => ensureInjectedIntoAppMenu(), 20);
-        setTimeout(() => ensureInjectedIntoAppMenu(), 120);
+        if (appMenuClickTimer1) clearTimeout(appMenuClickTimer1);
+        if (appMenuClickTimer2) clearTimeout(appMenuClickTimer2);
+        appMenuClickTimer1 = setTimeout(() => {
+          appMenuClickTimer1 = 0;
+          ensureInjectedIntoAppMenu();
+        }, 20);
+        appMenuClickTimer2 = setTimeout(() => {
+          appMenuClickTimer2 = 0;
+          ensureInjectedIntoAppMenu();
+        }, 120);
       }
     }, true);
   }

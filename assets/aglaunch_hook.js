@@ -6,7 +6,7 @@
 (function initAntigravityZH() {
   const MAX_SKIN_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
   const MAX_SPLASH_MEDIA_BYTES = 200 * 1024 * 1024; // 200 MB
-  const LAUNCHER_VERSION = '2.41.3.0';
+  const LAUNCHER_VERSION = '2.42.0.0';
   const HOMEPAGE_URL = 'https://github.com/keinx/AntigravityZH';
 
   const STATIC_IMAGE_MIME_BY_EXT = {
@@ -745,7 +745,10 @@
         const loaded = Object.create(null);
         const start = keys.length > MAX_CACHE_ENTRIES ? keys.length - MAX_CACHE_ENTRIES : 0;
         for (let i = start; i < keys.length; i++) {
-          loaded[keys[i]] = parsed[keys[i]];
+          const val = parsed[keys[i]];
+          if (typeof val === 'string' && val) {
+            loaded[keys[i]] = val;
+          }
         }
         autoCache = loaded;
       }
@@ -1285,15 +1288,13 @@
     if (launcherConfig.splash.mediaPath) {
       const targetSplashPath = launcherConfig.splash.mediaPath;
       const ver = setSplashMeta({ mediaName: path.basename(targetSplashPath), mediaKind: '', mediaSize: 0, mediaError: '', valid: false });
-      if (!launcherConfig.splash.enabled) {
-        inspectSplashMediaAsync(targetSplashPath)
-          .then((inspected) => {
-            if (ver !== splashMetaVersion || launcherConfig.splash.mediaPath !== targetSplashPath) return;
-            setSplashMeta(inspected.meta);
-            broadcastSplashUpdate(null);
-          })
-          .catch(() => {});
-      }
+      inspectSplashMediaAsync(targetSplashPath)
+        .then((inspected) => {
+          if (ver !== splashMetaVersion || launcherConfig.splash.mediaPath !== targetSplashPath) return;
+          setSplashMeta(inspected.meta);
+          broadcastSplashUpdate(null);
+        })
+        .catch(() => {});
     }
   }
 
@@ -1421,6 +1422,10 @@
   const MAX_TRANSLATE_CONCURRENCY = 4;
   let activeTranslateCount = 0;
   const translateQueue = [];
+  const cachedI18nSlots = [
+    { key: '', payload: '' }, // allowFrame = false
+    { key: '', payload: '' }  // allowFrame = true
+  ];
 
   function runWithTranslateLimit(fn) {
     return new Promise((resolve, reject) => {
@@ -1433,14 +1438,14 @@
             activeTranslateCount--;
             if (translateQueue.length > 0 && activeTranslateCount < MAX_TRANSLATE_CONCURRENCY) {
               const next = translateQueue.shift();
-              next();
+              next.run();
             }
           });
       };
       if (activeTranslateCount < MAX_TRANSLATE_CONCURRENCY) {
         task();
       } else {
-        translateQueue.push(task);
+        translateQueue.push({ run: task, cancel: () => resolve(null) });
       }
     });
   }
@@ -1630,7 +1635,10 @@
 
     const waitInflight = pendingInflight.map(async (item) => {
       const p = inflight.get(item);
-      const res = p ? await p : autoCache[item];
+      let res = p ? await p : autoCache[item];
+      if (batchGen !== translateGeneration) return;
+      if (!res && autoCache[item]) res = autoCache[item];
+      if (!res) res = await translateOneFallback(item);
       if (batchGen !== translateGeneration) return;
       if (res) out[item] = res;
       else failed.push(item);
@@ -1928,7 +1936,9 @@
             res.writeHead(200, {
               'Content-Type': 'text/html; charset=utf-8',
               'Content-Length': body.length,
-              'Cache-Control': 'no-store'
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
+              'Content-Security-Policy': "default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
             });
             if (req.method === 'HEAD') res.end();
             else res.end(body);
@@ -1936,17 +1946,17 @@
           }
 
           if (kind === 'media') {
-            fs.stat(sess.mediaPath, (err, stat) => {
-              try {
-                serveSplashMedia(err, stat);
-              } catch (e) {
-                logDebug('Splash media response error: ' + String(e));
-                try { res.destroy(); } catch (_) {}
-              }
-            });
+            const pipeMediaStream = (streamOpts) => {
+              const stream = streamOpts ? fs.createReadStream(sess.mediaPath, streamOpts) : fs.createReadStream(sess.mediaPath);
+              const stopStream = () => { try { stream.destroy(); } catch (_) {} };
+              stream.on('error', () => { try { res.destroy(); } catch (_) {} });
+              res.on('close', stopStream);
+              res.on('error', stopStream);
+              stream.pipe(res);
+            };
             const serveSplashMedia = (err, stat) => {
               if (req.destroyed || res.destroyed || res.writableEnded) return;
-              if (err || !stat || !stat.isFile() || stat.size > MAX_SPLASH_MEDIA_BYTES) {
+              if (err || !stat || !stat.isFile() || stat.size <= 0 || stat.size > MAX_SPLASH_MEDIA_BYTES) {
                 if (!res.headersSent) res.writeHead(404);
                 res.end();
                 return;
@@ -1968,18 +1978,14 @@
                     'Accept-Ranges': 'bytes',
                     'Content-Length': chunkSize,
                     'Content-Type': sess.mime,
-                    'Cache-Control': 'no-store'
+                    'Cache-Control': 'no-store',
+                    'X-Content-Type-Options': 'nosniff'
                   });
                   if (req.method === 'HEAD') {
                     res.end();
                     return;
                   }
-                  const stream = fs.createReadStream(sess.mediaPath, { start, end });
-                  const stopStream = () => { try { stream.destroy(); } catch (_) {} };
-                  stream.on('error', () => { try { res.destroy(); } catch (_) {} });
-                  res.on('close', stopStream);
-                  res.on('error', stopStream);
-                  stream.pipe(res);
+                  pipeMediaStream({ start, end });
                   return;
                 }
               }
@@ -1988,19 +1994,23 @@
                 'Content-Type': sess.mime,
                 'Content-Length': totalSize,
                 'Accept-Ranges': 'bytes',
-                'Cache-Control': 'no-store'
+                'Cache-Control': 'no-store',
+                'X-Content-Type-Options': 'nosniff'
               });
               if (req.method === 'HEAD') {
                 res.end();
                 return;
               }
-              const stream = fs.createReadStream(sess.mediaPath);
-              const stopStream = () => { try { stream.destroy(); } catch (_) {} };
-              stream.on('error', () => { try { res.destroy(); } catch (_) {} });
-              res.on('close', stopStream);
-              res.on('error', stopStream);
-              stream.pipe(res);
+              pipeMediaStream(null);
             };
+            fs.stat(sess.mediaPath, (err, stat) => {
+              try {
+                serveSplashMedia(err, stat);
+              } catch (e) {
+                logDebug('Splash media response error: ' + String(e));
+                try { res.destroy(); } catch (_) {}
+              }
+            });
             return;
           }
 
@@ -2767,8 +2777,10 @@
     let j = 0;
     for (const item of menu.items) {
       if (!item || typeof item !== 'object') continue;
-      if (item.label === '启动器设置...') {
-        if (!menuItemOriginals.has(item)) menuItemOriginals.set(item, { label: 'Launcher Settings...', toolTip: '' });
+      if (item.label === '启动器设置...' || item.label === 'Launcher Settings...') {
+        if (item.label === '启动器设置...' && !menuItemOriginals.has(item)) {
+          menuItemOriginals.set(item, { label: 'Launcher Settings...', toolTip: '' });
+        }
         continue;
       }
       const raw = rawItems[j++];
@@ -3068,6 +3080,10 @@
     googleCooldownUntil = 0;
     myMemoryCooldownUntil = 0;
     inflight.clear();
+    while (translateQueue.length > 0) {
+      const queued = translateQueue.shift();
+      if (queued && typeof queued.cancel === 'function') queued.cancel();
+    }
     for (const controller of activeTranslateControllers) {
       try { controller.abort(); } catch (_) {}
     }
@@ -3332,11 +3348,6 @@
   }
 
   // --- Renderer Payload Builders ---
-  const cachedI18nSlots = [
-    { key: '', payload: '' }, // allowFrame = false
-    { key: '', payload: '' }  // allowFrame = true
-  ];
-
   function buildI18nPayload(allowFrame) {
     if (!i18nRendererCode) return '';
     if (cacheJsonDirty) {
@@ -3702,7 +3713,7 @@
           childFrameRegistry.delete(wc);
         });
 
-        const injectedChildFrames = new WeakMap();
+        let injectedChildFrames = new WeakMap();
 
         const injectChildFrame = (frame, forceReinject) => {
           if (!i18nRendererCode) return;
@@ -3782,6 +3793,7 @@
           docInjectedSkin = false;
           docInjectedTheme = false;
           docInjectedSettings = false;
+          injectedChildFrames = new WeakMap();
           childFrameRegistry.delete(wc);
           const navUrl = typeof url === 'string' && url
             ? url

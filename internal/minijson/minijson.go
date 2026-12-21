@@ -3,7 +3,6 @@ package minijson
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"strconv"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -89,6 +88,9 @@ func (o *Object) GetArray(key string) ([]any, bool) {
 }
 
 func (o *Object) Set(key string, val any) {
+	if o == nil {
+		return
+	}
 	for i := range o.Fields {
 		if o.Fields[i].Key == key {
 			o.Fields[i].Value = val
@@ -121,7 +123,7 @@ func Parse(data []byte) (any, error) {
 	}
 	p.skipWS()
 	if p.pos != len(p.src) {
-		return nil, fmt.Errorf("unexpected trailing token at offset %d", p.pos)
+		return nil, errors.New("unexpected trailing token at offset " + strconv.Itoa(p.pos))
 	}
 	return val, nil
 }
@@ -170,24 +172,24 @@ func (p *parser) parseValue(depth int) (any, error) {
 			p.pos += 4
 			return true, nil
 		}
-		return nil, fmt.Errorf("invalid literal at offset %d", p.pos)
+		return nil, errors.New("invalid literal at offset " + strconv.Itoa(p.pos))
 	case 'f':
 		if p.pos+5 <= len(p.src) && string(p.src[p.pos:p.pos+5]) == "false" {
 			p.pos += 5
 			return false, nil
 		}
-		return nil, fmt.Errorf("invalid literal at offset %d", p.pos)
+		return nil, errors.New("invalid literal at offset " + strconv.Itoa(p.pos))
 	case 'n':
 		if p.pos+4 <= len(p.src) && string(p.src[p.pos:p.pos+4]) == "null" {
 			p.pos += 4
 			return nil, nil
 		}
-		return nil, fmt.Errorf("invalid literal at offset %d", p.pos)
+		return nil, errors.New("invalid literal at offset " + strconv.Itoa(p.pos))
 	default:
 		if p.src[p.pos] == '-' || (p.src[p.pos] >= '0' && p.src[p.pos] <= '9') {
 			return p.parseNumber()
 		}
-		return nil, fmt.Errorf("unexpected byte %q at offset %d", p.src[p.pos], p.pos)
+		return nil, errors.New("unexpected byte 0x" + strconv.FormatUint(uint64(p.src[p.pos]), 16) + " at offset " + strconv.Itoa(p.pos))
 	}
 }
 
@@ -203,7 +205,7 @@ func (p *parser) parseObject(depth int) (*Object, error) {
 	for {
 		p.skipWS()
 		if p.pos >= len(p.src) || p.src[p.pos] != '"' {
-			return nil, fmt.Errorf("expected object key string at offset %d", p.pos)
+			return nil, errors.New("expected object key string at offset " + strconv.Itoa(p.pos))
 		}
 		key, err := p.parseString()
 		if err != nil {
@@ -211,7 +213,7 @@ func (p *parser) parseObject(depth int) (*Object, error) {
 		}
 		p.skipWS()
 		if p.pos >= len(p.src) || p.src[p.pos] != ':' {
-			return nil, fmt.Errorf("expected ':' after key at offset %d", p.pos)
+			return nil, errors.New("expected ':' after key at offset " + strconv.Itoa(p.pos))
 		}
 		p.pos++
 		val, err := p.parseValue(depth)
@@ -243,7 +245,7 @@ func (p *parser) parseObject(depth int) (*Object, error) {
 			return obj, nil
 		}
 		if p.src[p.pos] != ',' {
-			return nil, fmt.Errorf("expected ',' or '}' at offset %d", p.pos)
+			return nil, errors.New("expected ',' or '}' at offset " + strconv.Itoa(p.pos))
 		}
 		p.pos++
 	}
@@ -272,7 +274,7 @@ func (p *parser) parseArray(depth int) ([]any, error) {
 			return arr, nil
 		}
 		if p.src[p.pos] != ',' {
-			return nil, fmt.Errorf("expected ',' or ']' at offset %d", p.pos)
+			return nil, errors.New("expected ',' or ']' at offset " + strconv.Itoa(p.pos))
 		}
 		p.pos++
 	}
@@ -293,7 +295,7 @@ func (p *parser) parseString() (string, error) {
 			break
 		}
 		if c < 0x20 {
-			return "", fmt.Errorf("unescaped control character in string at offset %d", p.pos)
+			return "", errors.New("unescaped control character in string at offset " + strconv.Itoa(p.pos))
 		}
 		p.pos++
 	}
@@ -310,7 +312,7 @@ func (p *parser) parseString() (string, error) {
 			return buf.String(), nil
 		}
 		if c < 0x20 {
-			return "", fmt.Errorf("unescaped control character in string at offset %d", p.pos)
+			return "", errors.New("unescaped control character in string at offset " + strconv.Itoa(p.pos))
 		}
 		if c != '\\' {
 			buf.WriteByte(c)
@@ -360,7 +362,7 @@ func (p *parser) parseString() (string, error) {
 				buf.WriteRune(r1)
 			}
 		default:
-			return "", fmt.Errorf("invalid escape \\%c at offset %d", esc, p.pos-1)
+			return "", errors.New("invalid escape \\" + string(esc) + " at offset " + strconv.Itoa(p.pos-1))
 		}
 	}
 	return "", errors.New("unterminated json string")
@@ -382,7 +384,7 @@ func (p *parser) parseHex4() (rune, error) {
 		case c >= 'A' && c <= 'F':
 			r |= rune(c-'A') + 10
 		default:
-			return 0, fmt.Errorf("invalid hex digit %q in \\u escape", c)
+			return 0, errors.New("invalid hex digit in \\u escape")
 		}
 	}
 	p.pos += 4
@@ -404,7 +406,7 @@ func (p *parser) parseNumber() (Number, error) {
 			p.pos++
 		}
 	} else {
-		return "", fmt.Errorf("invalid number at offset %d", start)
+		return "", errors.New("invalid number at offset " + strconv.Itoa(start))
 	}
 	if p.pos < len(p.src) && p.src[p.pos] == '.' {
 		p.pos++
@@ -413,7 +415,7 @@ func (p *parser) parseNumber() (Number, error) {
 			p.pos++
 		}
 		if p.pos == fracStart {
-			return "", fmt.Errorf("invalid number fraction at offset %d", start)
+			return "", errors.New("invalid number fraction at offset " + strconv.Itoa(start))
 		}
 	}
 	if p.pos < len(p.src) && (p.src[p.pos] == 'e' || p.src[p.pos] == 'E') {
@@ -426,7 +428,7 @@ func (p *parser) parseNumber() (Number, error) {
 			p.pos++
 		}
 		if p.pos == expStart {
-			return "", fmt.Errorf("invalid number exponent at offset %d", start)
+			return "", errors.New("invalid number exponent at offset " + strconv.Itoa(start))
 		}
 	}
 	return Number(p.src[start:p.pos]), nil
@@ -606,7 +608,7 @@ func writeValue(b *bytes.Buffer, v any, indent string, depth int) error {
 		}
 		return writeObject(b, x.Fields, indent, depth)
 	default:
-		return fmt.Errorf("unsupported json value type %T", v)
+		return errors.New("unsupported json value type")
 	}
 	return nil
 }

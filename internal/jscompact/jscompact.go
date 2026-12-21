@@ -65,9 +65,10 @@ func Compact(src []byte) ([]byte, error) {
 	// regex); the following line is then emitted untouched instead of trimmed/comment-stripped.
 	verbatimNext := false
 
-	advanceState := func(s string) {
+	advanceState := func(s string) int {
 		inRegex := false
 		inRegexClass := false
+		lineCommentStart := -1
 		defer func() {
 			if inSingle || inDouble {
 				verbatimNext = true
@@ -159,7 +160,8 @@ func Compact(src []byte) ([]byte, error) {
 			if c == '/' && i+1 < len(s) {
 				if s[i+1] == '/' {
 					// Rest of line is a JS line comment.
-					return
+					lineCommentStart = i
+					return lineCommentStart
 				}
 				if s[i+1] == '*' {
 					inBlockComment = true
@@ -300,6 +302,7 @@ func Compact(src []byte) ([]byte, error) {
 				afterDot = false
 			}
 		}
+		return lineCommentStart
 	}
 
 	for _, line := range lines {
@@ -338,7 +341,9 @@ func Compact(src []byte) ([]byte, error) {
 			if trimmed == "" {
 				continue
 			}
-			advanceState(trimmed)
+			if commentIdx := advanceState(trimmed); commentIdx >= 0 {
+				trimmed = trimmed[:commentIdx]
+			}
 			if !inTemplateText() {
 				trimmed = strings.TrimRight(trimmed, " \t\r")
 			}
@@ -367,9 +372,14 @@ func Compact(src []byte) ([]byte, error) {
 		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
 			continue
 		}
-		advanceState(trimmed)
+		if commentIdx := advanceState(trimmed); commentIdx >= 0 {
+			trimmed = trimmed[:commentIdx]
+		}
 		if !inTemplateText() {
 			trimmed = strings.TrimRight(trimmed, " \t\r")
+		}
+		if trimmed == "" {
+			continue
 		}
 		if !first {
 			out.WriteByte('\n')

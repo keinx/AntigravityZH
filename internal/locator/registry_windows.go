@@ -70,7 +70,10 @@ func findInRegistry() string {
 }
 
 func searchUninstallRoot(root syscall.Handle, keyPath string) string {
-	subKey, _ := syscall.UTF16PtrFromString(keyPath)
+	subKey, err := syscall.UTF16PtrFromString(keyPath)
+	if err != nil {
+		return ""
+	}
 	var hKey syscall.Handle
 	if err := syscall.RegOpenKeyEx(root, subKey, 0, syscall.KEY_READ, &hKey); err != nil {
 		return ""
@@ -99,7 +102,10 @@ func searchUninstallRoot(root syscall.Handle, keyPath string) string {
 }
 
 func checkUninstallEntry(parent syscall.Handle, name string) string {
-	namePtr, _ := syscall.UTF16PtrFromString(name)
+	namePtr, err := syscall.UTF16PtrFromString(name)
+	if err != nil {
+		return ""
+	}
 	var hChild syscall.Handle
 	if err := syscall.RegOpenKeyEx(parent, namePtr, 0, syscall.KEY_READ, &hChild); err != nil {
 		return ""
@@ -142,7 +148,10 @@ func checkUninstallEntry(parent syscall.Handle, name string) string {
 }
 
 func regGetString(hKey syscall.Handle, valueName string) string {
-	valPtr, _ := syscall.UTF16PtrFromString(valueName)
+	valPtr, err := syscall.UTF16PtrFromString(valueName)
+	if err != nil {
+		return ""
+	}
 	var typ uint32
 	var stackBuf [256]uint16
 	size := uint32(len(stackBuf) * 2)
@@ -161,12 +170,17 @@ func regGetString(hKey syscall.Handle, valueName string) string {
 		if size == 0 || (typ != syscall.REG_SZ && typ != syscall.REG_EXPAND_SZ) {
 			return ""
 		}
-		val = syscall.UTF16ToString(stackBuf[:size/2])
+		used := int(size / 2)
+		if used > len(stackBuf) {
+			used = len(stackBuf)
+		}
+		val = syscall.UTF16ToString(stackBuf[:used])
 	case errorMoreData:
 		if size == 0 || (typ != syscall.REG_SZ && typ != syscall.REG_EXPAND_SZ) {
 			return ""
 		}
-		buf := make([]uint16, size/2+1)
+		buf := make([]uint16, (size+1)/2+1)
+		size = uint32(len(buf) * 2)
 		ret, _, _ = procRegQueryValueEx.Call(
 			uintptr(hKey),
 			uintptr(unsafe.Pointer(valPtr)),
@@ -175,10 +189,14 @@ func regGetString(hKey syscall.Handle, valueName string) string {
 			uintptr(unsafe.Pointer(&buf[0])),
 			uintptr(unsafe.Pointer(&size)),
 		)
-		if ret != 0 {
+		if ret != 0 || size == 0 {
 			return ""
 		}
-		val = syscall.UTF16ToString(buf)
+		used := int(size / 2)
+		if used > len(buf) {
+			used = len(buf)
+		}
+		val = syscall.UTF16ToString(buf[:used])
 	default:
 		return ""
 	}

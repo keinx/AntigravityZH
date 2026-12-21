@@ -3,20 +3,23 @@
 package launcher
 
 import (
-	"os/exec"
+	"os"
 	"syscall"
 )
 
-func applyDetachedSysProcAttr(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		Setsid: true,
+func startDetached(exePath string, argv []string, dir string, env []string) (*os.Process, error) {
+	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		return nil, err
 	}
-}
+	defer devNull.Close()
 
-func startDetached(cmd *exec.Cmd) (*exec.Cmd, error) {
-	applyDetachedSysProcAttr(cmd)
-	if err := cmd.Start(); err != nil {
-		return cmd, err
-	}
-	return cmd, nil
+	return os.StartProcess(exePath, argv, &os.ProcAttr{
+		Dir:   dir,
+		Env:   env,
+		Files: []*os.File{devNull, devNull, devNull},
+		Sys: &syscall.SysProcAttr{
+			Setsid: true,
+		},
+	})
 }

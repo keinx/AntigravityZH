@@ -1431,6 +1431,107 @@ function createMockDomEnv(customDict, customCache, config) {
   assert.strictEqual(translateString('Restore Conversation', false), '恢复对话');
   assert.strictEqual(translateString('Restore Conversation', true), '恢复对话');
   assert.strictEqual(translateString('Conversation Unarchived', false), '对话已取消归档');
+  assert.strictEqual(
+    translateString('The next evolution of Gemini models for efficient, fast tasks.', false),
+    '面向高效、快速任务的下一代 Gemini 演进模型。'
+  );
+  assert.strictEqual(
+    translateString('The precursor to Helium for speed and efficiency', false),
+    '面向速度与效率的 Helium 前代模型'
+  );
+  assert.strictEqual(translateString('Robotics & Hardware Engineering', false), '机器人与硬件工程');
+  assert.strictEqual(
+    translateString('Configure your interface layout, chat input, application behavior, and workspace defaults.', false),
+    '配置界面布局、对话输入、应用行为与工作区默认选项。'
+  );
+  assert.strictEqual(translateString('1 update', false), '1 条更新');
+  assert.strictEqual(translateString('3 updates', false), '3 条更新');
+  assert.strictEqual(translateString('· 1 update', false), '· 1 条更新');
+  assert.strictEqual(translateString('Worked for 55s · 1 update', false), '已耗时 55 秒 · 1 条更新');
+  assert.strictEqual(
+    translateString('Configure voice mode and speech dictation preferences.', false),
+    '配置语音模式与语音听写偏好设置。'
+  );
+  assert.strictEqual(translateString('Agent', false), '智能体');
+  assert.strictEqual(translateString('AGENT', false), '智能体');
+  assert.strictEqual(
+    translateString('Control what the agent can access and run without asking for approval.', false),
+    '控制智能体无需请求批准即可访问与运行的内容。'
+  );
+  assert.strictEqual(translateString('Environments', false), '环境');
+  assert.strictEqual(
+    translateString('Configure remote control, network secrets, environment variables, and runtime settings for your local and remote environments.', false),
+    '为你的本地与远程环境配置远程控制、网络密钥、环境变量与运行时设置。'
+  );
+  assert.ok(
+    translateString('Create, customize, and package UI theme plugins (color palettes, syntax highlighting, and optional Home and Chat wallpapers). Use when the user types /theme or asks to create, make, customize,...', false).includes('UI 主题插件'),
+    'theme skill description must translate'
+  );
+  assert.strictEqual(translateString('Explored file, ran commands, edited files', false), '已浏览文件、运行多条命令、编辑多个文件');
+  assert.strictEqual(translateString('Explored files, ran command, edited files', false), '已浏览文件、运行命令、编辑多个文件');
+  assert.strictEqual(translateString('Start Voice Recording', false), '开始语音录制');
+  assert.strictEqual(translateString('Stop Voice Recording', false), '停止语音录制');
+  assert.strictEqual(translateString('Configure default behaviors, skills, and MCP servers.', false), '配置默认行为、技能与 MCP 服务。');
+  assert.strictEqual(translateString('Full machine', false), '整机访问');
+  assert.strictEqual(translateString('Turbo mode', false), '极速模式');
+  assert.strictEqual(translateString('Security preset', false), '安全预设');
+  assert.strictEqual(translateString('Outside of folders file access policy', false), '工作文件夹外的文件访问策略');
+  assert.strictEqual(translateString('Always Ask', false), '始终询问');
+  assert.strictEqual(translateString('Terminal command auto execution', false), '终端命令自动执行');
+  assert.strictEqual(translateString('Require Review', false), '需要审查');
+  assert.strictEqual(translateString('Enable sandbox mode', false), '启用沙盒模式');
+  assert.strictEqual(translateString('Terminal & Tooling Permissions', false), '终端与工具权限');
+  assert.strictEqual(translateString('Commands outside sandbox', false), '沙盒外命令');
+  assert.strictEqual(translateString('Commands Outside Sandbox', false), '沙盒外命令');
+  assert.strictEqual(translateString('Configure allowed commands outside the sandbox.', false), '配置允许在沙盒外执行的命令。');
+  assert.strictEqual(translateString('Allow/deny agent command execution outside the sandbox.', false), '允许/拒绝智能体在沙盒外执行命令。');
+  assert.strictEqual(translateString('Too many files to upload', false), '上传的文件过多');
+  assert.strictEqual(translateString('You can attach up to 5 files per message.', false), '每条消息最多可附加 5 个文件。');
+  assert.strictEqual(
+    translateString('Try attaching fewer files at once or splitting large folders into smaller uploads.', false),
+    '请尝试一次附加更少的文件，或将大型文件夹拆分为多次上传。'
+  );
+  assert.strictEqual(
+    translateString('Direct upload limits: up to 5 files and 20 MB per message, or 1,000 files per folder.', false),
+    '直接上传限制：每条消息最多 5 个文件且不超过 20 MB，每个文件夹最多 1,000 个文件。'
+  );
+  assert.strictEqual(translateString('Browser JavaScript execution policy', false), '浏览器 JavaScript 执行策略');
+  assert.strictEqual(
+    translateString('Controls whether the agent can run custom JavaScript to automate complex browser actions.', false),
+    '控制智能体是否可运行自定义 JavaScript 以自动化复杂的浏览器操作。'
+  );
+  assert.strictEqual(
+    translateString('Configure allowed and denied URLs for the browser subagent (invoked with /browser). Requires ', false),
+    '配置浏览器子智能体（使用 /browser 调用）允许与拒绝访问的网址。需要 '
+  );
+  assert.strictEqual(translateString('Block all browser JavaScript execution.', false), '阻止所有浏览器 JavaScript 执行。');
+  assert.strictEqual(translateString('Prompt for approval before running browser scripts.', false), '在运行浏览器脚本前请求批准。');
+  assert.strictEqual(translateString('Allow full browser script execution without prompting.', false), '允许直接执行所有浏览器脚本，无需提示确认。');
+  assert.strictEqual(translateString('Exited with code 1', false), '已退出，退出码 1');
+  assert.strictEqual(translateString('· Exited with code 127', false), '· 已退出，退出码 127');
+  assert.strictEqual(translateString('Preparing tool calls (7)', false), '正在准备工具调用（7）');
+  assert.strictEqual(translateString('Preparing tool calls', false), '正在准备工具调用');
+}
+
+// Regression Test 13: extractLiteralContains skips redundant suffix & extractBucket buckets literal punctuation prefixes.
+{
+  const { patterns: testPats, fallbackPatterns: testFallbacks, translateString: txMeta } = createTranslator({
+    exact: {},
+    patterns: [
+      { regex: '^·\\s*(\\d+)\\s+updates?$', replace: '· $1 条更新' },
+      { regex: '^(.+?)\\s+middleToken\\s+endSuffix$', replace: '$1 中间 结尾' },
+      { regex: '^(\\d+)\\s+endOnly$', replace: '$1 仅结尾' }
+    ]
+  });
+  assert.strictEqual(txMeta('· 3 updates', false), '· 3 条更新');
+  assert.strictEqual(txMeta('foo middleToken endSuffix', false), 'foo 中间 结尾');
+  assert.strictEqual(txMeta('7 endOnly', false), '7 仅结尾');
+  // '·'-prefixed pattern must be bucketed (not in fallbackPatterns).
+  assert.ok(!testFallbacks.some((p) => p.re.source.startsWith('^·')), 'literal punctuation prefix rule must be bucketed');
+  const midPat = testPats.find((p) => p.re.source.includes('middleToken'));
+  assert.ok(midPat && midPat.suffix === 'endSuffix' && midPat.contains === 'middleToken', 'contains must pick non-suffix literal token');
+  const endPat = testPats.find((p) => p.re.source.includes('endOnly'));
+  assert.ok(endPat && endPat.suffix === 'endOnly' && endPat.contains === undefined, 'contains must skip literal already covered by suffix');
 }
 
 // Performance check (5000 unmatched lookups).

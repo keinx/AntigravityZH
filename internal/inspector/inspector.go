@@ -3,12 +3,9 @@ package inspector
 import (
 	"bufio"
 	"context"
-	"encoding/base64"
 	"errors"
-	"fmt"
 	"io"
 	"math/bits"
-	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -17,6 +14,23 @@ import (
 
 	"antigravity-zh/internal/minijson"
 )
+
+var (
+	errTimeout    = errors.New("i/o timeout")
+	errConnClosed = errors.New("connection closed")
+)
+
+type wrappedErr struct {
+	msg string
+	err error
+}
+
+func (e *wrappedErr) Error() string { return e.msg + ": " + e.err.Error() }
+func (e *wrappedErr) Unwrap() error { return e.err }
+
+func wrapErr(msg string, err error) error {
+	return &wrappedErr{msg: msg, err: err}
+}
 
 func uint16BE(b []byte) uint16 {
 	return uint16(b[0])<<8 | uint16(b[1])
@@ -49,28 +63,72 @@ func putUint64BE(b []byte, v uint64) {
 	b[7] = byte(v)
 }
 
+// base64Encode encodes src using standard RFC 4648 base64 without importing encoding/base64.
+func base64Encode(src []byte) string {
+	const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	n := len(src)
+	if n == 0 {
+		return ""
+	}
+	dst := make([]byte, ((n+2)/3)*4)
+	di := 0
+	si := 0
+	for si+3 <= n {
+		v := uint32(src[si])<<16 | uint32(src[si+1])<<8 | uint32(src[si+2])
+		dst[di] = alpha[(v>>18)&0x3F]
+		dst[di+1] = alpha[(v>>12)&0x3F]
+		dst[di+2] = alpha[(v>>6)&0x3F]
+		dst[di+3] = alpha[v&0x3F]
+		si += 3
+		di += 4
+	}
+	rem := n - si
+	if rem == 1 {
+		v := uint32(src[si]) << 16
+		dst[di] = alpha[(v>>18)&0x3F]
+		dst[di+1] = alpha[(v>>12)&0x3F]
+		dst[di+2] = '='
+		dst[di+3] = '='
+	} else if rem == 2 {
+		v := uint32(src[si])<<16 | uint32(src[si+1])<<8
+		dst[di] = alpha[(v>>18)&0x3F]
+		dst[di+1] = alpha[(v>>12)&0x3F]
+		dst[di+2] = alpha[(v>>6)&0x3F]
+		dst[di+3] = '='
+	}
+	return string(dst)
+}
+
 var localRngState atomic.Uint64
 
-func fillLocalRandom(dst []byte) {
-	s := localRngState.Load()
-	if s == 0 {
-		s = uint64(time.Now().UnixNano()) ^ (uint64(os.Getpid()) << 32) ^ 0x9E3779B97F4A7C15
+func nextLocalRand64() uint64 {
+	for {
+		cur := localRngState.Load()
+		s := cur
 		if s == 0 {
-			s = 0x2545F4914F6CDD1D
+			s = uint64(time.Now().UnixNano()) ^ (uint64(os.Getpid()) << 32) ^ 0x9E3779B97F4A7C15
+			if s == 0 {
+				s = 0x2545F4914F6CDD1D
+			}
 		}
-	}
-	for i := 0; i < len(dst); {
 		// xorshift64* for local loopback RFC 6455 WebSocket nonce & masking (non-cryptographic).
 		s ^= s >> 12
 		s ^= s << 25
 		s ^= s >> 27
-		v := s * 0x2545F4914F6CDD1D
+		if localRngState.CompareAndSwap(cur, s) {
+			return s * 0x2545F4914F6CDD1D
+		}
+	}
+}
+
+func fillLocalRandom(dst []byte) {
+	for i := 0; i < len(dst); {
+		v := nextLocalRand64()
 		for j := 0; j < 8 && i < len(dst); j++ {
 			dst[i] = byte(v >> (j * 8))
 			i++
 		}
 	}
-	localRngState.Store(s)
 }
 
 // sha1Sum computes a standard RFC 3174 SHA-1 digest without importing crypto/sha1
@@ -136,18 +194,7 @@ func sha1Sum(data []byte) [20]byte {
 
 func computeWSAccept(secKey string) string {
 	sum := sha1Sum([]byte(secKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
-	return base64.StdEncoding.EncodeToString(sum[:])
-}
-
-// PickFreePort allocates an available TCP port on 127.0.0.1.
-func PickFreePort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	return port, nil
+	return base64Encode(sum[:])
 }
 
 // InjectAndResume waits for the V8 inspector on 127.0.0.1:port, injects require(hookPath)
@@ -175,7 +222,7 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 
 	wsURL, err := waitForInspectorWS(ctx, port, overallDeadline, timeout)
 	if err != nil {
-		return false, fmt.Errorf("wait for inspector: %w", err)
+		return false, wrapErr("wait for inspector", err)
 	}
 
 	if err := ctx.Err(); err != nil {
@@ -191,7 +238,7 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 	}
 	ws, err := dialWS(ctx, wsURL, port, dialTimeout)
 	if err != nil {
-		return false, fmt.Errorf("dial inspector ws: %w", err)
+		return false, wrapErr("dial inspector ws", err)
 	}
 	defer ws.Close()
 
@@ -268,7 +315,7 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return false, ctxErr
 			}
-			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			if errors.Is(err, errTimeout) {
 				break
 			}
 			return false, err
@@ -297,19 +344,20 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 	quotedPath := minijson.QuoteString(hookPath)
 	// Schedule require(hookPath) via process.nextTick so it executes outside the paused
 	// V8 debugger frame (avoiding Node internals conflicts) yet before app.whenReady().
-	expr := fmt.Sprintf(`(function(){
+	expr := `(function(){
 		try {
+			var p = ` + quotedPath + `;
 			var req = (typeof require === 'function' && require)
 				|| (typeof process !== 'undefined' && process.mainModule && process.mainModule.require)
 				|| (typeof globalThis !== 'undefined' && globalThis.require);
 			if (!req && typeof process !== 'undefined' && typeof process.getBuiltinModule === 'function') {
 				var mod = process.getBuiltinModule('module');
-				if (mod && typeof mod.createRequire === 'function') req = mod.createRequire(%s);
+				if (mod && typeof mod.createRequire === 'function') req = mod.createRequire(p);
 			}
 			if (!req) return 'NO_REQUIRE';
-			if (typeof req.resolve === 'function') req.resolve(%s);
+			if (typeof req.resolve === 'function') req.resolve(p);
 			var run = function() {
-				try { req(%s); } catch (err) {
+				try { req(p); } catch (err) {
 					try { globalThis.__AGL_HOOK_ERR__ = String((err && (err.stack || err.message)) || err).slice(0, 600); } catch (_) {}
 				}
 				try { globalThis.__AGL_HOOK_DONE__ = true; } catch (_) {}
@@ -323,7 +371,7 @@ func InjectAndResumeContext(ctx context.Context, port int, hookPath string, time
 		} catch (e) {
 			return 'ERR:' + (e && e.message ? e.message : String(e));
 		}
-	})()`, quotedPath, quotedPath, quotedPath)
+	})()`
 
 	var evalID int
 	if pausedFrameID != "" {
@@ -408,7 +456,7 @@ func checkHookLoaded(ctx context.Context, ws *wsConn, send func(string, *minijso
 		case status == "OK":
 			return nil
 		case strings.HasPrefix(status, "ERR:"):
-			return fmt.Errorf("launcher hook failed to load: %s", strings.TrimPrefix(status, "ERR:"))
+			return errors.New("launcher hook failed to load: " + strings.TrimPrefix(status, "ERR:"))
 		}
 		timer := time.NewTimer(60 * time.Millisecond)
 		select {
@@ -461,7 +509,7 @@ func waitForEvalResponse(ws *wsConn, targetID int) error {
 		}
 		if errObj, ok := msg.GetObject("error"); ok {
 			errMsg, _ := errObj.GetString("message")
-			return fmt.Errorf("inspector eval error: %s", errMsg)
+			return errors.New("inspector eval error: " + errMsg)
 		}
 		if resObj, ok := msg.GetObject("result"); ok {
 			if excObj, hasExc := resObj.GetObject("exceptionDetails"); hasExc {
@@ -469,7 +517,7 @@ func waitForEvalResponse(ws *wsConn, targetID int) error {
 				if excText == "" {
 					excText = "uncaught exception"
 				}
-				return fmt.Errorf("inspector eval exception: %s", excText)
+				return errors.New("inspector eval exception: " + excText)
 			}
 			if inner, ok := resObj.GetObject("result"); ok {
 				if val, ok := inner.GetString("value"); ok {
@@ -477,7 +525,7 @@ func waitForEvalResponse(ws *wsConn, targetID int) error {
 						return nil
 					}
 					if val != "" {
-						return fmt.Errorf("hook returned %s", val)
+						return errors.New("hook returned " + val)
 					}
 				}
 			}
@@ -504,7 +552,7 @@ func waitForAck(ws *wsConn, targetID int, timeout time.Duration) error {
 }
 
 func waitForInspectorWS(ctx context.Context, port int, deadline time.Time, totalTimeout time.Duration) (string, error) {
-	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	addr := "127.0.0.1:" + strconv.Itoa(port)
 	pollInterval := 10 * time.Millisecond
 
 	var lastErr error
@@ -519,7 +567,7 @@ func waitForInspectorWS(ctx context.Context, port int, deadline time.Time, total
 			}
 			reqTimeout = rem
 		}
-		body, err := rawHTTPGet(ctx, addr, "/json/list", reqTimeout)
+		body, err := rawHTTPGet(ctx, port, addr, "/json/list", reqTimeout)
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return "", ctxErr
@@ -528,9 +576,9 @@ func waitForInspectorWS(ctx context.Context, port int, deadline time.Time, total
 		} else {
 			parsed, pErr := minijson.Parse(body)
 			if pErr != nil {
-				lastErr = fmt.Errorf("json decode (%s): %w", string(body), pErr)
+				lastErr = wrapErr("json decode ("+string(body)+")", pErr)
 			} else if targets, ok := parsed.([]any); !ok {
-				lastErr = fmt.Errorf("json decode (%s): expected array", string(body))
+				lastErr = errors.New("json decode (" + string(body) + "): expected array")
 			} else {
 				for _, item := range targets {
 					if obj, ok := item.(*minijson.Object); ok {
@@ -539,7 +587,7 @@ func waitForInspectorWS(ctx context.Context, port int, deadline time.Time, total
 						}
 					}
 				}
-				lastErr = fmt.Errorf("no ws target in %s", string(body))
+				lastErr = errors.New("no ws target in " + string(body))
 			}
 		}
 		timer := time.NewTimer(pollInterval)
@@ -556,34 +604,72 @@ func waitForInspectorWS(ctx context.Context, port int, deadline time.Time, total
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	return "", fmt.Errorf("inspector endpoint http://%s/json/list did not respond within %v (lastErr: %v)", addr, totalTimeout, lastErr)
+	errMsg := "inspector endpoint http://" + addr + "/json/list did not respond within " + totalTimeout.String()
+	if lastErr != nil {
+		errMsg += " (lastErr: " + lastErr.Error() + ")"
+	}
+	return "", errors.New(errMsg)
 }
 
-func rawHTTPGet(ctx context.Context, addr, path string, timeout time.Duration) ([]byte, error) {
-	dialer := net.Dialer{Timeout: timeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+const (
+	maxHTTPHeaderLines = 128
+	maxHTTPHeaderLine  = 8 * 1024
+)
+
+func readBoundedHTTPLine(br *bufio.Reader) (string, error) {
+	var line []byte
+	for {
+		frag, isPrefix, err := br.ReadLine()
+		if err != nil {
+			return "", err
+		}
+		if len(line)+len(frag) > maxHTTPHeaderLine {
+			return "", errors.New("http header line too long")
+		}
+		line = append(line, frag...)
+		if !isPrefix {
+			return string(line), nil
+		}
+	}
+}
+
+func rawHTTPGet(ctx context.Context, port int, addr, path string, timeout time.Duration) ([]byte, error) {
+	conn, err := dialLoopback(ctx, "127.0.0.1", port, timeout)
 	if err != nil {
 		return nil, err
 	}
 	defer conn.Close()
+
+	stop := context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+	})
+	defer stop()
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	_ = conn.SetDeadline(time.Now().Add(timeout))
 
-	req := fmt.Sprintf("GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n", path, addr)
+	req := "GET " + path + " HTTP/1.0\r\nHost: " + addr + "\r\nConnection: close\r\n\r\n"
 	if _, err := conn.Write([]byte(req)); err != nil {
 		return nil, err
 	}
 
 	const maxHTTPBodyBytes = 4 * 1024 * 1024
 	br := bufio.NewReader(conn)
-	statusLine, err := br.ReadString('\n')
+	statusLine, err := readBoundedHTTPLine(br)
 	fields := strings.Fields(statusLine)
-	if err != nil || len(fields) < 2 || fields[1] != "200" {
-		return nil, fmt.Errorf("http status: %s (%v)", strings.TrimSpace(statusLine), err)
+	if err != nil || len(fields) < 2 || !strings.HasPrefix(fields[0], "HTTP/1.") || fields[1] != "200" {
+		msg := "http status: " + strings.TrimSpace(statusLine)
+		if err != nil {
+			msg += " (" + err.Error() + ")"
+		}
+		return nil, errors.New(msg)
 	}
 
 	contentLen := -1
-	for {
-		line, err := br.ReadString('\n')
+	for i := 0; i < maxHTTPHeaderLines; i++ {
+		line, err := readBoundedHTTPLine(br)
 		if err != nil {
 			return nil, err
 		}
@@ -591,11 +677,14 @@ func rawHTTPGet(ctx context.Context, addr, path string, timeout time.Duration) (
 		if trimmed == "" {
 			break
 		}
+		if i == maxHTTPHeaderLines-1 {
+			return nil, errors.New("too many http response headers")
+		}
 		if strings.HasPrefix(strings.ToLower(trimmed), "content-length:") {
 			val := strings.TrimSpace(trimmed[len("content-length:"):])
 			if n, pErr := strconv.Atoi(val); pErr == nil && n >= 0 {
 				if n > maxHTTPBodyBytes {
-					return nil, fmt.Errorf("http response too large: %d bytes", n)
+					return nil, errors.New("http response too large: " + strconv.Itoa(n) + " bytes")
 				}
 				contentLen = n
 			}
@@ -612,9 +701,9 @@ func rawHTTPGet(ctx context.Context, addr, path string, timeout time.Duration) (
 	return io.ReadAll(io.LimitReader(br, maxHTTPBodyBytes))
 }
 
-// Minimal RFC 6455 WebSocket client using Go standard library only.
+// Minimal RFC 6455 WebSocket client using native loopback sockets only.
 type wsConn struct {
-	conn net.Conn
+	conn *loopConn
 	r    *bufio.Reader
 }
 
@@ -627,9 +716,42 @@ func hasWSControlOrSpace(s string) bool {
 	return false
 }
 
+// splitHostPort splits host:port (including [::1]:port) without importing net.
+func splitHostPort(hostport string) (host, port string, err error) {
+	if hostport == "" {
+		return "", "", errors.New("missing host:port")
+	}
+	if hostport[0] == '[' {
+		end := strings.IndexByte(hostport, ']')
+		if end < 0 {
+			return "", "", errors.New("missing ']' in host")
+		}
+		host = hostport[1:end]
+		rest := hostport[end+1:]
+		if len(rest) < 2 || rest[0] != ':' {
+			return "", "", errors.New("missing port in address")
+		}
+		port = rest[1:]
+	} else {
+		colon := strings.LastIndexByte(hostport, ':')
+		if colon < 0 {
+			return "", "", errors.New("missing port in address")
+		}
+		host = hostport[:colon]
+		port = hostport[colon+1:]
+		if strings.IndexByte(host, ':') >= 0 {
+			return "", "", errors.New("too many colons in address")
+		}
+	}
+	if port == "" {
+		return "", "", errors.New("empty port")
+	}
+	return host, port, nil
+}
+
 func parseWSURL(rawURL string, expectedPort int) (host, reqURI string, err error) {
 	if !strings.HasPrefix(rawURL, "ws://") {
-		return "", "", fmt.Errorf("unsupported ws scheme: %s", rawURL)
+		return "", "", errors.New("unsupported ws scheme: " + rawURL)
 	}
 	rest := rawURL[len("ws://"):]
 	if slash := strings.IndexByte(rest, '/'); slash >= 0 {
@@ -640,20 +762,24 @@ func parseWSURL(rawURL string, expectedPort int) (host, reqURI string, err error
 		reqURI = "/"
 	}
 	if host == "" {
-		return "", "", fmt.Errorf("empty ws host: %s", rawURL)
+		return "", "", errors.New("empty ws host: " + rawURL)
 	}
 	if hasWSControlOrSpace(host) || hasWSControlOrSpace(reqURI) {
-		return "", "", fmt.Errorf("invalid control or whitespace character in ws url: %q", rawURL)
+		return "", "", errors.New("invalid control or whitespace character in ws url")
 	}
-	h, p, splitErr := net.SplitHostPort(host)
+	h, p, splitErr := splitHostPort(host)
 	if splitErr != nil {
-		return "", "", fmt.Errorf("invalid ws host %q: %w", host, splitErr)
+		return "", "", wrapErr("invalid ws host "+host, splitErr)
 	}
 	if h != "127.0.0.1" && h != "localhost" && h != "::1" {
-		return "", "", fmt.Errorf("non-loopback ws host rejected: %q", host)
+		return "", "", errors.New("non-loopback ws host rejected: " + host)
 	}
-	if expectedPort > 0 && p != strconv.Itoa(expectedPort) {
-		return "", "", fmt.Errorf("unexpected ws port %q (want %d)", p, expectedPort)
+	portNum, pErr := strconv.Atoi(p)
+	if pErr != nil || portNum <= 0 || portNum > 65535 {
+		return "", "", errors.New("invalid ws port: " + p)
+	}
+	if expectedPort > 0 && portNum != expectedPort {
+		return "", "", errors.New("unexpected ws port " + p + " (want " + strconv.Itoa(expectedPort) + ")")
 	}
 	return host, reqURI, nil
 }
@@ -663,39 +789,63 @@ func dialWS(ctx context.Context, rawURL string, expectedPort int, timeout time.D
 	if err != nil {
 		return nil, err
 	}
-	dialer := net.Dialer{Timeout: timeout}
-	conn, err := dialer.DialContext(ctx, "tcp", host)
+	h, pStr, err := splitHostPort(host)
 	if err != nil {
+		return nil, err
+	}
+	portNum, err := strconv.Atoi(pStr)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := dialLoopback(ctx, h, portNum, timeout)
+	if err != nil {
+		return nil, err
+	}
+
+	stop := context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+	})
+	defer stop()
+
+	if err := ctx.Err(); err != nil {
+		_ = conn.Close()
 		return nil, err
 	}
 	_ = conn.SetDeadline(time.Now().Add(timeout))
 
 	var keyBytes [16]byte
 	fillLocalRandom(keyBytes[:])
-	secKey := base64.StdEncoding.EncodeToString(keyBytes[:])
+	secKey := base64Encode(keyBytes[:])
 
-	req := fmt.Sprintf(
-		"GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n",
-		path, host, secKey,
-	)
+	req := "GET " + path + " HTTP/1.1\r\n" +
+		"Host: " + host + "\r\n" +
+		"Upgrade: websocket\r\n" +
+		"Connection: Upgrade\r\n" +
+		"Sec-WebSocket-Key: " + secKey + "\r\n" +
+		"Sec-WebSocket-Version: 13\r\n\r\n"
 	if _, err := conn.Write([]byte(req)); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
 
 	br := bufio.NewReader(conn)
-	statusLine, err := br.ReadString('\n')
+	statusLine, err := readBoundedHTTPLine(br)
 	statusFields := strings.Fields(statusLine)
-	if err != nil || len(statusFields) < 2 || statusFields[1] != "101" {
+	if err != nil || len(statusFields) < 2 || !strings.HasPrefix(statusFields[0], "HTTP/1.") || statusFields[1] != "101" {
 		_ = conn.Close()
-		return nil, fmt.Errorf("ws handshake failed: %s (%v)", strings.TrimSpace(statusLine), err)
+		msg := "ws handshake failed: " + strings.TrimSpace(statusLine)
+		if err != nil {
+			msg += " (" + err.Error() + ")"
+		}
+		return nil, errors.New(msg)
 	}
 
 	expectedAccept := computeWSAccept(secKey)
 	gotAccept := ""
 
-	for {
-		line, err := br.ReadString('\n')
+	for i := 0; i < maxHTTPHeaderLines; i++ {
+		line, err := readBoundedHTTPLine(br)
 		if err != nil {
 			_ = conn.Close()
 			return nil, err
@@ -703,6 +853,10 @@ func dialWS(ctx context.Context, rawURL string, expectedPort int, timeout time.D
 		line = strings.TrimSpace(line)
 		if line == "" {
 			break
+		}
+		if i == maxHTTPHeaderLines-1 {
+			_ = conn.Close()
+			return nil, errors.New("too many ws handshake headers")
 		}
 		if strings.HasPrefix(strings.ToLower(line), "sec-websocket-accept:") {
 			gotAccept = strings.TrimSpace(line[len("sec-websocket-accept:"):])
@@ -727,13 +881,13 @@ func (w *wsConn) Close() error {
 	return w.conn.Close()
 }
 
-func (w *wsConn) WriteText(payload []byte) error {
+func (w *wsConn) writeFrame(opcode byte, payload []byte) error {
 	var mask [4]byte
 	fillLocalRandom(mask[:])
 
 	n := len(payload)
 	frame := make([]byte, 0, 14+n)
-	frame = append(frame, 0x81) // FIN + text opcode
+	frame = append(frame, 0x80|opcode)
 	switch {
 	case n < 126:
 		frame = append(frame, 0x80|byte(n))
@@ -753,6 +907,10 @@ func (w *wsConn) WriteText(payload []byte) error {
 	}
 	_, err := w.conn.Write(frame)
 	return err
+}
+
+func (w *wsConn) WriteText(payload []byte) error {
+	return w.writeFrame(0x1, payload)
 }
 
 func (w *wsConn) ReadText() ([]byte, error) {
@@ -818,7 +976,12 @@ func (w *wsConn) ReadText() ([]byte, error) {
 			}
 		case 0x8: // close
 			return nil, io.EOF
-		case 0x9, 0xA: // ping / pong
+		case 0x9: // ping -> reply pong per RFC 6455
+			if w.conn != nil && len(payload) <= 125 {
+				_ = w.writeFrame(0xA, payload)
+			}
+			continue
+		case 0xA: // pong
 			continue
 		default:
 			continue

@@ -7,6 +7,7 @@ const {
   getStrings,
   normalizeLabelText,
   isBrowserTabLabel,
+  isNotificationsTabLabel,
   isAppearanceTabLabel,
   isThemeRowLabel,
   matchAppearanceOptionPolarity,
@@ -20,7 +21,16 @@ const {
   computeSliderRatio,
   computePaneCornerRadii,
   parseSimpleRgb,
-  isNeutralSegmentedControlStyle
+  isNeutralSegmentedControlStyle,
+  isDistinctMenuHoverBg,
+  hasFocusBgClass,
+  parseCssDurationMs,
+  sanitizeAppMenuHoverTokens,
+  sanitizeSidebarNavStyleTokens,
+  resolveFallbackSidebarNavColors,
+  combineNestedSelector,
+  stripHoverFromSelector,
+  deriveSofterHoverBg
 } = require('./renderer_settings.js');
 const {
   LAUNCHER_VERSION,
@@ -47,6 +57,12 @@ assert.strictEqual(normalizeLabelText('  浏览器 \n '), '浏览器');
 assert.strictEqual(isBrowserTabLabel('Browser'), true);
 assert.strictEqual(isBrowserTabLabel('浏览器'), true);
 assert.strictEqual(isBrowserTabLabel('Built-in Browser'), false);
+assert.strictEqual(isNotificationsTabLabel('Notifications'), true);
+assert.strictEqual(isNotificationsTabLabel('系统通知'), true);
+assert.strictEqual(isNotificationsTabLabel('通知'), true);
+assert.strictEqual(isNotificationsTabLabel('Enable Notifications'), false);
+assert.strictEqual(isKnownSettingsTabLabel('Voice'), true);
+assert.strictEqual(isKnownSettingsTabLabel('语音'), true);
 assert.strictEqual(isKnownSettingsTabLabel('Appearance'), true);
 assert.strictEqual(isKnownSettingsTabLabel('外观'), true);
 assert.strictEqual(isAppearanceTabLabel('Appearance'), true);
@@ -682,6 +698,170 @@ for (const label of [
 
   assert.ok(hookSrc.includes('injectChildFrame(frame, true);'), 'did-frame-finish-load must force re-injection in case srcdoc/document.write replaced the window');
   assert.ok(hookSrc.includes('sweepChildFrames(wc.mainFrame, true);'), 'did-frame-finish-load must fall back to sweeping framesInSubtree when frame lookup misses');
+}
+
+// 15. Regression: top-left app menu injected "启动器设置" hover highlight helpers & CSS/JS hooks
+{
+  // Distinct hover background detection (transparent / identical / faint fade-in vs real highlight)
+  assert.strictEqual(isDistinctMenuHoverBg('transparent', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'), false);
+  assert.strictEqual(isDistinctMenuHoverBg('rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'), false);
+  assert.strictEqual(isDistinctMenuHoverBg('rgba(0, 0, 0, 0.01)', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'), false);
+  assert.strictEqual(isDistinctMenuHoverBg('rgb(255, 255, 255)', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'), false);
+  assert.strictEqual(isDistinctMenuHoverBg('rgb(240, 240, 240)', 'rgb(240, 240, 240)', 'rgb(255, 255, 255)'), false);
+  assert.strictEqual(isDistinctMenuHoverBg('rgba(0, 0, 0, 0.06)', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'), true);
+  assert.strictEqual(isDistinctMenuHoverBg('rgb(240, 240, 240)', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'), true);
+  assert.strictEqual(isDistinctMenuHoverBg('rgba(255, 255, 255, 0.08)', 'rgba(0, 0, 0, 0)', 'rgb(24, 24, 27)'), true);
+  assert.strictEqual(isDistinctMenuHoverBg('oklch(0.95 0 0)', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)'), true);
+
+  // Tailwind focus:bg-* class detection
+  assert.strictEqual(hasFocusBgClass('flex items-center focus:bg-accent text-sm'), true);
+  assert.strictEqual(hasFocusBgClass('dark:focus-visible:bg-white/10 rounded-md'), true);
+  assert.strictEqual(hasFocusBgClass('flex items-center rounded-md px-2 py-1.5'), false);
+
+  // Transition duration parser
+  assert.strictEqual(parseCssDurationMs('0s'), 0);
+  assert.strictEqual(parseCssDurationMs('0.15s'), 150);
+  assert.strictEqual(parseCssDurationMs('120ms, 0.2s'), 200);
+  assert.strictEqual(parseCssDurationMs('5s'), 1000);
+  assert.strictEqual(parseCssDurationMs(''), 0);
+
+  // Sanitized app menu hover tokens
+  assert.deepStrictEqual(
+    sanitizeAppMenuHoverTokens({ bg: 'rgb(240, 240, 240)', fg: 'rgb(10, 10, 12)', radius: '8px' }),
+    { bg: 'rgb(240, 240, 240)', fg: 'rgb(10, 10, 12)', radius: '8px' }
+  );
+  assert.deepStrictEqual(
+    sanitizeAppMenuHoverTokens({ bg: 'transparent', fg: 'url(https://evil.example/a.png)', radius: '0px' }),
+    {}
+  );
+  assert.deepStrictEqual(
+    sanitizeAppMenuHoverTokens({ bg: 'rgba(0, 0, 0, 0.06)', fg: 'oklch(0.2 0 0)', radius: '6px 6px 6px 6px' }),
+    { bg: 'rgba(0, 0, 0, 0.06)', fg: 'oklch(0.2 0 0)', radius: '6px 6px 6px 6px' }
+  );
+
+  // Source wiring checks: styles must be ensured during app menu injection and hover handlers bound
+  assert.ok(settingsSrc.includes('[data-aglaunch-appmenu-hover="1"]'), 'must define fallback hover CSS rule for injected app menu item');
+  assert.ok(settingsSrc.includes('observeAppMenuHoverStyle(root, container, updateRow);'), 'must observe native menu hover style for pixel-accurate sampling');
+  assert.ok(settingsSrc.includes('bindAppMenuItemHover(item, hoverTarget, root, updateRow);'), 'must bind hover handling on injected app menu item');
+  const injectMenuBody = settingsSrc.slice(settingsSrc.indexOf('function injectLauncherItemIntoMenuRoot('), settingsSrc.indexOf('function ensureInjectedIntoAppMenu('));
+  assert.ok(injectMenuBody.includes('ensureStyles();'), 'injectLauncherItemIntoMenuRoot must call ensureStyles() before Settings is ever opened');
+}
+
+// 16. Regression: Settings sidebar Launcher tab position (below Notifications) & active highlight sampling
+{
+  assert.deepStrictEqual(
+    sanitizeSidebarNavStyleTokens({
+      activeBg: 'rgb(235, 235, 238)',
+      activeFg: 'rgb(10, 10, 12)',
+      activeWeight: '500',
+      activeShadow: 'none',
+      activeRadius: '8px',
+      inactiveFg: 'rgb(100, 116, 139)',
+      inactiveWeight: '400',
+      inactiveSvgFg: 'rgb(113, 113, 122)'
+    }),
+    {
+      activeBg: 'rgb(235, 235, 238)',
+      activeFg: 'rgb(10, 10, 12)',
+      activeWeight: '500',
+      activeRadius: '8px',
+      inactiveFg: 'rgb(100, 116, 139)',
+      inactiveWeight: '400',
+      inactiveSvgFg: 'rgb(113, 113, 122)'
+    }
+  );
+  assert.deepStrictEqual(
+    sanitizeSidebarNavStyleTokens({
+      activeBg: 'transparent',
+      activeFg: 'url(https://evil.example/x.png)',
+      activeRadius: '0px',
+      inactiveFg: 'var(--bad)'
+    }),
+    {}
+  );
+
+  // Light fallback must have a visible dark-tinted background (never white-on-white)
+  const lightFallback = resolveFallbackSidebarNavColors(false, false);
+  const lightRgb = parseSimpleRgb(lightFallback.activeBg);
+  assert.ok(lightRgb && lightRgb.r < 32 && lightRgb.g < 32 && lightRgb.b < 32 && lightRgb.a >= 0.04, 'light mode sidebar active fallback must be visible on white sidebar');
+  const darkFallback = resolveFallbackSidebarNavColors(true, false);
+  const darkRgb = parseSimpleRgb(darkFallback.activeBg);
+  assert.ok(darkRgb && darkRgb.r > 220 && darkRgb.a >= 0.06, 'dark mode sidebar active fallback must be visible on dark sidebar');
+  assert.strictEqual(resolveFallbackSidebarNavColors(false, true).activeBg, 'var(--aglt-accent-soft)');
+
+  // Placement & pre-hide active style sampling wiring checks
+  assert.ok(
+    settingsSrc.includes('return findAnchorMatch(isNotificationsTabLabel) || findAnchorMatch(isBrowserTabLabel);'),
+    'Settings sidebar must anchor Launcher tab directly below Notifications (系统通知) with Browser fallback'
+  );
+  const activateBody = settingsSrc.slice(settingsSrc.indexOf('function activateLauncherTab('), settingsSrc.indexOf('function deactivateLauncherTab('));
+  const sampleIdx = activateBody.indexOf('sampleSidebarNavStyles(activeSidebarRoot)');
+  const setActiveIdx = activateBody.indexOf("activeDialog.setAttribute('data-aglaunch-settings-active', '1')");
+  assert.ok(sampleIdx > 0 && setActiveIdx > sampleIdx, 'activateLauncherTab must sample live active tab styles BEFORE suppressing native tab backgrounds');
+  assert.ok(settingsSrc.includes('[data-aglaunch-nav-target="1"]'), 'must target interactive nav button element for active background');
+  assert.ok(settingsSrc.includes('[data-aglaunch-native-tab="1"]'), 'must reset previously active native tab text & SVG color while Launcher is active');
+  const suppressCss = settingsSrc.slice(
+    settingsSrc.indexOf('/* Suppress native active tab background across the entire Settings sidebar'),
+    settingsSrc.indexOf('[${NAV_ATTR}="1"][data-active="1"][data-aglaunch-nav-target="1"]')
+  );
+  assert.ok(suppressCss.includes('button:not([${NAV_ATTR}="1"]):not([${NAV_ATTR}="1"] *):not(:hover)'), 'native sidebar tab background suppression must preserve :hover highlight when Launcher is active');
+  assert.ok(suppressCss.includes('[data-aglaunch-native-tab="1"]:not(:hover)'), 'native sidebar tab inactive color reset must preserve :hover text/icon feedback');
+
+  // 16b. Previously active native tab must hover with the same lighter color as unselected tabs
+  assert.strictEqual(combineNestedSelector('.hover\\:bg-black\\/5', '&:hover'), '.hover\\:bg-black\\/5:hover');
+  assert.strictEqual(combineNestedSelector('.hover\\:bg-black\\/5:hover', '&'), '.hover\\:bg-black\\/5:hover');
+  assert.strictEqual(combineNestedSelector('.dark', '.hover\\:bg-white\\/5:hover'), '.dark .hover\\:bg-white\\/5:hover');
+
+  assert.strictEqual(stripHoverFromSelector('.hover\\:bg-black\\/5:hover'), '.hover\\:bg-black\\/5');
+  assert.strictEqual(stripHoverFromSelector('.dark .dark\\:hover\\:bg-white\\/10:hover'), '.dark .dark\\:hover\\:bg-white\\/10');
+  assert.strictEqual(stripHoverFromSelector('.dark .dark\\:hover\\:bg-white\\/10'), '');
+  assert.strictEqual(stripHoverFromSelector('.btn:hover:not(:disabled)'), '.btn:not(:disabled)');
+  assert.strictEqual(stripHoverFromSelector('.a:hover, .b:focus'), '.a');
+  assert.strictEqual(stripHoverFromSelector('.btn:hover::before'), '');
+  assert.strictEqual(stripHoverFromSelector('.btn:focus-visible:hover'), '');
+  assert.strictEqual(stripHoverFromSelector('[data-aglaunch-ui]:hover'), '');
+
+  assert.strictEqual(deriveSofterHoverBg('rgba(0, 0, 0, 0.08)', 'rgb(255, 255, 255)', false), 'rgba(0, 0, 0, 0.04)');
+  assert.strictEqual(deriveSofterHoverBg('rgba(255, 255, 255, 0.12)', 'rgb(24, 24, 27)', true), 'rgba(255, 255, 255, 0.06)');
+  assert.strictEqual(deriveSofterHoverBg('rgb(235, 235, 235)', 'rgb(255, 255, 255)', false), 'rgb(245, 245, 245)');
+
+  assert.deepStrictEqual(
+    sanitizeSidebarNavStyleTokens({
+      hoverBg: 'rgba(0, 0, 0, 0.04)',
+      hoverFg: 'rgb(20, 20, 24)',
+      hoverSvgFg: 'rgb(20, 20, 24)'
+    }),
+    {
+      hoverBg: 'rgba(0, 0, 0, 0.04)',
+      hoverFg: 'rgb(20, 20, 24)',
+      hoverSvgFg: 'rgb(20, 20, 24)'
+    }
+  );
+  assert.ok(settingsSrc.includes('[data-aglaunch-prev-active-tab="1"]:hover'), 'must override previously active native tab :hover background with unselected tab hover color');
+  assert.ok(settingsSrc.includes('sampleInactiveHoverFromStylesheets('), 'must extract native :hover style from stylesheets before first hover');
+  assert.ok(settingsSrc.includes('observeSidebarHoverStyle('), 'must live-calibrate hover style when user hovers unselected sidebar tabs');
+  const deactivateBody = settingsSrc.slice(settingsSrc.indexOf('function deactivateLauncherTab('), settingsSrc.indexOf('function resetSettingsSession('));
+  assert.ok(deactivateBody.includes("removeAttribute('data-aglaunch-prev-active-tab')"), 'deactivateLauncherTab must clear data-aglaunch-prev-active-tab');
+}
+
+// 17. Regression: unified CSS color parsing edge cases (grad, oklch none, color(srgb %/none)) & skip attr
+{
+  const gradC = parseSimpleRgb('oklch(0.5 0.1 200grad)');
+  const degC = parseSimpleRgb('oklch(0.5 0.1 180deg)');
+  assert.ok(gradC && degC, 'oklch with grad and deg must both parse');
+  assert.strictEqual(gradC.r, degC.r);
+  assert.strictEqual(gradC.g, degC.g);
+  assert.strictEqual(gradC.b, degC.b);
+
+  const noneL = parseSimpleRgb('oklch(none 0.1 180deg)');
+  assert.deepStrictEqual(noneL, { r: 0, g: 0, b: 0, a: 1 }, 'oklch(none ...) must treat L=none as 0');
+
+  const srgbPct = parseSimpleRgb('color(srgb 50% none 100% / 50%)');
+  assert.ok(srgbPct && Math.abs(srgbPct.r - 128) <= 1 && srgbPct.g === 0 && srgbPct.b === 255 && Math.abs(srgbPct.a - 0.5) < 0.01);
+
+  assert.deepStrictEqual(parseSimpleRgb('transparent'), { r: 0, g: 0, b: 0, a: 0 });
+  assert.ok(!settingsSrc.includes('data-agzh-skip'), 'legacy data-agzh-skip typo must be replaced with data-aglaunch-skip');
+  assert.ok(settingsSrc.includes("item.setAttribute('data-aglaunch-skip', '1')"), 'injected app menu item must carry data-aglaunch-skip');
 }
 
 console.log('ALL JS LAUNCHER SETTINGS & HOOK TESTS PASSED');

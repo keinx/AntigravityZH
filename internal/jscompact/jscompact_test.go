@@ -295,3 +295,23 @@ func TestCompactUnbalancedStateReturnsError(t *testing.T) {
 		t.Fatal("expected error for unterminated block comment")
 	}
 }
+
+func TestCompactStripsTrailingLineComments(t *testing.T) {
+	src := strings.Join([]string{
+		"const url = 'https://example.com'; // strip trailing comment",
+		"const re = /https:\\/\\/foo/g; // strip after regex",
+		"const ratio = a / b; // strip after division",
+		"const tpl = `keep // inside template ${x /* keep */}`; // strip after template",
+		"const keep = 'a // b';",
+	}, "\n")
+	want := strings.Join([]string{
+		"const url = 'https://example.com';",
+		"const re = /https:\\/\\/foo/g;",
+		"const ratio = a / b;",
+		"const tpl = `keep // inside template ${x /* keep */}`;",
+		"const keep = 'a // b';",
+	}, "\n")
+	if got := compact(t, src); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

@@ -3,23 +3,66 @@
 package proc
 
 import (
+	"errors"
+	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
+func runPgrep(args []string) ([]byte, int, error) {
+	bin := "/usr/bin/pgrep"
+	if _, err := os.Stat(bin); err != nil {
+		bin = "/bin/pgrep"
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return nil, -1, err
+	}
+	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		_ = r.Close()
+		_ = w.Close()
+		return nil, -1, err
+	}
+	argv := make([]string, 0, len(args)+1)
+	argv = append(argv, bin)
+	argv = append(argv, args...)
+	p, err := os.StartProcess(bin, argv, &os.ProcAttr{
+		Files: []*os.File{devNull, w, devNull},
+	})
+	_ = w.Close()
+	_ = devNull.Close()
+	if err != nil {
+		_ = r.Close()
+		return nil, -1, err
+	}
+	out, readErr := io.ReadAll(r)
+	_ = r.Close()
+	ps, waitErr := p.Wait()
+	if waitErr != nil {
+		return out, -1, waitErr
+	}
+	if readErr != nil {
+		return out, ps.ExitCode(), readErr
+	}
+	return out, ps.ExitCode(), nil
+}
+
 // FindPIDsByName returns running process IDs on macOS whose process name matches exeName.
 func FindPIDsByName(exeName string) ([]uint32, error) {
-	out, err := exec.Command("pgrep", "-u", strconv.Itoa(os.Getuid()), "-x", exeName).Output()
+	out, code, err := runPgrep([]string{"-u", strconv.Itoa(os.Getuid()), "-x", exeName})
 	if err != nil {
-		// pgrep exits with code 1 when no process matches.
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
-			return nil, nil
-		}
 		return nil, err
+	}
+	if code == 1 {
+		// pgrep exits with code 1 when no process matches.
+		return nil, nil
+	}
+	if code != 0 {
+		return nil, errors.New("pgrep exited with status " + strconv.Itoa(code))
 	}
 
 	selfPID := os.Getpid()

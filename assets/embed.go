@@ -1,12 +1,9 @@
 package assets
 
 import (
-	"bytes"
-	"compress/flate"
 	_ "embed"
 	"errors"
-	"fmt"
-	"strings"
+	"strconv"
 )
 
 //go:generate go run ../tools/packassets -dir . -out runtime_bundle.flate
@@ -21,34 +18,49 @@ const (
 	FileThemeRendererJS    = "renderer_theme.js"
 	FileSettingsRendererJS = "renderer_settings.js"
 	FileDefaultDictJSON    = "dict_zh_cn.json"
+
+	fnvOffset64 uint64 = 14695981039346656037
+	fnvPrime64  uint64 = 1099511628211
 )
+
+// FNV64a computes the FNV-1a 64-bit hash of data without importing hash/fnv.
+func FNV64a(data []byte) uint64 {
+	h := fnvOffset64
+	for _, b := range data {
+		h ^= uint64(b)
+		h *= fnvPrime64
+	}
+	return h
+}
+
+// FormatHex64 formats v as a fixed 16-character lowercase hexadecimal string without importing fmt.
+func FormatHex64(v uint64) string {
+	const hex = "0123456789abcdef"
+	var buf [16]byte
+	for i := 15; i >= 0; i-- {
+		buf[i] = hex[v&0x0F]
+		v >>= 4
+	}
+	return string(buf[:])
+}
 
 // BundleFingerprint returns a lightweight content fingerprint of the embedded bundle.
 // Computes FNV-1a 64-bit directly over runtimeBundleFlate to avoid a heap copy via []byte(...).
 func BundleFingerprint() string {
-	const (
-		fnvOffset64 uint64 = 14695981039346656037
-		fnvPrime64  uint64 = 1099511628211
-	)
 	h := fnvOffset64
 	for i := 0; i < len(runtimeBundleFlate); i++ {
 		h ^= uint64(runtimeBundleFlate[i])
 		h *= fnvPrime64
 	}
-	return fmt.Sprintf("%d:%016x", len(runtimeBundleFlate), h)
+	return strconv.Itoa(len(runtimeBundleFlate)) + ":" + FormatHex64(h)
 }
 
 // ExtractRuntimeAssets decompresses the embedded runtime bundle into a filename -> content map.
 func ExtractRuntimeAssets() (map[string][]byte, error) {
-	zr := flate.NewReader(strings.NewReader(runtimeBundleFlate))
-	defer zr.Close()
-
-	var buf bytes.Buffer
-	buf.Grow(len(runtimeBundleFlate) * 4)
-	if _, err := buf.ReadFrom(zr); err != nil {
-		return nil, fmt.Errorf("inflate runtime bundle: %w", err)
+	raw, err := inflateRawString(runtimeBundleFlate)
+	if err != nil {
+		return nil, errors.New("inflate runtime bundle: " + err.Error())
 	}
-	raw := buf.Bytes()
 	if len(raw) < 6 || string(raw[:4]) != "AGB1" {
 		return nil, errors.New("invalid runtime bundle header")
 	}
@@ -73,6 +85,9 @@ func ExtractRuntimeAssets() (map[string][]byte, error) {
 		}
 		out[name] = raw[pos : pos+dataLen : pos+dataLen]
 		pos += dataLen
+	}
+	if pos != len(raw) {
+		return nil, errors.New("trailing data in runtime bundle")
 	}
 	return out, nil
 }

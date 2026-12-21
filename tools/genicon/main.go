@@ -73,21 +73,22 @@ type rsrcDirEntry struct {
 }
 
 func readDirEntries(rsrc []byte, off uint32) ([]rsrcDirEntry, error) {
-	if int(off)+16 > len(rsrc) {
+	if uint64(off)+16 > uint64(len(rsrc)) {
 		return nil, errors.New("rsrc directory out of bounds")
 	}
 	numNamed := binary.LittleEndian.Uint16(rsrc[off+12 : off+14])
 	numID := binary.LittleEndian.Uint16(rsrc[off+14 : off+16])
-	total := int(numNamed) + int(numID)
-	pos := int(off) + 16
-	if pos+total*8 > len(rsrc) {
+	total := uint64(numNamed) + uint64(numID)
+	pos := uint64(off) + 16
+	if pos+total*8 > uint64(len(rsrc)) {
 		return nil, errors.New("rsrc entries out of bounds")
 	}
-	entries := make([]rsrcDirEntry, 0, total)
-	for i := 0; i < total; i++ {
-		nameOrID := binary.LittleEndian.Uint32(rsrc[pos : pos+4])
-		dataOrSub := binary.LittleEndian.Uint32(rsrc[pos+4 : pos+8])
-		pos += 8
+	entries := make([]rsrcDirEntry, 0, int(total))
+	p := int(pos)
+	for i := uint64(0); i < total; i++ {
+		nameOrID := binary.LittleEndian.Uint32(rsrc[p : p+4])
+		dataOrSub := binary.LittleEndian.Uint32(rsrc[p+4 : p+8])
+		p += 8
 		entries = append(entries, rsrcDirEntry{
 			ID:       nameOrID,
 			IsSubdir: (dataOrSub & 0x80000000) != 0,
@@ -103,7 +104,7 @@ func readLeafData(rsrc []byte, rsrcVA uint32, langDirOff uint32) ([]byte, error)
 		return nil, errors.New("no language entry in rsrc")
 	}
 	dataEntryOff := langs[0].Offset
-	if int(dataEntryOff)+16 > len(rsrc) {
+	if uint64(dataEntryOff)+16 > uint64(len(rsrc)) {
 		return nil, errors.New("data entry out of bounds")
 	}
 	dataRVA := binary.LittleEndian.Uint32(rsrc[dataEntryOff : dataEntryOff+4])

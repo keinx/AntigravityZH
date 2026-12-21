@@ -942,7 +942,8 @@
   function ensureIconStyleForPreset(presetId) {
     let style = document.getElementById(ICON_STYLE_ID);
     if (!presetId || !themeConfig.replaceIcons) {
-      if (style && style.textContent) style.textContent = '';
+      if (style) style.remove();
+      iconCssCache.clear();
       renderedIconPreset = '';
       return;
     }
@@ -955,6 +956,7 @@
     if (renderedIconPreset !== presetId) {
       let css = iconCssCache.get(presetId);
       if (!css) {
+        iconCssCache.clear();
         css = buildIconCssRules(presetId);
         iconCssCache.set(presetId, css);
       }
@@ -1010,94 +1012,89 @@
 
   function linearToSrgbByte(x) {
     const c = Math.max(0, Math.min(1, x));
-    const srgb = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
-    return Math.round(srgb * 255);
+    return Math.round((c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055) * 255);
   }
 
-  function oklabToSrgb(L, a, b, alpha) {
+  function oklabToRgb(L, a, b, alpha) {
     const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
     const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
     const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
-    const l = l_ * l_ * l_;
-    const m = m_ * m_ * m_;
-    const s = s_ * s_ * s_;
-    const r = linearToSrgbByte(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
-    const g = linearToSrgbByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
-    const bl = linearToSrgbByte(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s);
-    return { r, g, b: bl, a: Math.max(0, Math.min(1, alpha)) };
+    const l = l_ * l_ * l_, m = m_ * m_ * m_, s = s_ * s_ * s_;
+    return {
+      r: linearToSrgbByte(+4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+      g: linearToSrgbByte(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+      b: linearToSrgbByte(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s),
+      a: Math.max(0, Math.min(1, alpha))
+    };
   }
 
-  function parseThemeAlpha(tok) {
-    if (tok === undefined || tok === null || tok === '') return 1;
+  function parseColorAlpha(tok) {
+    if (tok == null || tok === '') return 1;
     const s = String(tok).trim().toLowerCase();
     if (s === 'none') return 0;
     const n = s.endsWith('%') ? Number(s.slice(0, -1)) / 100 : Number(s);
     return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
   }
 
+  function parseCssColorCore(trimmed) {
+    const low = trimmed.toLowerCase();
+    if (low[0] === '#') {
+      const hm = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(low);
+      if (!hm) return null;
+      const h = hm[1], sh = h.length <= 4;
+      const hex = (i) => parseInt(sh ? h[i] + h[i] : h.slice(i * 2, i * 2 + 2), 16);
+      const a = (h.length === 4 || h.length === 8) ? Math.round((hex(3) / 255) * 1000) / 1000 : 1;
+      return { r: hex(0), g: hex(1), b: hex(2), a };
+    }
+    const fm = /^(rgba?|color|oklab|oklch)\(\s*([^)]+)\s*\)$/.exec(low);
+    if (!fm) return null;
+    const fn = fm[1];
+    if (fn === 'rgb' || fn === 'rgba') {
+      const p = fm[2].split(/[,\s/]+/).filter(Boolean);
+      if (p.length < 3) return null;
+      const ch = (v) => {
+        if (v === 'none') return 0;
+        const n = v.endsWith('%') ? Number(v.slice(0, -1)) * 2.55 : Number(v);
+        return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n))) : NaN;
+      };
+      const r = ch(p[0]), g = ch(p[1]), b = ch(p[2]);
+      return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a: parseColorAlpha(p[3]) } : null;
+    }
+    const p = fm[2].split(/[\s/]+/).filter(Boolean);
+    if (fn === 'color') {
+      if (p[0] !== 'srgb' || p.length < 4) return null;
+      const ch = (v) => {
+        if (v === 'none') return 0;
+        const n = v.endsWith('%') ? Number(v.slice(0, -1)) / 100 : Number(v);
+        return Number.isFinite(n) ? Math.max(0, Math.min(255, Math.round(n * 255))) : NaN;
+      };
+      const r = ch(p[1]), g = ch(p[2]), b = ch(p[3]);
+      return Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b) ? { r, g, b, a: parseColorAlpha(p[4]) } : null;
+    }
+    if (p.length < 3) return null;
+    const L = p[0] === 'none' ? 0 : (p[0].endsWith('%') ? parseFloat(p[0]) / 100 : parseFloat(p[0]));
+    const c1 = p[1] === 'none' ? 0 : (p[1].endsWith('%') ? parseFloat(p[1]) * 0.004 : parseFloat(p[1]));
+    if (fn === 'oklab') {
+      const c2 = p[2] === 'none' ? 0 : (p[2].endsWith('%') ? parseFloat(p[2]) * 0.004 : parseFloat(p[2]));
+      return Number.isFinite(L) && Number.isFinite(c1) && Number.isFinite(c2) ? oklabToRgb(L, c1, c2, parseColorAlpha(p[3])) : null;
+    }
+    let hRad = 0;
+    if (p[2] !== 'none') {
+      if (p[2].endsWith('grad')) hRad = parseFloat(p[2]) * (Math.PI / 200);
+      else if (p[2].endsWith('rad')) hRad = parseFloat(p[2]);
+      else if (p[2].endsWith('turn')) hRad = parseFloat(p[2]) * Math.PI * 2;
+      else hRad = parseFloat(p[2]) * (Math.PI / 180);
+    }
+    return Number.isFinite(L) && Number.isFinite(c1) && Number.isFinite(hRad)
+      ? oklabToRgb(L, c1 * Math.cos(hRad), c1 * Math.sin(hRad), parseColorAlpha(p[3]))
+      : null;
+  }
+
   function parseAlphaAndNeutral(bgStr) {
     if (!bgStr || bgStr === 'transparent' || bgStr === 'rgba(0, 0, 0, 0)') return null;
     const trimmed = bgStr.trim();
     if (themeColorCache.has(trimmed)) return themeColorCache.get(trimmed);
-    let parsed = null;
-    const m = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?|none))?\s*\)$/i.exec(trimmed);
-    if (m) {
-      parsed = { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: parseThemeAlpha(m[4]) };
-    } else {
-      const srgb = /^color\(\s*srgb\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none)(?:\s*\/\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?|none))?\s*\)$/i.exec(trimmed);
-      if (srgb) {
-        const ch = (v) => {
-          const low = v.toLowerCase();
-          if (low === 'none') return 0;
-          const num = low.endsWith('%') ? Number(low.slice(0, -1)) / 100 : Number(low);
-          return Number.isFinite(num) ? Math.max(0, Math.min(255, Math.round(num * 255))) : NaN;
-        };
-        const r = ch(srgb[1]);
-        const g = ch(srgb[2]);
-        const b = ch(srgb[3]);
-        if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
-          parsed = { r, g, b, a: parseThemeAlpha(srgb[4]) };
-        }
-      } else {
-        const oklabM = /^oklab\(\s*([^)]+)\s*\)$/i.exec(trimmed);
-        if (oklabM) {
-          const parts = oklabM[1].split(/[\s/]+/).filter(Boolean);
-          if (parts.length >= 3) {
-            const p0 = parts[0].toLowerCase();
-            const p1 = parts[1].toLowerCase();
-            const p2 = parts[2].toLowerCase();
-            const L = p0 === 'none' ? 0 : (p0.endsWith('%') ? parseFloat(p0) / 100 : parseFloat(p0));
-            const a = p1 === 'none' ? 0 : (p1.endsWith('%') ? parseFloat(p1) * 0.004 : parseFloat(p1));
-            const b = p2 === 'none' ? 0 : (p2.endsWith('%') ? parseFloat(p2) * 0.004 : parseFloat(p2));
-            if (Number.isFinite(L) && Number.isFinite(a) && Number.isFinite(b)) {
-              parsed = oklabToSrgb(L, a, b, parseThemeAlpha(parts[3]));
-            }
-          }
-        } else {
-          const oklchM = /^oklch\(\s*([^)]+)\s*\)$/i.exec(trimmed);
-          if (oklchM) {
-            const parts = oklchM[1].split(/[\s/]+/).filter(Boolean);
-            if (parts.length >= 3) {
-              const p0 = parts[0].toLowerCase();
-              const p1 = parts[1].toLowerCase();
-              const p2 = parts[2].toLowerCase();
-              const L = p0 === 'none' ? 0 : (p0.endsWith('%') ? parseFloat(p0) / 100 : parseFloat(p0));
-              const C = p1 === 'none' ? 0 : (p1.endsWith('%') ? parseFloat(p1) * 0.004 : parseFloat(p1));
-              let hRad = 0;
-              if (p2 !== 'none') {
-                if (p2.endsWith('grad')) hRad = parseFloat(p2) * (Math.PI / 200);
-                else if (p2.endsWith('rad')) hRad = parseFloat(p2);
-                else if (p2.endsWith('turn')) hRad = parseFloat(p2) * Math.PI * 2;
-                else hRad = parseFloat(p2) * (Math.PI / 180);
-              }
-              if (Number.isFinite(L) && Number.isFinite(C) && Number.isFinite(hRad)) {
-                parsed = oklabToSrgb(L, C * Math.cos(hRad), C * Math.sin(hRad), parseThemeAlpha(parts[3]));
-              }
-            }
-          }
-        }
-      }
-    }
+    const parsed = parseCssColorCore(trimmed);
     let out = null;
     if (parsed && Number.isFinite(parsed.a) && parsed.a >= 0.5) {
       const spread = Math.max(parsed.r, parsed.g, parsed.b) - Math.min(parsed.r, parsed.g, parsed.b);
@@ -1589,11 +1586,13 @@
         attributeFilter: ['class', 'data-theme', 'data-color-scheme']
       });
       window.addEventListener('resize', onWindowResize);
+      document.addEventListener('visibilitychange', onVisibilityChange);
       observersAttached = true;
     } else if (!active && observersAttached) {
       if (domObs) domObs.disconnect();
       if (appearanceObs) appearanceObs.disconnect();
       window.removeEventListener('resize', onWindowResize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       cancelScheduledScan();
       disconnectLayoutResizeObserver();
       pendingForceRescan = false;
@@ -1709,8 +1708,6 @@
         scheduleScan(true);
       }
     });
-
-    document.addEventListener('visibilitychange', onVisibilityChange);
 
     applyThemeVisuals();
 

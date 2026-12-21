@@ -1,10 +1,10 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,23 +47,23 @@ func main() {
 
 	if exportDict {
 		if err := os.MkdirAll(userDataDir, 0o755); err != nil {
-			winui.MessageBoxError(appTitle, fmt.Sprintf("创建配置目录失败：%v", err))
+			winui.MessageBoxError(appTitle, "创建配置目录失败："+err.Error())
 			os.Exit(1)
 		}
 		outPath := filepath.Join(userDataDir, "dict_zh_cn.json")
 		dictBytes, dictErr := assets.DefaultDictBytes()
 		if dictErr != nil {
-			winui.MessageBoxError(appTitle, fmt.Sprintf("读取内置词库失败：%v", dictErr))
+			winui.MessageBoxError(appTitle, "读取内置词库失败："+dictErr.Error())
 			os.Exit(1)
 		}
 		if pretty, pErr := minijson.Indent(dictBytes, "  "); pErr == nil {
 			dictBytes = append(pretty, '\n')
 		}
 		if err := fsutil.AtomicWriteFile(outPath, dictBytes, 0o644); err != nil {
-			winui.MessageBoxError(appTitle, fmt.Sprintf("导出词库失败：%v", err))
+			winui.MessageBoxError(appTitle, "导出词库失败："+err.Error())
 			os.Exit(1)
 		}
-		winui.MessageBoxInfo(appTitle, fmt.Sprintf("已导出内置词库到：\n%s\n\n你可以直接编辑该文件，下次启动时将自动生效。", outPath))
+		winui.MessageBoxInfo(appTitle, "已导出内置词库到：\n"+outPath+"\n\n你可以直接编辑该文件，下次启动时将自动生效。")
 		return
 	}
 
@@ -76,11 +76,11 @@ func main() {
 		}
 		exePath = locator.ResolveExecutablePath(picked)
 		if info, statErr := os.Stat(exePath); statErr != nil || info.IsDir() {
-			winui.MessageBoxError(appTitle, fmt.Sprintf("所选路径无效或不存在可执行文件：\n%s", exePath))
+			winui.MessageBoxError(appTitle, "所选路径无效或不存在可执行文件：\n"+exePath)
 			os.Exit(1)
 		}
 		if saveErr := locator.SaveConfig(configPath, exePath); saveErr != nil {
-			winui.MessageBoxError(appTitle, fmt.Sprintf("保存 Antigravity 路径失败（本次仍会继续启动）：%v", saveErr))
+			winui.MessageBoxError(appTitle, "保存 Antigravity 路径失败（本次仍会继续启动）："+saveErr.Error())
 		}
 	}
 
@@ -110,7 +110,7 @@ func main() {
 		}
 		// Give the IDE time to finish its own "save changes?" prompts before force-terminating.
 		if closeErr := proc.CloseAndWait(procName, 15*time.Second); closeErr != nil {
-			winui.MessageBoxError(appTitle, fmt.Sprintf("关闭正在运行的 Antigravity 失败：%v\n\n请手动退出 Antigravity 后重试。", closeErr))
+			winui.MessageBoxError(appTitle, "关闭正在运行的 Antigravity 失败："+closeErr.Error()+"\n\n请手动退出 Antigravity 后重试。")
 			os.Exit(1)
 		}
 		if stillRunning, err := proc.FindPIDsByName(procName); err == nil && len(stillRunning) > 0 {
@@ -122,13 +122,13 @@ func main() {
 	externalDict := filepath.Join(userDataDir, "dict_zh_cn.json")
 	rtPaths, err := launcher.SyncRuntimeFiles(runtimeDir, externalDict)
 	if err != nil {
-		winui.MessageBoxError(appTitle, fmt.Sprintf("准备启动器运行文件失败：%v", err))
+		winui.MessageBoxError(appTitle, "准备启动器运行文件失败："+err.Error())
 		os.Exit(1)
 	}
 	rtPaths.UserDataDir = userDataDir
 
 	if err := launcher.Launch(exePath, passthroughArgs, rtPaths, debugMode); err != nil {
-		winui.MessageBoxError(appTitle, fmt.Sprintf("启动 Antigravity 失败：%v", err))
+		winui.MessageBoxError(appTitle, "启动 Antigravity 失败："+err.Error())
 		os.Exit(1)
 	}
 	// Exit immediately -> 0 MB resident memory!
@@ -166,7 +166,7 @@ func getRuntimeDir() string {
 	}
 	dirName := "AntigravityZH"
 	if uid := os.Getuid(); uid >= 0 {
-		dirName = fmt.Sprintf("AntigravityZH-%d", uid)
+		dirName = "AntigravityZH-" + strconv.Itoa(uid)
 	}
 	return filepath.Join(os.TempDir(), dirName, "runtime")
 }
