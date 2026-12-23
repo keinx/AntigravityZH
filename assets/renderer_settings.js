@@ -5,7 +5,7 @@
 // in Antigravity's Settings sidebar, matching Antigravity's grouped-row design language.
 
 (function initRendererSettings() {
-  const FALLBACK_VERSION = '2.42.0.0';
+  const FALLBACK_VERSION = '2.43.0.0';
   const BROWSER_LABELS = new Set(['Browser', '浏览器']);
   const NOTIFICATIONS_LABELS = new Set(['Notifications', '系统通知', '通知']);
   const APPEARANCE_LABELS = new Set(['Appearance', '外观']);

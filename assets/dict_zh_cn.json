@@ -1,5 +1,5 @@
 {
-  "version": "2.42.0.0",
+  "version": "2.43.0.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1770,7 +1770,9 @@
     "Prompt for approval before running browser scripts.": "在运行浏览器脚本前请求批准。",
     "Allow full browser script execution without prompting.": "允许直接执行所有浏览器脚本，无需提示确认。",
     "Preparing tool call": "正在准备工具调用",
-    "Preparing tool calls": "正在准备工具调用"
+    "Preparing tool calls": "正在准备工具调用",
+    "Configure model selection, orchestrator routing, and API keys.": "配置模型选择、编排器路由与 API 密钥。",
+    "Manage your plan, model quota, and credits.": "管理你的方案、模型配额与积分。"
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",

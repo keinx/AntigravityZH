@@ -4,7 +4,7 @@
 
 轻量级、高性能、无侵入式的 **Google Antigravity 2.0 桌面端（Windows / macOS）** 简体中文汉化与个性化增强启动器。
 
-> 当前版本：**`v2.42.0.0`**（适配 **Antigravity `2.42.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
+> 当前版本：**`v2.43.0.0`**（适配 **Antigravity `2.43.0`**；启动后可在 **设置 → 浏览器下方 →「启动器」** 或左上角 **`Antigravity` 菜单 →「启动器设置」** 中一站式配置简体中文汉化、预设主题、自定义皮肤与启动动画）。
 
 ### 支持平台与全部 7 种 Release 编译产物
 
@@ -273,8 +273,8 @@ AntigravityZH/
 推送 `v*` 标签即可自动在 `windows-latest` 与 `macos-latest` 并行打包资源、运行全套 JS/Go 测试、构建全部 **7 种产物**并发布到 GitHub Release：
 
 ```bash
-git tag -a v2.42.0.0 -m "Release v2.42.0.0"
-git push origin v2.42.0.0
+git tag -a v2.43.0.0 -m "Release v2.43.0.0"
+git push origin v2.43.0.0
 ```
 
 也可以在 GitHub 仓库的 **Actions → Build & Release → Run workflow** 手动触发构建（可选填写 `version` 覆盖版本号，并勾选 `publish_release` 自动发布 Release）。
@@ -349,7 +349,7 @@ go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/AntigravityZH-windows-
 
 ### 版本号规则与重新提取图标
 
-- **版本号命名规则**：AntigravityZH 的版本号严格按照所兼容的 **Antigravity 官方版本号** 来命名。例如，当 Antigravity 官方版本为 `2.42.0` 时，兼容该版本的汉化启动器版本号为 **`2.42.0`** 或 **`2.42.0.*`**（如 `2.42.0.0`、`2.42.0.1`，用于在适配同一官方版本期间补充词条或优化功能）。
+- **版本号命名规则**：AntigravityZH 的版本号严格按照所兼容的 **Antigravity 官方版本号** 来命名。例如，当 Antigravity 官方版本为 `2.43.0` 时，兼容该版本的汉化启动器版本号为 **`2.43.0`** 或 **`2.43.0.*`**（如 `2.43.0.0`、`2.43.0.1`，用于在适配同一官方版本期间补充词条或优化功能）。
 - **更新版本号**：修改 `assets/dict_zh_cn.json` 顶部的 `"version"` 字段（并同步执行 `go generate ./assets` 更新内嵌资源包；该版本号会自动写入 macOS `.app` 的 `Info.plist` 并在启动器设置页展示）。
 - **重新提取图标**：如官方更换了应用图标，可重新提取并生成 Windows `.syso` 资源（macOS 的 `.icns` 会在打包时自动从 `assets/app.ico` 生成）：
   ```powershell

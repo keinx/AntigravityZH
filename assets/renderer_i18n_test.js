@@ -1511,6 +1511,14 @@ function createMockDomEnv(customDict, customCache, config) {
   assert.strictEqual(translateString('· Exited with code 127', false), '· 已退出，退出码 127');
   assert.strictEqual(translateString('Preparing tool calls (7)', false), '正在准备工具调用（7）');
   assert.strictEqual(translateString('Preparing tool calls', false), '正在准备工具调用');
+  assert.strictEqual(
+    translateString('Configure model selection, orchestrator routing, and API keys.', false),
+    '配置模型选择、编排器路由与 API 密钥。'
+  );
+  assert.strictEqual(
+    translateString('Manage your plan, model quota, and credits.', false),
+    '管理你的方案、模型配额与积分。'
+  );
 }
 
 // Regression Test 13: extractLiteralContains skips redundant suffix & extractBucket buckets literal punctuation prefixes.
