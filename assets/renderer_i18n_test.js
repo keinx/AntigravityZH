@@ -1519,6 +1519,8 @@ function createMockDomEnv(customDict, customCache, config) {
     translateString('Manage your plan, model quota, and credits.', false),
     '管理你的方案、模型配额与积分。'
   );
+  assert.strictEqual(translateString('No Model Selected', false), '未选择模型');
+  assert.strictEqual(translateString('No model selected', false), '未选择模型');
 }
 
 // Regression Test 13: extractLiteralContains skips redundant suffix & extractBucket buckets literal punctuation prefixes.

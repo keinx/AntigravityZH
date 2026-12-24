@@ -1,5 +1,5 @@
 {
-  "version": "2.43.0.0",
+  "version": "2.43.1.0",
   "menus": {
     "File": "文件",
     "Edit": "编辑",
@@ -1772,7 +1772,9 @@
     "Preparing tool call": "正在准备工具调用",
     "Preparing tool calls": "正在准备工具调用",
     "Configure model selection, orchestrator routing, and API keys.": "配置模型选择、编排器路由与 API 密钥。",
-    "Manage your plan, model quota, and credits.": "管理你的方案、模型配额与积分。"
+    "Manage your plan, model quota, and credits.": "管理你的方案、模型配额与积分。",
+    "No Model Selected": "未选择模型",
+    "No model selected": "未选择模型"
   },
   "attributes": {
     "Ask anything...": "输入任何问题或指令...",
