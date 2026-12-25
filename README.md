@@ -1,6 +1,15 @@
 # AntigravityZH
 
-[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE) [![更新状态](https://img.shields.io/github/v/release/keinx/AntigravityZH?label=%E6%9B%B4%E6%96%B0%E7%8A%B6%E6%80%81&color=brightgreen)](https://github.com/keinx/AntigravityZH/releases) [![Antigravity 反重力官网下载](https://img.shields.io/badge/Antigravity-%E5%8F%8D%E9%87%8D%E5%8A%9B%E5%AE%98%E7%BD%91%E4%B8%8B%E8%BD%BD-4285F4.svg?logo=google&logoColor=white)](https://antigravity.google/download)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE) [![更新状态](https://img.shields.io/badge/%E6%9B%B4%E6%96%B0%E7%8A%B6%E6%80%81-%E5%B7%B2%E5%81%9C%E6%AD%A2%E6%9B%B4%E6%96%B0-lightgrey.svg)](https://github.com/keinx/AntigravityZH/releases) [![Antigravity 反重力官网下载](https://img.shields.io/badge/Antigravity-%E5%8F%8D%E9%87%8D%E5%8A%9B%E5%AE%98%E7%BD%91%E4%B8%8B%E8%BD%BD-4285F4.svg?logo=google&logoColor=white)](https://antigravity.google/download)
+
+> [!IMPORTANT]
+> **项目停止更新说明**
+>
+> 即日起，**AntigravityZH** 将停止更新维护。
+>
+> Google Antigravity 官方已在 **`2.43.0`** 版本之后默认内置简体中文支持。推荐您直接升级至官方最新版本，并在客户端内依次进入 **设置 → 外观 → 语言（Settings → Appearance → Display Language）** 切换为**简体中文**，即可获得官方原生的简体中文体验。详见官方文档：[Display Language 设置指南](https://antigravity.google/docs/settings/#display-language)。
+>
+> 感谢大家一直以来的支持与陪伴！本仓库源码与历史 Release 产物将继续保留，供有需要的朋友参考或使用。
 
 轻量级、高性能、无侵入式的 **Google Antigravity 2.0 桌面端（Windows / macOS）** 简体中文汉化与个性化增强启动器。
 
